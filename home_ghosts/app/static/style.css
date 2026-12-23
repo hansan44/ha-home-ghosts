@@ -64,7 +64,10 @@ main { flex: 1; display: flex; min-height: 0; }
 .room .forgot { font-size: 12px; font-weight: 600; }
 .room .people { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 4px; }
 .ghost { width: 28px; height: 28px; border-radius: 50% 50% 6px 6px; color: #fff; font-size: 13px; font-weight: 700; display: grid; place-items: center; text-shadow: 0 0 3px #0009; }
-.ghost.sleep { opacity: .55; }
+.ghost.sleep, .ghost.out { opacity: .55; }
+.room.door { border: 3px double var(--door); padding: 8px 6px; }
+.room.door b { font-size: 13px; line-height: 22px; }
+.room .icon { width: 16px; height: 16px; float: left; margin: 3px 4px 0 0; fill: var(--door); }
 .room .grip { position: absolute; right: 0; bottom: 0; width: 26px; height: 26px; cursor: nwse-resize; touch-action: none; }
 .room .grip::after { content: ""; position: absolute; right: 5px; bottom: 5px; width: 9px; height: 9px; border: solid var(--muted); border-width: 0 2px 2px 0; }
 #empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 24px; pointer-events: none; color: var(--muted); }
@@ -73,7 +76,7 @@ main { flex: 1; display: flex; min-height: 0; }
 #notes p { margin: 0; padding: 7px 16px; border-top: 1px solid var(--line); background: var(--card); }
 #panel { width: 370px; background: var(--card); border-left: 1px solid var(--line); display: flex; flex-direction: column; }
 nav { display: flex; border-bottom: 1px solid var(--line); }
-nav button { flex: 1; border: 0; border-radius: 0; background: none; padding: 11px 4px; border-bottom: 3px solid transparent; font-size: 14px; }
+nav button { flex: 1; border: 0; border-radius: 0; background: none; padding: 11px 2px; min-width: 0; border-bottom: 3px solid transparent; font-size: 14px; }
 nav button[aria-selected=true] { border-color: var(--accent); font-weight: 600; }
 #content { flex: 1; overflow: auto; padding: 16px; }
 .field { display: block; margin-bottom: 14px; }
@@ -92,6 +95,16 @@ nav button[aria-selected=true] { border-color: var(--accent); font-weight: 600; 
 .lamp .chance { padding: 4px 0 2px 28px; font-size: 13px; color: var(--muted); }
 .chance input { width: 100px; flex: none; }
 .person { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 14px; }
+.days { width: 100%; border-collapse: collapse; margin-bottom: 14px; table-layout: fixed; }
+.days th { font-size: 13px; font-weight: 600; text-align: left; padding: 3px 2px; }
+.days thead th:first-child { width: 42px; }
+.days.wide thead th:first-child { width: 64px; }
+.days td { padding: 2px; }
+.days input:not([type=checkbox]), .days select { width: 100%; min-width: 0; min-height: 34px; padding: 4px 6px; font-size: 14px; }
+.days :disabled { opacity: .55; }
+.days tr.all > * { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.days th label { display: flex; align-items: center; gap: 6px; }
+.days input[type=checkbox] { width: 17px; height: 17px; margin: 0; flex: none; }
 .person .head { display: flex; gap: 8px; margin-bottom: 12px; }
 .person .head input[type=color] { width: 42px; height: 38px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: none; }
 .person .head input:not([type=color]) { flex: 1; min-width: 0; }

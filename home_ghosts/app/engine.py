@@ -12,12 +12,12 @@ import random
 from collections import deque
 from datetime import datetime, time, timedelta
 
-from model import ROOM_TYPES
+from model import ROOM_TYPES, effective_days
 from sun import elevation
 
 MIN = 60.0
-NORMAL, CLEAN, BED, BEDPREP, WAKE, NIGHT, NIGHT_RETURN = (
-    "normal", "clean", "bed", "bedprep", "wake", "night", "night_return")
+NORMAL, CLEAN, BED, BEDPREP, WAKE, NIGHT, NIGHT_RETURN, OUT = (
+    "normal", "clean", "bed", "bedprep", "wake", "night", "night_return", "out")
 
 
 class Person:
@@ -25,7 +25,7 @@ class Person:
         self.cfg = cfg
         self.id = cfg["id"]
         self.room = None
-        self.mode = "stay"        # stay | leaving | sleep
+        self.mode = "stay"        # stay | leaving | sleep | out
         self.until = 0.0
         self.path = []            # rooms still to walk through
         self.target = None
@@ -36,6 +36,8 @@ class Person:
         self.bed_done = False
         self.tripped = False
         self.trip_at = None
+        self.back = 0.0           # when to come home
+        self.checked = set()      # rooms checked before going to bed or out
         self.visited = {}         # room -> last arrival
 
 
@@ -59,6 +61,7 @@ class Engine:
     def update_config(self, cfg, now):
         self.settings = cfg["settings"]
         self.rooms = {r["id"]: r for r in cfg["rooms"]}
+        self.days = {r["id"]: effective_days(cfg, r) for r in cfg["rooms"]}
         self.neighbours = {r: [] for r in self.rooms}
         for link in cfg["links"]:
             self.neighbours[link["a"]].append(link["b"])
@@ -78,6 +81,8 @@ class Engine:
                     p.transit = False
                 if p.mode == "sleep":
                     p.until = now
+                elif p.mode == "out":
+                    p.until = self._away(p, now) or now
                 self.people[p.id] = p
             elif self.rooms:
                 self.people[c["id"]] = self._place(Person(c), now)
@@ -88,8 +93,12 @@ class Engine:
 
     def _place(self, p, now):
         """Put a person somewhere sensible when the simulation starts."""
-        p.room = self._bedroom(p) or max(self.rooms, key=lambda r: len(self._distances(r)))
-        if self._awake(p, now):
+        doors = self._of_type("door")
+        p.room = self._bedroom(p) or max(self.rooms, key=lambda r: (r not in doors, len(self._distances(r))))
+        back = self._away(p, now)
+        if back and self._door(p):
+            p.room, p.mode, p.until = self._door(p), "out", back
+        elif self._awake(p, now):
             target = self._choose(p, now)
             p.room = target or p.room
             p.purpose = NORMAL
@@ -100,22 +109,16 @@ class Engine:
         return p
 
     # ------------------------------------------------------------- schedule
-    @staticmethod
-    def _time(p, day, key):
-        """Wake: Saturday and Sunday differ. Sleep: the evenings before them do."""
-        free = day.weekday() in ((5, 6) if key == "wake" else (4, 5))
-        return p.cfg[key + "_weekend" if free else key]
-
     def _moment(self, p, day, key):
         rng = random.Random(f"{self.seed}{p.id}{day}{key}")
-        hour, minute = map(int, self._time(p, day, key).split(":"))
+        hour, minute = map(int, p.cfg[key][day.weekday()].split(":"))
         base = datetime.combine(day, time(hour, minute), self.tz).timestamp()
         return base + rng.uniform(-1, 1) * p.cfg["jitter"] * MIN
 
     def _window(self, p, day):
         wake = self._moment(p, day, "wake")
         sleep = self._moment(p, day, "sleep")
-        if self._time(p, day, "sleep") <= self._time(p, day, "wake"):  # after midnight
+        if p.cfg["sleep"][day.weekday()] <= p.cfg["wake"][day.weekday()]:  # after midnight
             sleep += 86400
         return wake, sleep
 
@@ -124,6 +127,45 @@ class Engine:
         today = datetime.fromtimestamp(now, self.tz).date()
         windows = (self._window(p, today + timedelta(days=d)) for d in (-1, 0))
         return max((s for w, s in windows if w <= now < s), default=None)
+
+    def _outings(self, p, day):
+        """Times away from home on this day as (start, end)."""
+        wake, sleep = self._window(p, day)
+        result, free = [], [(wake + 60 * MIN, sleep - 60 * MIN)]
+        if p.cfg["out"] and day.weekday() in p.cfg["out_days"]:
+            start, end = self._moment(p, day, "out_from"), self._moment(p, day, "out_to")
+            if p.cfg["out_to"][day.weekday()] <= p.cfg["out_from"][day.weekday()]:
+                end += 86400
+            if start < wake and start + 86400 < sleep:   # up at night, leaves after midnight
+                start, end = start + 86400, end + 86400
+            start = max(start, wake + 20 * MIN)
+            if start < sleep and end - start > 10 * MIN:
+                result.append((start, end))
+                free = [(free[0][0], start - 30 * MIN), (end + 30 * MIN, free[0][1])]
+        rng = random.Random(f"{self.seed}{p.id}{day}errand")
+        if rng.random() * 100 < p.cfg["errand_percent"]:
+            length = max(20, min(240, rng.gauss(90, 45))) * MIN
+            free = [(a, b - length) for a, b in free if b - length > a]
+            if free:
+                a, b = rng.choices(free, [b - a for a, b in free])[0]
+                start = rng.uniform(a, b)
+                result.append((start, start + length))
+        return result
+
+    def _all_outings(self, p, now):
+        today = datetime.fromtimestamp(now, self.tz).date()
+        return [o for d in (-1, 0, 1) for o in self._outings(p, today + timedelta(days=d))]
+
+    def _away(self, p, now):
+        """Time to come back if the person should be out now, otherwise None."""
+        return max((b for a, b in self._all_outings(p, now) if a <= now < b - 5 * MIN), default=None)
+
+    def _next_change(self, p, now):
+        """Next bedtime or departure: ends the current stay."""
+        times = [self._awake(p, now)]
+        if self._door(p):
+            times += [a for a, _ in self._all_outings(p, now) if a > now]
+        return min((t for t in times if t), default=None)
 
     def _next_wake(self, p, now):
         today = datetime.fromtimestamp(now, self.tz).date()
@@ -142,6 +184,8 @@ class Engine:
         prev, todo = {start: None}, deque([start])
         while todo:
             room = todo.popleft()
+            if room != start and self.rooms[room]["type"] == "door":
+                continue          # no short cut through the front door
             for n in self.neighbours[room]:
                 if n not in prev:
                     prev[n] = room
@@ -170,6 +214,9 @@ class Engine:
             return p.cfg["bedroom"]
         beds = self._of_type("bedroom")
         return self._nearest(p, beds) if p.room else next((r for r in self.rooms if r in beds), None)
+
+    def _door(self, p):
+        return self._nearest(p, self._of_type("door"))
 
     def _corridor(self, room):
         return ROOM_TYPES[self.rooms[room]["type"]].get("corridor", False)
@@ -262,14 +309,21 @@ class Engine:
         elif lit and not needed:
             self._switch_off(p.room, now, p)
 
-    def _dwell(self, room):
-        mean, sd = self.rooms[room]["mean"], self.rooms[room]["sd"]
+    def _weekday(self, now):
+        return datetime.fromtimestamp(now - 5 * 3600, self.tz).weekday()  # a day ends at 5 am
+
+    def _dwell(self, room, now):
+        day = self._weekday(now)
+        mean, sd = self.days[room]["mean"][day], self.days[room]["sd"][day]
         value = self.rng.gauss(mean, sd)
         return max(mean * 0.1, mean - 2 * sd, min(mean + 2 * sd, value)) * MIN
 
     def _advance(self, p, now):
         if p.mode == "sleep":
             self._sleep_over(p, now)
+        elif p.mode == "out":
+            p.mode, p.purpose, p.until = "stay", NORMAL, now + self.rng.uniform(5, 20)
+            self._note(now, "back", p, p.room)
         elif p.mode == "leaving":
             self._enter_next(p, now)
         elif p.path:              # was passing through
@@ -285,7 +339,7 @@ class Engine:
         path = self._route(p.room, target)
         p.purpose, p.target = purpose, target
         if path is None:          # not reachable: stay a little longer
-            p.until = now + self._dwell(p.room)
+            p.until = now + self._dwell(p.room, now)
         elif not path:
             self._arrive(p, now)
         else:
@@ -297,19 +351,32 @@ class Engine:
         if p.queue:
             return p.queue.pop(0)
         awake = self._awake(p, now)
+        back = self._away(p, now) if awake else None
+        door = self._door(p) if back else None
+        closing = not awake or bool(door)     # about to go to bed or out
+        if not closing:
+            p.checked.clear()
+        alone = not any(o is not p and o.mode not in ("sleep", "out") for o in self.people.values())
         dirty = {r for r, due in self.forgotten.items()
-                 if (due <= now or not awake) and self._lit(r) and not self._awake_in(r)
+                 if (due <= now or closing) and r not in p.checked and self._lit(r) and not self._awake_in(r)
                  and not any(o is not p and o.target == r for o in self.people.values() if o.mode != "sleep")}
         if awake:
             p.bed_done = False
-            goal = self._nearest(p, dirty)
-            if goal and goal != p.room:
+            goal = self._nearest(p, dirty - {p.room})
+            if door:
+                if alone and goal:            # last one out checks the lights
+                    p.checked.add(goal)
+                    return goal, CLEAN
+                p.back = back
+                return door, OUT
+            if goal:
                 return goal, CLEAN
             goal = self._choose(p, now)
             return (goal, NORMAL) if goal else (p.room, NORMAL)
-        if not any(o is not p and o.mode != "sleep" for o in self.people.values()):
+        if alone:
             goal = self._nearest(p, dirty - {p.room})   # last one up checks the lights
             if goal:
+                p.checked.add(goal)
                 return goal, CLEAN
         bed = self._bedroom(p)
         if bed is None or self._route(p.room, bed) is None:
@@ -325,15 +392,12 @@ class Engine:
 
     def _choose(self, p, now):
         hour = datetime.fromtimestamp(now, self.tz).hour
-        weekend = datetime.fromtimestamp(now - 5 * 3600, self.tz).weekday() >= 5  # a day ends at 5 am
+        day = self._weekday(now)
         slot = 0 if 5 <= hour < 10 else 1 if 10 <= hour < 17 else 2 if 17 <= hour < 22 else 3
         rooms, weights = [], []
         for room in self._distances(p.room):
             cfg = self.rooms[room]
-            kind = ROOM_TYPES[cfg["type"]]
-            weight = kind["profile"][slot] * cfg["weight_weekend" if weekend else "weight"]
-            if weekend and "weekend" in kind:
-                weight *= kind["weekend"][slot]
+            weight = ROOM_TYPES[cfg["type"]]["profile"][slot] * self.days[room]["usage"][day]
             private = cfg["type"] in ("bathroom", "toilet") and any(
                 o is not p and room in (o.room, o.target) for o in self.people.values())
             sleeper = any(o is not p and o.room == room and o.mode == "sleep" for o in self.people.values())
@@ -379,6 +443,10 @@ class Engine:
             if self._lit(room):
                 p.until = self._switch_off(room, now + self.rng.uniform(2, 8), p) + 2
             return
+        if p.purpose == OUT:
+            self._note(now, "out", p, room)
+            p.mode, p.until, p.queue = "out", p.back, []
+            return
         self._note(now, "enter", p, room)
         p.visited[room] = now
         self.forgotten.pop(room, None)
@@ -391,10 +459,10 @@ class Engine:
         elif p.purpose == NIGHT:
             p.until = now + self.rng.uniform(2, 5) * MIN
         else:
-            p.until = now + max(10, self._dwell(room))
-            bedtime = self._awake(p, now)
-            if bedtime:           # nobody starts a long evening right before bedtime
-                p.until = min(p.until, bedtime + self.rng.uniform(0, 10) * MIN)
+            p.until = now + max(10, self._dwell(room, now))
+            change = self._next_change(p, now)
+            if change:            # nobody starts a long evening right before bedtime
+                p.until = min(p.until, change + self.rng.uniform(0, 8) * MIN)
 
     def _fall_asleep(self, p, now):
         if self._lit(p.room) and not self._awake_in(p.room, but=p):
@@ -440,7 +508,7 @@ class Engine:
     def snapshot(self):
         return {
             "now": self.now, "dark": self.dark,
-            "people": [{"id": p.id, "room": p.room, "sleep": p.mode == "sleep", "until": p.until}
+            "people": [{"id": p.id, "room": p.room, "sleep": p.mode == "sleep", "out": p.mode == "out", "until": p.until}
                        for p in self.people.values()],
             "forgotten": [r for r in self.forgotten if self._lit(r)],
             "log": list(self.log)[-60:],

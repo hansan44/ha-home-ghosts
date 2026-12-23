@@ -10,7 +10,8 @@
 4. **Connect rooms**: tap two neighbouring rooms. People only walk along these connections. To remove one, tap it in the gap between the tiles or use the list in the room panel.
 5. Tap a room to check its type and choose lamps. Ceiling lights behind a wall switch are often `switch` entities; the search finds them.
 6. Set up **People** with their usual times.
-7. Start the **preview** to see the result in fast motion. It never switches a real lamp.
+7. Optional: add the **front door**, place and connect it, and let people go out (work, errands) under **People**.
+8. Start the **preview** to see the result in fast motion. It never switches a real lamp.
 
 Changes are saved automatically.
 
@@ -34,9 +35,10 @@ When you switch it off, all lamps that the simulation had switched on go off. Ot
 
 ## How people behave
 
-- They pick rooms by type, time of day and how often the room is used, and stay for the average time ± variation.
-- At the weekend they get up and go to bed at their weekend times (nights after Friday and Saturday count as weekend) and use rooms differently: less study, more living room, hobby room and garden.
-- Lamps are only used when it is dark outside. Rooms marked **No daylight** use them all day.
+- They pick rooms by type, time of day and weekday, and stay for the average time ± variation. **Types** holds these values for all rooms of a type; a room can have **own values** instead.
+- Times to get up, go to bed and go out are set for each weekday. A bedtime belongs to the evening of its day, even after midnight. For rooms a day lasts until 5 am.
+- Whoever goes out walks to the front door and is away until the time to come back; times vary like the others. The last one to leave checks the lights. While everyone is out, no lamp is switched.
+- Lamps are only used when it is dark outside. Rooms marked **No/small windows** use them all day.
 - In hallways and on stairs the light goes on when passing through. Other rooms are crossed in the dark.
 - When the last person leaves a room, the light goes off, unless they forget it. Later somebody comes by to switch it off. The last one to go to bed checks all lights.
 - A lamp in the setup that is already on, or is switched on by someone else, counts as forgotten and **is switched off** too.
@@ -63,7 +65,8 @@ Existing automations (motion sensors, "everything off") keep running and may int
 4. **Räume verbinden**: zwei benachbarte Räume antippen. Personen laufen nur entlang dieser Verbindungen. Zum Entfernen die Verbindung im Spalt zwischen den Kacheln antippen oder die Liste im Raum-Panel nutzen.
 5. Raum antippen, Typ prüfen und Lampen auswählen. Deckenlichter hinter einem Wandschalter sind oft `switch`-Entitäten; die Suche findet sie.
 6. Unter **Personen** die üblichen Zeiten einstellen.
-7. Mit der **Vorschau** das Ergebnis im Zeitraffer ansehen. Sie schaltet nie eine echte Lampe.
+7. Optional: die **Haustür** anlegen, platzieren und verbinden und Personen unter **Personen** rausgehen lassen (Arbeit, spontane Wege).
+8. Mit der **Vorschau** das Ergebnis im Zeitraffer ansehen. Sie schaltet nie eine echte Lampe.
 
 Änderungen werden automatisch gespeichert.
 
@@ -74,9 +77,10 @@ Beim Ausschalten gehen alle Lampen aus, die die Simulation eingeschaltet hatte. 
 
 ## So verhalten sich die Personen
 
-- Sie wählen Räume nach Typ, Tageszeit und Nutzungshäufigkeit und bleiben die mittlere Dauer ± Schwankung.
-- Am Wochenende gelten eigene Aufsteh- und Bettzeiten (die Nächte nach Freitag und Samstag zählen dazu), und Räume werden anders genutzt: weniger Arbeitszimmer, mehr Wohnzimmer, Hobbyraum und Garten.
-- Lampen werden nur benutzt, wenn es draußen dunkel ist. Räume mit **Kein Tageslicht** nutzen sie ganztags.
+- Sie wählen Räume nach Typ, Tageszeit und Wochentag und bleiben die mittlere Dauer ± Schwankung. Unter **Typen** stehen diese Werte für alle Räume eines Typs; ein Raum kann stattdessen **eigene Werte** haben.
+- Aufstehen, Bettzeit und Außer-Haus-Zeiten gelten je Wochentag. Die Bettzeit gehört zum Abend ihres Tages, auch nach Mitternacht. Für Räume endet ein Tag um 5 Uhr.
+- Wer rausgeht, läuft zur Haustür und ist bis zur Rückkehr weg; die Zeiten schwanken wie die übrigen. Wer zuletzt geht, kontrolliert die Lichter. Solange alle weg sind, wird keine Lampe geschaltet.
+- Lampen werden nur benutzt, wenn es draußen dunkel ist. Räume mit **Keine/kleine Fenster** nutzen sie ganztags.
 - In Flur und Treppe geht das Licht beim Durchgehen an. Andere Räume werden im Dunkeln durchquert.
 - Verlässt die letzte Person einen Raum, geht das Licht aus, außer sie vergisst es. Später kommt jemand vorbei und macht es aus. Wer zuletzt ins Bett geht, kontrolliert alle Lichter.
 - Eine ausgewählte Lampe, die schon brennt oder von jemand anderem eingeschaltet wird, gilt als vergessen und **wird ebenfalls ausgeschaltet**.

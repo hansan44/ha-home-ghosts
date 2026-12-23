@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const GRID = 20, GAP = 5;                  // GAP: tiles are drawn this much smaller, so connections show between them
 let D, C, live, L = I18N.en;                // bootstrap data, config, live state, texts
 let tab = "room", selected = null, selectedLink = null, connecting = false, connectFrom = null;
-let view = { x: 40, y: 40, k: 1 }, saveTimer = null, saving = false, dirty = false, lampQuery = "", gesture = null;
+let view = { x: 40, y: 40, k: 1 }, saveTimer = null, saving = false, dirty = false, lampQuery = "", shownType = null, gesture = null;
 
 const t = (key, vars = {}) => (L[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k]);
 const room = id => C.rooms.find(r => r.id === id);
@@ -16,7 +16,7 @@ function el(tag, props = {}, ...children) {
     else if (k in node) node[k] = v;
     else node.setAttribute(k, v);
   }
-  node.append(...children.filter(c => c != null));
+  node.append(...children.filter(c => c != null && c !== false));
   return node;
 }
 function svg(tag, attrs, ...children) {
@@ -78,7 +78,7 @@ async function load() {
   if (!room(selected)) selected = null;
   const day = $("pv-day").value;
   $("pv-day").replaceChildren(el("option", { value: "", textContent: t("today") }),
-    ...Array.from({ length: 7 }, (_, d) => el("option", { value: d, textContent: weekday(Date.UTC(2024, 0, 1 + d) / 1000, "long", "UTC") })));
+    ...Array.from({ length: 7 }, (_, d) => el("option", { value: d, textContent: dayName(d, "long") })));
   $("pv-day").value = day;
   const start = $("pv-start").value, speed = $("pv-speed").value;
   $("pv-start").replaceChildren(el("option", { value: "", textContent: t("now") }),
@@ -110,7 +110,9 @@ function render() { renderPlan(); renderPanel(); renderLive(); }
 
 function renderPlan() {
   $("rooms").replaceChildren(...C.rooms.map(r => {
-    const node = el("div", { className: "room", tabIndex: 0, style: tileStyle(r) },
+    const isDoor = r.type === "door";
+    const node = el("div", { className: isDoor ? "room door" : "room", tabIndex: 0, style: tileStyle(r) },
+      isDoor && svg("svg", { viewBox: "0 0 24 24", class: "icon", "aria-hidden": "true" }, svg("path", { d: "M5 21V3h14v18h2v2H3v-2zm10-9a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6z", "fill-rule": "evenodd" })),
       el("b", { textContent: r.name }), el("small", { textContent: tileInfo(r) }),
       el("span", { className: "forgot" }), el("div", { className: "people" }), el("div", { className: "grip" }));
     node.dataset.id = r.id;
@@ -123,11 +125,12 @@ function renderPlan() {
     return node;
   }));
   $("empty").textContent = C.rooms.length ? "" : t("empty");
+  $("add-door").disabled = C.rooms.some(r => r.type === "door");
   $("connect").disabled = C.rooms.length < 2;
   renderLinks(); renderNotes(); markSelection(); applyView();
 }
 const lampCount = r => r.lamps.length === 0 ? t("n_none") : r.lamps.length === 1 ? t("n_lamp") : t("n_lamps", { n: r.lamps.length });
-const tileInfo = r => L.types[r.type] === r.name ? lampCount(r) : `${L.types[r.type]} · ${lampCount(r)}`;
+const tileInfo = r => r.type === "door" ? "" : L.types[r.type] === r.name ? lampCount(r) : `${L.types[r.type]} · ${lampCount(r)}`;
 const tileStyle = r => `left:${r.x + GAP}px;top:${r.y + GAP}px;width:${r.w - 2 * GAP}px;height:${r.h - 2 * GAP}px`;
 const roomNode = id => document.querySelector(`.room[data-id="${id}"]`);
 
@@ -224,6 +227,7 @@ function renderNotes() {
   else if (C.rooms.length) {
     const isolated = groupsOfRooms().slice(1).flat();
     if (isolated.length) notes.push(t("warn_isolated", { rooms: isolated.map(i => room(i).name).join(", ") }));
+    if (C.persons.some(p => p.out || p.errand_percent) && !C.rooms.some(r => r.type === "door")) notes.push(t("warn_door"));
     if (!C.persons.length) notes.push(t("warn_person"));
     if (!C.rooms.some(r => r.lamps.length)) notes.push(t("warn_lamps"));
     if (C.persons.length && !C.rooms.some(r => r.type === "bedroom")) notes.push(t("warn_bed"));
@@ -286,7 +290,10 @@ $("canvas").addEventListener("pointermove", e => {
   const { r, from } = gesture;
   if (gesture.kind === "pan") { view.x = gesture.view.x + dx; view.y = gesture.view.y + dy; applyView(); return; }
   if (gesture.kind === "move") { r.x = snap(from.x + dx / view.k); r.y = snap(from.y + dy / view.k); }
-  else { r.w = Math.max(100, snap(from.w + dx / view.k)); r.h = Math.max(80, snap(from.h + dy / view.k)); }
+  else {
+    const door = r.type === "door";
+    r.w = Math.max(door ? 60 : 100, snap(from.w + dx / view.k)); r.h = Math.max(door ? 60 : 80, snap(from.h + dy / view.k));
+  }
   placeRoom(r);
 });
 function settle() {
@@ -329,7 +336,7 @@ function renderLive() {
     node.querySelector(".forgot").textContent = sim?.forgotten.includes(r.id) ? t("forgotten") : "";
     const here = (sim?.people ?? []).filter(p => p.room === r.id).map(p => [p, C.persons.find(c => c.id === p.id)]).filter(x => x[1]);
     node.querySelector(".people").replaceChildren(...here.map(([p, c]) => el("span", {
-      className: "ghost" + (p.sleep ? " sleep" : ""), style: `background:${c.color}`, title: c.name,
+      className: "ghost" + (p.sleep ? " sleep" : p.out ? " out" : ""), style: `background:${c.color}`, title: p.out ? `${c.name}: ${t("away")}` : c.name,
       textContent: p.sleep ? "z" : [...c.name.trim()][0].toUpperCase() + (/\d+$/.exec(c.name)?.[0] ?? "") })));
   }
   if (tab === "log") renderLog();
@@ -364,7 +371,7 @@ function select(options, value, onchange) {
 }
 function renderPanel() {
   document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === tab));
-  const content = { room: roomPanel, persons: personsPanel, settings: settingsPanel, log: () => [el("ul", { className: "log", id: "log" })] }[tab]();
+  const content = { room: roomPanel, types: typesPanel, persons: personsPanel, settings: settingsPanel, log: () => [el("ul", { className: "log", id: "log" })] }[tab]();
   $("content").replaceChildren(...content);
 }
 
@@ -377,19 +384,21 @@ function roomPanel() {
     n.querySelector("small").textContent = tileInfo(r);
     renderNotes(); renderLive();
   };
-  const type = D.types[r.type];
-  const isSuggested = r.mean === type.mean && r.sd === type.sd;
-  const useSuggested = () => { r.mean = D.types[r.type].mean; r.sd = D.types[r.type].sd; };
-  const suggestion = el("p", { className: "hint", textContent: t("suggested", type) + " " });
-  if (!isSuggested) suggestion.append(el("button", { textContent: t("use_suggested"), onclick: () => { useSuggested(); changed(); renderPanel(); } }));
-  const weights = [[0, "w0"], [0.5, "w05"], [1, "w1"], [2, "w2"], [3, "w3"]];
-  const usage = key => select(weights.map(([v, k]) => [v, t(k)]),
-    weights.reduce((a, b) => Math.abs(b[0] - r[key]) < Math.abs(a[0] - r[key]) ? b : a)[0], v => { r[key] = +v; changed(); });
   const linked = C.links.filter(l => l.a === r.id || l.b === r.id).map(l => {
     const other = room(l.a === r.id ? l.b : l.a).name;
     return el("div", { className: "linked" }, el("span", { textContent: other }),
       el("button", { className: "danger", textContent: t("remove"), "aria-label": `${t("del_link")}: ${other}`, onclick: () => removeLink(l) }));
   });
+  const connections = [el("h3", { textContent: t("connections") }), ...(linked.length ? linked : [el("p", { className: "hint", textContent: t("no_connections") })]),
+    el("p", {}, el("button", { className: "danger", textContent: t(r.type === "door" ? "del_door" : "del_room"), onclick: () => {
+      if (!confirm(t("del_room_q", { room: r.name }))) return;
+      C.rooms = C.rooms.filter(x => x !== r);
+      C.links = C.links.filter(l => l.a !== r.id && l.b !== r.id);
+      C.persons.forEach(p => { if (p.bedroom === r.id) p.bedroom = null; });
+      selected = null; changed(); render();
+    } }))];
+  if (r.type === "door") return [field(t("name"), text(r, "name", refreshTile)), el("p", { className: "hint", textContent: t("door_h") }), ...connections];
+  const days = r.days ?? copyDays(typeDays(r.type));
   const list = el("div");
   const search = el("input", { type: "search", placeholder: t("lamp_search"), value: lampQuery, "aria-label": t("lamp_search"), style: "width:100%" });
   search.oninput = () => { lampQuery = search.value; fillLamps(); };
@@ -397,28 +406,17 @@ function roomPanel() {
   fillLamps();
   return [
     field(t("name"), text(r, "name", refreshTile)),
-    field(t("type"), select(Object.keys(D.types).map(k => [k, L.types[k]]), r.type, v => {
-      const own = !isSuggested;           // keep values the user has set
-      r.type = v;
-      if (!own) useSuggested();
-      changed(); refreshTile(); renderPanel();
-    })),
-    el("div", { className: "row" }, field(t("mean"), number(r, "mean", 0.2, 600, "any", renderPanel)), field(t("sd"), number(r, "sd", 0, 300, "any", renderPanel))),
-    suggestion,
-    el("div", { className: "row" }, field(t("weight"), usage("weight")), field(t("weight_weekend"), usage("weight_weekend"))),
-    el("p", { className: "hint", textContent: t("weight_h") }),
+    field(t("type"), select(Object.keys(D.types).filter(k => k !== "door").map(k => [k, L.types[k]]), r.type, v => { r.type = v; changed(); refreshTile(); renderPanel(); })),
+    el("h3", { textContent: t("room_use") }),
+    el("label", { className: "check" }, el("input", { type: "checkbox", checked: !!r.days, onchange: e => { r.days = e.target.checked ? copyDays(typeDays(r.type)) : null; changed(); renderPanel(); } }),
+      el("span", {}, t("own_values"), el("span", { className: "hint", textContent: t(r.days ? "own_values_on" : "own_values_off", { type: L.types[r.type] }) }))),
+    dayTable(days, roomColumns(), changed, { disabled: !r.days }),
+    r.days ? null : el("p", {}, el("button", { textContent: t("edit_type", { type: L.types[r.type] }), onclick: () => { shownType = r.type; tab = "types"; renderPanel(); $("content").scrollTop = 0; } })),
     el("label", { className: "check" }, el("input", { type: "checkbox", checked: r.windowless, onchange: e => { r.windowless = e.target.checked; changed(); } }),
       el("span", {}, t("windowless"), el("span", { className: "hint", textContent: t("windowless_h") }))),
     el("h3", { textContent: t("lamps") }), search, list, el("p", { className: "hint", textContent: t("lamps_h") }),
-    el("h3", { textContent: t("connections") }), ...(linked.length ? linked : [el("p", { className: "hint", textContent: t("no_connections") })]),
-    el("p", {}, el("button", { className: "danger", textContent: t("del_room"), onclick: () => {
-      if (!confirm(t("del_room_q", { room: r.name }))) return;
-      C.rooms = C.rooms.filter(x => x !== r);
-      C.links = C.links.filter(l => l.a !== r.id && l.b !== r.id);
-      C.persons.forEach(p => { if (p.bedroom === r.id) p.bedroom = null; });
-      selected = null; changed(); render();
-    } })),
-  ];
+    ...connections,
+  ].filter(Boolean);
 }
 function lampRows(r, update) {
   const chosen = new Map(r.lamps.map(l => [l.entity_id, l]));
@@ -456,23 +454,84 @@ function lampRows(r, update) {
   return rows;
 }
 
+const week = (value, special, ...days) => Array.from({ length: 7 }, (_, d) => days.includes(d) ? special : value);
+const dayName = (d, style) => weekday(Date.UTC(2024, 0, 1 + d) / 1000, style, "UTC");   // 0 = Monday
+/** Table with one row per weekday and one row to set them all. columns: [label, key, make(value, set)] */
+function dayTable(data, columns, onchange, { disabled = false, check = null } = {}) {
+  const table = el("table", { className: check ? "days wide" : "days" });
+  const fill = () => {
+    const focused = table.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
+    const row = (label, value, set, off, all) => {
+      const box = check && el("input", { type: "checkbox", "aria-label": label.long, checked: check.get(all ? null : label.day), onchange: ev => { check.set(all ? null : label.day, ev.target.checked); onchange(); fill(); } });
+      return el("tr", { className: all ? "all" : "" }, el("th", { scope: "row" }, check ? el("label", {}, box, label.text) : label.text),
+        ...columns.map(([name, key, make]) => {
+          const input = make(value(key), v => { set(key, v); onchange(); });
+          input.disabled = off;
+          input.setAttribute("aria-label", `${label.long}: ${name}`);
+          return el("td", {}, input);
+        }));
+    };
+    const same = key => data[key].every(v => v === data[key][0]) ? data[key][0] : null;
+    table.replaceChildren(el("thead", {}, el("tr", {}, el("th"), ...columns.map(([name]) => el("th", { scope: "col", textContent: name })))),
+      el("tbody", {}, row({ text: t("all_days"), long: t("all_days") }, same, (key, v) => { data[key] = Array(7).fill(v); setTimeout(fill); }, disabled, true),
+        ...Array.from({ length: 7 }, (_, d) => row({ day: d, text: dayName(d, "short"), long: dayName(d, "long") }, key => data[key][d],
+          (key, v) => { data[key][d] = v; setTimeout(fill); }, disabled || (check && !check.get(d)), false))));
+    if (focused) [...table.querySelectorAll("[aria-label]")].find(n => n.getAttribute("aria-label") === focused)?.focus();
+  };
+  fill();
+  return table;
+}
+const timeCell = (value, set) => el("input", { type: "time", value: value ?? "", onchange: e => { if (e.target.value) set(e.target.value); else e.target.value = value ?? ""; } });
+const numberCell = (min, max) => (value, set) => el("input", { type: "number", min, max, step: "any", inputMode: "decimal", value: value ?? "", placeholder: "…",
+  onchange: e => { const v = e.target.valueAsNumber; if (Number.isFinite(v)) set(Math.min(max, Math.max(min, v))); else e.target.value = value ?? ""; } });
+const USAGE = [[0, "u0"], [0.5, "u05"], [1, "u1"], [1.5, "u15"], [2, "u2"], [3, "u3"]];
+function usageCell(value, set) {
+  const near = value == null ? "" : USAGE.reduce((a, b) => Math.abs(b[0] - value) < Math.abs(a[0] - value) ? b : a)[0];
+  return select([...(value == null ? [["", "…"]] : []), ...USAGE.map(([v, k]) => [v, t(k)])], near, v => { if (v !== "") set(+v); });
+}
+const roomColumns = () => [[t("usage"), "usage", usageCell], [t("mean"), "mean", numberCell(0.2, 600)], [t("sd"), "sd", numberCell(0, 300)]];
+const copyDays = days => ({ mean: [...days.mean], sd: [...days.sd], usage: [...days.usage] });
+const typeDays = type => C.types[type] ?? D.types[type];
+
+function typesPanel() {
+  const used = new Set(C.rooms.map(r => r.type)), all = Object.keys(D.types).filter(k => k !== "door");
+  if (!shownType) shownType = all.find(k => used.has(k)) ?? all[0];
+  const type = shownType, rooms = C.rooms.filter(r => r.type === type), names = list => list.map(r => r.name).join(", ");
+  const follow = rooms.filter(r => !r.days), own = rooms.filter(r => r.days);
+  const days = copyDays(typeDays(type));
+  const reset = el("button", { textContent: t("reset_type"), disabled: !C.types[type], onclick: () => { delete C.types[type]; changed(); renderPanel(); } });
+  return [
+    el("p", { className: "hint", textContent: t("types_h") }),
+    field(t("type"), select([...all.filter(k => used.has(k)), ...all.filter(k => !used.has(k))].map(k => [k, L.types[k]]), type, v => { shownType = v; renderPanel(); })),
+    dayTable(days, roomColumns(), () => { C.types[type] = days; reset.disabled = false; changed(); }),
+    el("p", { className: "hint", textContent: follow.length ? t("applies_to", { rooms: names(follow) }) : t("applies_none") }),
+    own.length ? el("p", { className: "hint", textContent: t("own_values_in", { rooms: names(own) }) }) : null,
+    el("p", {}, reset),
+  ].filter(Boolean);
+}
 function personsPanel() {
-  const beds = [["", t("auto")], ...C.rooms.map(r => [r.id, r.name])];
-  const time = (p, key) => el("input", { type: "time", value: p[key], onchange: e => { if (e.target.value) { p[key] = e.target.value; changed(); } else e.target.value = p[key]; } });
-  return [el("p", { className: "hint", textContent: t("weekend_h") }), ...C.persons.map(p => el("div", { className: "person" },
+  const beds = [["", t("auto")], ...C.rooms.filter(r => r.type !== "door").map(r => [r.id, r.name])];
+  return [el("p", { className: "hint", textContent: t("persons_h") }), ...C.persons.map(p => el("div", { className: "person" },
     el("div", { className: "head" },
       el("input", { type: "color", value: p.color, "aria-label": t("person"), oninput: e => { p.color = e.target.value; changed(); renderLive(); } }),
       Object.assign(text(p, "name", renderLive), { ariaLabel: t("name") }),
       el("button", { className: "danger", textContent: t("remove"), onclick: () => { C.persons = C.persons.filter(x => x !== p); changed(); renderPanel(); renderNotes(); renderLive(); } })),
-    el("h3", { textContent: t("weekdays") }),
-    el("div", { className: "row" }, field(t("wake"), time(p, "wake")), field(t("sleep"), time(p, "sleep"))),
-    el("h3", { textContent: t("weekend") }),
-    el("div", { className: "row" }, field(t("wake"), time(p, "wake_weekend")), field(t("sleep"), time(p, "sleep_weekend"))),
+    dayTable(p, [[t("wake"), "wake", timeCell], [t("sleep"), "sleep", timeCell]], changed),
+    el("h3", { textContent: t("away_title") }),
+    el("label", { className: "check" }, el("input", { type: "checkbox", checked: p.out, onchange: e => { p.out = e.target.checked; changed(); renderPanel(); renderNotes(); } }),
+      el("span", {}, t("out"), el("span", { className: "hint", textContent: t("out_h") }))),
+    ...(p.out ? [dayTable(p, [[t("out_from"), "out_from", timeCell], [t("out_to"), "out_to", timeCell]], changed, { check: {
+      get: d => d == null ? p.out_days.length === 7 : p.out_days.includes(d),
+      set: (d, on) => { p.out_days = d == null ? (on ? [0, 1, 2, 3, 4, 5, 6] : []) : on ? [...p.out_days, d].sort() : p.out_days.filter(x => x !== d); },
+    } })] : []),
+    field(t("errand_percent"), number(p, "errand_percent", 0, 100, 1, renderNotes), t("errand_percent_h")),
+    el("h3", { textContent: t("more") }),
     el("div", { className: "row" }, field(t("jitter"), number(p, "jitter", 0, 120)),
       field(t("bedroom"), select(beds, p.bedroom ?? "", v => { p.bedroom = v || null; changed(); }))))),
   el("button", { textContent: t("add_person"), disabled: C.persons.length >= 12, onclick: () => {
     const n = C.persons.length;
-    C.persons.push({ id: newId(), name: `${t("person")} ${n + 1}`, color: D.colors[n % D.colors.length], wake: "07:00", sleep: "23:00", wake_weekend: "08:30", sleep_weekend: "23:45", jitter: 30, bedroom: null });
+    C.persons.push({ id: newId(), name: `${t("person")} ${n + 1}`, color: D.colors[n % D.colors.length], 
+      wake: week("07:00", "08:30", 5, 6), sleep: week("23:00", "23:45", 4, 5), out: false, out_days: [0, 1, 2, 3, 4], out_from: week("08:00"), out_to: week("17:00"), errand_percent: 0, jitter: 30, bedroom: null });
     changed(); renderPanel(); renderNotes();
   } })];
 }
@@ -498,9 +557,17 @@ function freeSpot(w, h) {
   for (let y = 0; ; y += GRID) for (let x = 0; x <= 800; x += GRID)
     if (!C.rooms.some(r => x < r.x + r.w + GRID && x + w + GRID > r.x && y < r.y + r.h + GRID && y + h + GRID > r.y)) return { x, y };
 }
+const overlaps = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+/** A free place directly next to a room. */
+function spotBeside(r, w, h) {
+  const spots = [];
+  for (let y = r.y; y + h <= r.y + Math.max(r.h, h); y += GRID) spots.push({ x: r.x - w, y }, { x: r.x + r.w, y });
+  for (let x = r.x; x + w <= r.x + Math.max(r.w, w); x += GRID) spots.push({ x, y: r.y + r.h }, { x, y: r.y - h });
+  return spots.find(s => !C.rooms.some(o => overlaps({ ...s, w, h }, o)));
+}
 function makeRoom(name, type, extra = {}) {
-  const w = 180, h = 120, { mean, sd } = D.types[type];
-  const r = { id: newId(), name, type, ...freeSpot(w, h), w, h, mean, sd, weight: 1, weight_weekend: 1, windowless: false, area_id: null, lamps: [], ...extra };
+  const w = 180, h = 120;
+  const r = { id: newId(), name, type, ...freeSpot(w, h), w, h, days: null, windowless: false, area_id: null, lamps: [], ...extra };
   C.rooms.push(r);
   return r;
 }
@@ -511,6 +578,15 @@ $("add-room").onclick = () => {
   selected = makeRoom(t("new_room"), "other").id; tab = "room"; lampQuery = "";
   changed(); render(); fit();
   $("content").querySelector("input")?.select();
+};
+$("add-door").onclick = () => {
+  setConnecting(false);
+  const halls = C.rooms.filter(r => r.type === "hallway"), size = { w: 120, h: 80 };
+  const hall = halls.find(r => /eingang|entr|diele|vestib/i.test(r.name)) ?? halls[0];
+  const door = makeRoom(L.types.door, "door", { ...size, ...((hall && spotBeside(hall, size.w, size.h)) || freeSpot(size.w, size.h)) });
+  if (hall) C.links.push({ a: door.id, b: hall.id });
+  selected = door.id; tab = "room";
+  changed(); render(); fit();
 };
 $("import").onclick = () => {
   setConnecting(false);

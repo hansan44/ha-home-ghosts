@@ -113,9 +113,9 @@ class EngineTest(unittest.TestCase):
         _, lamps = run(cfg, days=2)
         self.assertFalse([e for e in lamps.events if "office" in e[1]])
 
-    def test_weekend_times(self):
+    def test_times_per_weekday(self):
         cfg = flat(persons=1)
-        cfg["persons"][0].update(jitter=0, wake="06:00", sleep="22:00", wake_weekend="09:00", sleep_weekend="00:30")
+        cfg["persons"][0].update(jitter=0, wake=["06:00"] * 5 + ["09:00"] * 2, sleep=["22:00"] * 4 + ["00:30"] * 2 + ["22:00"])
         e = Engine(cfg, Lamps(cfg), TZ, 51.5, 10.0, 0, random.Random(1))
         p = e.people["p0"]
 
@@ -128,18 +128,108 @@ class EngineTest(unittest.TestCase):
         self.assertFalse(awake(12, 1))
         self.assertTrue(awake(14, 7))
 
-    def test_rooms_differ_at_the_weekend(self):
-        def share(day, **office):
+    def test_room_values_per_weekday(self):
+        def share(day, types=None, **office):
             cfg = flat(persons=1)
             next(r for r in cfg["rooms"] if r["id"] == "office").update(office)
+            cfg = normalize({**cfg, "types": types or {}})
             e = Engine(cfg, Lamps(cfg), TZ, 51.5, 10.0, 0, random.Random(1))
             p = e.people["p0"]
             p.room = "hall"
             now = datetime(2026, 12, day, 14, tzinfo=TZ).timestamp()
             return sum(e._choose(p, now) == "office" for _ in range(2000)) / 2000
-        self.assertGreater(share(11), 2 * share(12))
-        self.assertEqual(share(12, weight_weekend=0), 0)
-        self.assertGreater(share(11, weight_weekend=0), 0)
+        never_wednesday = {"usage": [1, 1, 0, 1, 1, 1, 1]}
+        self.assertGreater(share(11), 1.5 * share(12))                                     # suggestion: Fri, Sat
+        self.assertEqual(share(9, {"office": never_wednesday}), 0)                         # room type
+        self.assertGreater(share(10, {"office": never_wednesday}), 0)
+        self.assertGreater(share(9, {"office": never_wednesday}, days={"usage": [1] * 7}), 0)  # room wins
+        self.assertEqual(share(9, days=never_wednesday), 0)
+
+    def test_stay_per_weekday(self):
+        cfg = normalize({**flat(), "types": {"office": {"mean": [10] * 6 + [100], "sd": [0] * 7}}})
+        e = Engine(cfg, Lamps(cfg), TZ, 51.5, 10.0, 0, random.Random(1))
+        self.assertEqual([e._dwell("office", datetime(2026, 12, *d, tzinfo=TZ).timestamp()) / 60
+                          for d in ((12, 12), (13, 3), (13, 12), (14, 3), (14, 6))], [10, 10, 100, 100, 10])
+
+    @staticmethod
+    def with_door(persons=2, link=True, **person):
+        cfg = flat(persons=persons)
+        cfg["rooms"].append({"id": "door", "name": "door", "type": "door"})
+        if link:
+            cfg["links"].append({"a": "door", "b": "hall"})
+        for p in cfg["persons"]:
+            p.update(person)
+        return normalize(cfg)
+
+    def test_work_day(self):
+        cfg = self.with_door(out=True, jitter=0)
+        hours, codes = {}, set()
+
+        def check(e, lamps, now):
+            codes.update(x["code"] for x in list(e.log)[-3:])
+            t = datetime.fromtimestamp(now, TZ)
+            hours.setdefault((t.weekday() < 5, t.hour), []).append(sum(p.mode == "out" for p in e.people.values()))
+            if all(p.mode == "out" for p in e.people.values()):
+                self.assertFalse(any(lamps.values()), t)
+        _, lamps = run(cfg, days=5, start=(2026, 12, 10, 4), each=check)     # Thu to Tue
+        self.assertEqual(lamps.alone, [])
+        self.assertEqual({min(hours[True, h]) for h in range(9, 17)}, {2})
+        self.assertEqual({max(hours[True, h]) for h in (7, 18, 20, 22)}, {0})
+        self.assertEqual({max(hours[False, h]) for h in range(24)}, {0})
+        self.assertLessEqual({"out", "back"}, codes)
+
+    def test_nobody_leaves_without_connected_door(self):
+        for cfg in (self.with_door(link=False, out=True), normalize({**flat(), "persons": [{"id": "p", "out": True}]})):
+            e, lamps = run(cfg, days=2, each=lambda e, *_: self.assertFalse(any(p.mode == "out" for p in e.people.values())))
+            self.assertGreater(len(lamps.events), 10)
+
+    def test_errands(self):
+        trips = []
+        run(self.with_door(persons=1, errand_percent=100), days=6,
+            each=lambda e, l, now: trips.append(now) if any(p.mode == "out" for p in e.people.values()) else None)
+        self.assertGreater(len(trips) / 6, 20 * 60)
+        self.assertLess(len(trips) / 6, 240 * 60)
+
+    def test_starts_away_and_returns_when_switched_off(self):
+        cfg = self.with_door(persons=1, out=True, jitter=0)
+        now = datetime(2026, 12, 10, 12, tzinfo=TZ).timestamp()
+        e = Engine(cfg, Lamps(cfg), TZ, 51.5, 10.0, now, random.Random(1))
+        self.assertEqual((e.people["p0"].mode, e.people["p0"].room), ("out", "door"))
+        cfg["persons"][0]["out"] = False
+        e.update_config(cfg, now)
+        e.step(now + 1)
+        self.assertEqual(e.people["p0"].mode, "stay")
+
+    def test_night_shift(self):
+        cfg = self.with_door(persons=1, out=True, jitter=0, wake="15:00", sleep="07:30", wake_weekend="15:00",
+                             sleep_weekend="07:30", out_from="22:00", out_to="06:00", out_days=[0, 1, 2, 3, 4, 5, 6])
+        cfg["settings"]["night_trip_percent"] = 0
+
+        def check(e, lamps, now):
+            mode, hour = e.people["p0"].mode, datetime.fromtimestamp(now, TZ).hour
+            if hour in (23, 0, 3, 5):
+                self.assertEqual(mode, "out")
+            elif hour in (9, 12):
+                self.assertEqual(mode, "sleep")
+        run(cfg, days=3, each=check)
+
+    def test_door_is_no_short_cut_and_no_destination(self):
+        cfg = self.with_door(persons=1)
+        cfg["links"] = [l for l in cfg["links"] if l["b"] != "office"] + [{"a": "door", "b": "office"}]
+        e, _ = run(cfg, days=2, each=lambda e, *_: self.assertNotIn(e.people["p0"].room, ("door", "office")))
+
+    def test_stuck_lamp_does_not_keep_anyone_awake(self):
+        class Stuck(Lamps):
+            def set(self, entity, on):
+                super().set(entity, on or entity == "light.office_0")
+        cfg = flat(persons=1)
+        lamps = Stuck(cfg)
+        lamps["light.office_0"] = True
+        now = datetime(2026, 12, 10, 20, tzinfo=TZ).timestamp()
+        e = lamps.engine = Engine(cfg, lamps, TZ, 51.5, 10.0, now, random.Random(1))
+        for i in range(6 * 3600):
+            e.step(now + i)
+        self.assertEqual(e.people["p0"].mode, "sleep")
 
     def test_degenerate_configs(self):
         only = {"rooms": [{"id": "a", "type": "living", "lamps": [{"entity_id": "light.a"}]}],
@@ -175,15 +265,27 @@ class ModelTest(unittest.TestCase):
             {"id": "b", "mean": float("nan"), "lamps": [{"entity_id": "light.x", "chance": 500}]}],
             "links": [{"a": "a", "b": "b"}, {"a": "b", "b": "a"}, {"a": "a", "b": "zz"}]})
         self.assertEqual([len(r["lamps"]) for r in c["rooms"]], [1, 0])
-        self.assertEqual(c["rooms"][0]["mean"], 600)
-        self.assertEqual(c["rooms"][1]["mean"], 10)
+        self.assertEqual(c["rooms"][0]["days"]["mean"], [600] * 7)
+        self.assertIsNone(c["rooms"][1]["days"])
         self.assertEqual(len(c["links"]), 1)
         self.assertEqual(normalize(c), c)
 
-    def test_old_config_gets_weekend_values(self):
-        c = normalize({"rooms": [{"id": "a", "weight": 2}], "persons": [{"id": "p", "wake": "07:00", "sleep": "23:30"}]})
-        self.assertEqual((c["persons"][0]["wake_weekend"], c["persons"][0]["sleep_weekend"]), ("08:30", "00:15"))
-        self.assertEqual(c["rooms"][0]["weight_weekend"], 2)
+    def test_old_config(self):
+        c = normalize({"rooms": [{"id": "a", "type": "office", "mean": 50, "sd": 25, "weight": 1, "weight_weekend": 1},
+                                 {"id": "b", "type": "office", "mean": 20, "sd": 25, "weight": 2, "weight_weekend": 0}],
+                       "persons": [{"id": "p", "wake": "07:00", "sleep": "23:30"},
+                                   {"id": "q", "wake": "07:00", "wake_weekend": "10:00", "sleep": "22:00", "sleep_weekend": "01:00"}]})
+        self.assertIsNone(c["rooms"][0]["days"])
+        self.assertEqual(c["rooms"][1]["days"], {"mean": [20] * 7, "sd": [25] * 7, "usage": [2] * 5 + [0] * 2})
+        p, q = c["persons"]
+        self.assertEqual((p["wake"][4:], p["sleep"][3:]), (["07:00", "08:30", "08:30"], ["23:30", "00:15", "00:15", "23:30"]))
+        self.assertEqual((q["wake"][4:], q["sleep"][3:]), (["07:00", "10:00", "10:00"], ["22:00", "01:00", "01:00", "22:00"]))
+        self.assertEqual(normalize(c), c)
+
+    def test_types_are_cleaned(self):
+        c = normalize({"types": {"office": {"mean": [1e9] + [50] * 6, "usage": "x"}, "kitchen": {}, "door": {"mean": [9] * 7}, "zz": {}}})
+        self.assertEqual(list(c["types"]), ["office"])
+        self.assertEqual(c["types"]["office"]["mean"], [600] + [50] * 6)
 
     def test_rejects_broken_structure(self):
         for bad in ([], {"rooms": 1}, {"rooms": [{"id": "a b"}]}, {"rooms": [{"id": "a"}, {"id": "a"}]}, {"persons": [1]}):

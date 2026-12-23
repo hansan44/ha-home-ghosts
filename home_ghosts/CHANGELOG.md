@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- Front door as a tile on the floor plan
+- People can go out: regularly on chosen days, and for spontaneous errands (both off by default)
+- Every weekday can be set separately: usage and stay of rooms, times of people
+- Usage and stay are set per room type and apply to all its rooms; a room can have its own values
+- "No daylight" is now called "No/small windows"
+- The last one to leave checks the lights; an unresponsive lamp no longer keeps anyone from going to bed
+
 ## 0.2.0
 
 - Weekend differs from weekdays: separate times to get up and go to bed, room usage by room type and per room
