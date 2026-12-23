@@ -145,14 +145,14 @@ class Shutters:
     # ------------------------------------------------------------- people
     def operate(self, person, room, closed, now, partly=True):
         """Moves the shutters of a room one after the other. Returns when the last one starts."""
-        t, position, rng, s = now, CLOSED if closed else OPEN, self.engine.rng, self.settings
-        covers = self._to_move(room, closed)
-        if closed and partly and rng.random() * 100 < s["shutter_partial_percent"]:
-            low, high = sorted((s["shutter_partial_from"], s["shutter_partial_to"]))
-            position = round(rng.uniform(low, high))
+        t, rng, s = now, self.engine.rng, self.settings
+        low, high = sorted((s["shutter_partial_from"], s["shutter_partial_to"]))
         moved = set()
-        for cover in covers:
-            goal = position if position in (OPEN, CLOSED) or self.covers.adjustable(cover) else CLOSED
+        for cover in self._to_move(room, closed):
+            goal = CLOSED if closed else OPEN
+            # Every shutter for itself: completely closed, or else somewhere in the range.
+            if closed and partly and self.covers.adjustable(cover) and rng.random() * 100 >= s["shutter_full_percent"]:
+                goal = round(rng.uniform(low, high))
             if goal not in (OPEN, CLOSED) and self._target(cover) > goal - CLOSE_ENOUGH:
                 continue          # already down that far
             t += rng.uniform(1, 4)

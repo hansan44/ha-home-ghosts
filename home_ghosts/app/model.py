@@ -160,8 +160,8 @@ SETTINGS = {  # key: (default, min, max)
     "shutter_sun": (-3, -18, 20),
     "shutter_delay": (45, 0, 240),
     "shutter_skip_percent": (10, 0, 100),
-    "shutter_partial_percent": (0, 0, 100),   # how often they are not closed completely ...
-    "shutter_partial_from": (70, 10, 95),     # ... but only this far
+    "shutter_full_percent": (100, 0, 100),    # how often a shutter is closed completely ...
+    "shutter_partial_from": (70, 10, 95),     # ... otherwise it stops somewhere in this range
     "shutter_partial_to": (90, 10, 95),
 }
 FLAGS = {
@@ -386,6 +386,8 @@ def normalize(raw):
             "bedroom": p["bedroom"] if isinstance(p.get("bedroom"), str) and p["bedroom"] in room_ids else None,
         })
     given = raw.get("settings") if isinstance(raw.get("settings"), dict) else {}
+    if "shutter_partial_percent" in given and "shutter_full_percent" not in given:       # 0.9.0 counted the other way round
+        given = {**given, "shutter_full_percent": 100 - _num(given["shutter_partial_percent"], 0, 0, 100)}
     settings = {k: _num(given.get(k), *v) for k, v in SETTINGS.items()}
     settings.update({k: given[k] if isinstance(given.get(k), bool) else v for k, v in FLAGS.items()})
     given = raw.get("automations") if isinstance(raw.get("automations"), dict) else {}

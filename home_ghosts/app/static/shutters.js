@@ -56,12 +56,12 @@ function shutterSettings() {
 /** Closing only part of the way, so some light still shows. */
 function partialSettings() {
   const s = C.settings, box = el("div"), chosen = C.rooms.flatMap(r => r.covers ?? []), fixed = D.covers.filter(c => chosen.includes(c.entity_id) && !c.adjustable).map(c => c.name);
-  const fill = () => box.replaceChildren(...(s.shutter_partial_percent > 0 ? [
+  const fill = () => box.replaceChildren(...(s.shutter_full_percent < 100 ? [
     el("div", { className: "row" }, field(t("shutter_partial_from"), number(s, "shutter_partial_from", 10, 95)), field(t("shutter_partial_to"), number(s, "shutter_partial_to", 10, 95))),
     el("p", { className: "hint", textContent: t("shutter_partial_range_h") }),
     fixed.length ? el("p", { className: "hint", textContent: t("shutter_fixed", { covers: fixed.join(", ") }) }) : ""] : []));
   fill();
-  return [field(t("shutter_partial_percent"), number(s, "shutter_partial_percent", 0, 100, 1, fill), t("shutter_partial_percent_h")), box];
+  return [field(t("shutter_full_percent"), number(s, "shutter_full_percent", 0, 100, 1, fill), t("shutter_full_percent_h")), box];
 }
 function automationList() {
   if (!automations) return el("button", { textContent: t("auto_show"), onclick: loadAutomations });

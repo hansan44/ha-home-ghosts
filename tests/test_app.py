@@ -221,7 +221,7 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_shutters_can_be_closed_partly(self):
         with mock.patch("shutters.elevation", lambda *a: 0):
-            await self.with_shutters(shutter_partial_percent=100, shutter_partial_from=70, shutter_partial_to=80)
+            await self.with_shutters(shutter_full_percent=0, shutter_partial_from=70, shutter_partial_to=80)
             self.ha.states["cover.living"]["attributes"]["supported_features"] = 15           # the kitchen cannot stop on the way
             await self.ha.set("cover.living", "open")
             self.assertIsNone(self.app.shutters.helper)                    # switched on before there is a helper

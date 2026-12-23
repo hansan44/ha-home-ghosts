@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1
+
+- You now set how often a shutter closes completely. Otherwise it stops at a random position in the range you choose. This is decided for each shutter on its own, no longer once per room. Your setting is converted
+
 ## 0.9.0
 
 - Shutters can sometimes be closed only partly, to a random position in a range you choose, so some light still shows

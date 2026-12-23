@@ -149,7 +149,7 @@ class ShutterTest(unittest.TestCase):
         self.assertTrue(all(p.mode in ("stay", "leaving", "sleep", "out") for p in e.people.values()))
 
     def test_partly_closed(self):
-        lit, cfg = [0], home(shutter_partial_percent=100, shutter_partial_from=85, shutter_partial_to=60, forget_percent=30)
+        lit, cfg = [0], home(shutter_full_percent=0, shutter_partial_from=85, shutter_partial_to=60, forget_percent=30)
 
         def check(e, now):
             lit[0] += e._lit("living") and 60 <= e.shutters.covers.get("cover.living_0") <= 85
@@ -160,13 +160,13 @@ class ShutterTest(unittest.TestCase):
             self.assertEqual([p > 0 for p in moves], [True, False] * 5, room)          # opens again completely
             self.assertTrue(all(p == 0 or 60 <= p <= 85 for p in moves), moves)
             self.assertGreater(len(set(moves)), 3)
-            both = {(round(t / 60), p) for t, c, p in covers.positions if c.startswith(f"cover.{room}") and p}
-            self.assertLessEqual(len({p for _, p in both}), 5)                           # one value per room and evening
+            other = [p for _, c, p in covers.positions if c == f"cover.{room}_1" and p]
+            self.assertNotEqual([p for p in moves if p], other)                          # every shutter for itself
         self.assertGreater(lit[0], 1000)                                               # the lamps stay in use
         self.assertIn(100, [p for _, c, p in covers.positions if c == "cover.bed_0"])  # sleeping in the dark
 
     def test_partly_closed_sometimes_and_only_where_possible(self):
-        def levels(cfg, adjustable):
+        def levels(cfg, adjustable, days=8):
             box = {}
             covers = Covers(lambda: box["e"])
             covers.adjustable = lambda c: adjustable
@@ -174,12 +174,20 @@ class ShutterTest(unittest.TestCase):
             lamps = Lamps(cfg)
             e = box["e"] = lamps.engine = Engine(cfg, lamps, TZ, LAT, LON, now, random.Random(3), covers=covers)
             e.shutters.active = True
-            for i in range(0, 8 * 86400, 5):
+            for i in range(0, days * 86400, 5):
                 e.step(now + i)
             return [p for _, c, p in covers.positions if p and "living" in c]
-        some = levels(home(shutter_partial_percent=50), True)
-        self.assertTrue(100 in some and any(70 <= p <= 90 for p in some))
-        self.assertEqual(set(levels(home(shutter_partial_percent=100), False)), {100})
+        some = levels(home(shutter_full_percent=70), True, 40)
+        self.assertTrue(all(p == 100 or 70 <= p <= 90 for p in some), some)
+        self.assertTrue(.55 < some.count(100) / len(some) < .85, some)
+        self.assertEqual(set(levels(home(), True)), {100})                             # the default
+        self.assertEqual(set(levels(home(shutter_full_percent=0), False)), {100})
+
+    def test_setting_of_the_previous_version(self):
+        for given, full in (({"shutter_partial_percent": 30}, 70), ({"shutter_partial_percent": 0}, 100), ({}, 100), ({"shutter_partial_percent": 30, "shutter_full_percent": 5}, 5)):
+            settings = normalize({"settings": given})["settings"]
+            self.assertEqual(settings["shutter_full_percent"], full)
+            self.assertNotIn("shutter_partial_percent", settings)
 
     def test_editing_leaves_the_shutters_alone(self):
         cfg, now, covers = home(shutter_skip_percent=100), datetime(2026, 3, 9, 16, tzinfo=TZ).timestamp(), VirtualShutters()
