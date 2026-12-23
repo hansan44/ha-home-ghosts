@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 import aiohttp
 from aiohttp import web
 
+from areas import finder
 from engine import Engine
 from entities import Entities
 from guard import Guard
@@ -299,6 +300,7 @@ class App:
         entities = {e["entity_id"]: e for e in await self.ha.call("config/entity_registry/list")}
         devices = {d["id"]: d for d in await self.ha.call("config/device_registry/list")}
         areas = await self.ha.call("config/area_registry/list")
+        area_of = finder(self.ha.states, entities, devices, areas)
         result = []
         for eid, state in self.ha.states.items():
             if not eid.startswith(("light.", "switch.")):
@@ -309,19 +311,19 @@ class App:
             attrs = state.get("attributes", {})
             result.append({
                 "entity_id": eid, "name": attrs.get("friendly_name") or eid,
-                "area_id": entry.get("area_id") or devices.get(entry.get("device_id"), {}).get("area_id"),
+                "area_id": area_of(eid),
                 "group": bool(attrs.get("entity_id") or attrs.get("is_hue_group")),
             })
         result.sort(key=lambda e: e["name"].casefold())
         covers = sorted(({
             "entity_id": eid, "name": state.get("attributes", {}).get("friendly_name") or eid, "kind": state.get("attributes", {}).get("device_class"),
-            "area_id": entities.get(eid, {}).get("area_id") or devices.get(entities.get(eid, {}).get("device_id"), {}).get("area_id"),
+            "area_id": area_of(eid),
             "group": bool(state.get("attributes", {}).get("entity_id")), "adjustable": self.covers.adjustable(eid)}
             for eid, state in self.ha.states.items() if eid.startswith("cover.") and usable(state) and not entities.get(eid, {}).get("hidden_by")),
             key=lambda e: e["name"].casefold())
         speakers = sorted(({
             "entity_id": eid, "name": state.get("attributes", {}).get("friendly_name") or eid, "kind": state.get("attributes", {}).get("device_class"),
-            "area_id": entities.get(eid, {}).get("area_id") or devices.get(entities.get(eid, {}).get("device_id"), {}).get("area_id"),
+            "area_id": area_of(eid),
             "platform": entities.get(eid, {}).get("platform"), "volume": (state.get("attributes", {}).get("volume_level"))}
             for eid, state in self.ha.states.items() if eid.startswith("media_player.") and state["state"] != "unavailable" and playable(state) and not entities.get(eid, {}).get("hidden_by")),
             key=lambda e: e["name"].casefold())

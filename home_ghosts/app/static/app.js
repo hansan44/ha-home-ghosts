@@ -384,6 +384,14 @@ function renderPanel() {
   $("content").replaceChildren(...content);
 }
 
+function deleteRoom(r) {
+  if (!confirm(t("del_room_q", { room: r.name }))) return;
+  C.rooms = C.rooms.filter(x => x.id !== r.id);
+  C.links = C.links.filter(l => l.a !== r.id && l.b !== r.id);
+  C.persons.forEach(p => { if (p.bedroom === r.id) p.bedroom = null; });
+  if (connectFrom === r.id) connectFrom = null;
+  selected = null; changed(); render();
+}
 function roomPanel() {
   const r = room(selected);
   if (!r) return [el("p", { className: "hint", textContent: t("no_room") })];
@@ -399,13 +407,7 @@ function roomPanel() {
       el("button", { className: "danger", textContent: t("remove"), "aria-label": `${t("del_link")}: ${other}`, onclick: () => removeLink(l) }));
   });
   const connections = [el("h3", { textContent: t("connections") }), ...(linked.length ? linked : [el("p", { className: "hint", textContent: t("no_connections") })]),
-    el("p", {}, el("button", { className: "danger", textContent: t(r.type === "door" ? "del_door" : "del_room"), onclick: () => {
-      if (!confirm(t("del_room_q", { room: r.name }))) return;
-      C.rooms = C.rooms.filter(x => x !== r);
-      C.links = C.links.filter(l => l.a !== r.id && l.b !== r.id);
-      C.persons.forEach(p => { if (p.bedroom === r.id) p.bedroom = null; });
-      selected = null; changed(); render();
-    } }))];
+    el("p", {}, el("button", { className: "danger", textContent: t(r.type === "door" ? "del_door" : "del_room"), title: t("del_room_key"), onclick: () => deleteRoom(r) }))];
   if (r.type === "door") return [field(t("name"), text(r, "name", refreshTile)), el("p", { className: "hint", textContent: t("door_h") }), ...connections];
   const days = r.days ?? copyDays(typeDays(r.type));
   const forget = el("input", { type: "number", min: 0, max: 100, inputMode: "numeric", value: r.forget ?? "", placeholder: t("forget_general", { n: C.settings.forget_percent }),
@@ -863,27 +865,19 @@ $("add-door").onclick = () => {
   selected = door.id; tab = "room";
   changed(); render(); fit();
 };
-$("import").onclick = () => {
-  setConnecting(false);
-  const used = new Set(C.rooms.flatMap(r => r.lamps.map(l => l.entity_id))), have = new Set(C.rooms.map(r => r.area_id));
-  let n = 0;
-  for (const area of D.areas) {
-    const inArea = D.entities.filter(e => e.area_id === area.id && e.entity_id.startsWith("light."));
-    if (have.has(area.id) || !inArea.length) continue;
-    const single = inArea.filter(e => !e.group);
-    const lamps = (single.length ? single : inArea).filter(e => !used.has(e.entity_id)).map(e => ({ entity_id: e.entity_id, chance: 80 }));
-    makeRoom(area.name, TYPE_HINTS.find(([, re]) => re.test(area.name))?.[0] ?? "other", { area_id: area.id, lamps });
-    n++;
-  }
-  toast(n ? t("imported", { n }) : t("nothing_import"));
-  if (n) { changed(); render(); fit(); }
-};
 $("connect").onclick = () => setConnecting(!connecting);
 $("zoom-in").onclick = () => zoom(1.25);
 $("zoom-out").onclick = () => zoom(0.8);
 $("zoom-fit").onclick = fit;
 document.querySelectorAll("nav button").forEach(b => { b.onclick = () => { tab = b.dataset.tab; renderPanel(); $("content").scrollTop = 0; renderLive(); }; });
-document.addEventListener("keydown", e => { if (e.key === "Escape" && connecting) setConnecting(false); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && connecting) setConnecting(false);
+  // Backspace is the delete key of a Mac. A point of a curve handles the key itself.
+  if ((e.key !== "Delete" && e.key !== "Backspace") || e.defaultPrevented || e.repeat || gesture) return;
+  if (document.querySelector("dialog[open]") || e.target.closest?.("input:not([type=checkbox]), select, textarea")) return;
+  const r = room(e.target.closest?.(".room")?.dataset.id ?? selected);
+  if (r) { e.preventDefault(); deleteRoom(r); }
+});
 $("enabled").onchange = async e => {
   try { await save(); await api("POST", "switch", { on: e.target.checked }); }
   catch (err) { e.target.checked = live.enabled; toast(t("failed", { e: err.message })); }

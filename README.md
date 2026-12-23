@@ -33,6 +33,7 @@ Requires Home Assistant OS or a supervised installation (amd64 or aarch64).
 python3 tests/test_engine.py            # simulation, standard library only
 python3 tests/test_shutters.py          # shutters
 python3 tests/test_music.py             # music
+python3 tests/test_areas.py             # assigning entities to areas
 python3 tests/test_analyze.py           # score of automations
 python3 tests/test_learn.py             # learning from made-up homes with a known routine, takes 2 minutes
 pip install aiohttp

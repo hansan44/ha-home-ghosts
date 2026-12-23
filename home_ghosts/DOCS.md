@@ -5,7 +5,7 @@
 ## Setup
 
 1. Open **Home Ghosts** from the sidebar.
-2. **Import areas** creates a tile for every Home Assistant area with lamps, or add rooms with **+ Room**.
+2. **Import areas** lists your Home Assistant areas; those you choose become tiles with their lamps. Add more rooms with **+ Room**. The Delete key or the button in its panel deletes the selected room.
 3. Drag the tiles so they resemble your home. The corner at the bottom right changes the size.
 4. **Connect rooms**: tap two neighbouring rooms. People only walk along these connections. To remove one, tap it in the gap between the tiles or use the list in the room panel.
 5. Tap a room to check its type and choose lamps. Ceiling lights behind a wall switch are often `switch` entities; the search finds them.
@@ -135,6 +135,7 @@ Existing automations (motion sensors, "everything off") keep running unless you 
 
 ## Troubleshooting
 
+- *An area has no lamps in the list*: assign the lamp or its device to the area in Home Assistant, or choose it in the panel of the room.
 - *Nobody goes into a room*: it is not connected, or its usage is set to "never".
 - *The switch entity is missing*: the app needs the `input_boolean` integration, part of `default_config`. Details are in the app log.
 - *Removing the app*: delete the `Home Ghosts` helpers under Settings → Devices & services → Helpers. The sensors are gone after the next restart of Home Assistant.
@@ -146,7 +147,7 @@ Existing automations (motion sensors, "everything off") keep running unless you 
 ## Einrichten
 
 1. **Home Ghosts** in der Seitenleiste öffnen.
-2. **Bereiche übernehmen** legt für jeden Home-Assistant-Bereich mit Lampen eine Kachel an. Weitere Räume mit **+ Raum**.
+2. **Bereiche übernehmen** listet deine Home-Assistant-Bereiche auf; aus den gewählten werden Kacheln mit ihren Lampen. Weitere Räume mit **+ Raum**. Die Entf-Taste oder der Knopf im Raum-Panel löscht den ausgewählten Raum.
 3. Kacheln so ziehen, dass sie deiner Wohnung ähneln. Die Ecke unten rechts ändert die Größe.
 4. **Räume verbinden**: zwei benachbarte Räume antippen. Personen laufen nur entlang dieser Verbindungen. Zum Entfernen die Verbindung im Spalt zwischen den Kacheln antippen oder die Liste im Raum-Panel nutzen.
 5. Raum antippen, Typ prüfen und Lampen auswählen. Deckenlichter hinter einem Wandschalter sind oft `switch`-Entitäten; die Suche findet sie.
@@ -258,6 +259,7 @@ Vorhandene Automationen (Bewegungsmelder, „Alles aus“) laufen weiter, außer
 
 ## Wenn etwas nicht klappt
 
+- *Ein Bereich hat in der Liste keine Lampen*: Ordne die Lampe oder ihr Gerät in Home Assistant dem Bereich zu oder wähle sie im Raum-Panel aus.
 - *Niemand geht in einen Raum*: Er ist nicht verbunden, oder die Nutzung steht auf „nie“.
 - *Die Schalter-Entität fehlt*: Die App braucht die Integration `input_boolean`, die in `default_config` enthalten ist. Einzelheiten stehen im Protokoll der App.
 - *App entfernen*: Die Helfer `Home Ghosts` unter Einstellungen → Geräte & Dienste → Helfer löschen. Die Sensoren sind nach dem nächsten Neustart von Home Assistant weg.

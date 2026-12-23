@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.0
+
+- **Import areas** opens a list of all areas, also those without lamps, and says why something is missing. Before, areas were silently skipped if Home Assistant had no `light` entity assigned to them
+  - Switches whose name says that they are a lamp are included
+  - Lamps without an area are assigned by the members of their group or by their name, e.g. *Ceiling light kitchen*
+  - Changes made in Home Assistant count at once, without reloading the page
+- The Delete key deletes the selected room, after a confirmation
+
 ## 0.11.1
 
 - The tile of a room lists the lamps that are on, by name. Can be switched off under Settings → Appearance
