@@ -38,6 +38,8 @@ When you switch it off, all lamps that the simulation had switched on go off. Ot
 - They pick rooms by the **frequency curves** and stay for the average time ± variation. **Types** holds these values for all rooms of a type; a room can have **own values** instead.
 - A curve shows, for each weekday, how often a room is used in the course of the day. Only the comparison with other rooms counts: if all curves are high, nothing changes. Twice the height means about four times as many visits. The line below the curve tells which share of moves leads to the room.
 - Bedrooms, bathrooms, toilets, hallways and stairs have no curve. Hallways and stairs are used on the way to other rooms. Sleeping follows the times of the people, and they visit the bathroom after getting up, before bed and sometimes at night. A simple table sets how often they go there in between.
+- **Copy to other days** transfers frequency and stay of one weekday to others.
+- The countdown next to a ghost runs until it moves on, gets up or comes home. It can change, e.g. when the setup is edited.
 - Times to get up, go to bed and go out are set for each weekday. A bedtime belongs to the evening of its day, even after midnight.
 - Whoever goes out walks to the front door and is away until the time to come back; times vary like the others. The last one to leave checks the lights. While everyone is out, no lamp is switched.
 - Lamps are only used when it is dark outside. Rooms marked **No/small windows** use them all day.
@@ -82,6 +84,8 @@ Beim Ausschalten gehen alle Lampen aus, die die Simulation eingeschaltet hatte. 
 - Sie wählen Räume nach den **Häufigkeitskurven** und bleiben die mittlere Dauer ± Schwankung. Unter **Typen** stehen diese Werte für alle Räume eines Typs; ein Raum kann stattdessen **eigene Werte** haben.
 - Eine Kurve zeigt je Wochentag, wie oft ein Raum im Tagesverlauf genutzt wird. Es zählt nur der Vergleich mit anderen Räumen: Sind alle Kurven hoch, ändert sich nichts. Doppelte Höhe heißt etwa viermal so viele Besuche. Die Zeile unter der Kurve nennt den Anteil der Raumwechsel, die hierher führen.
 - Schlafzimmer, Bad, WC, Flure und Treppen haben keine Kurve. Flure und Treppen werden auf dem Weg in andere Räume benutzt. Geschlafen wird nach den Zeiten der Personen; ins Bad geht es nach dem Aufstehen, vor dem Schlafengehen und manchmal nachts. Eine einfache Tabelle legt fest, wie oft sie zwischendurch genutzt werden.
+- **Auf andere Tage kopieren** überträgt Häufigkeit und Aufenthalt eines Wochentags auf andere.
+- Der Countdown neben einem Geist läuft, bis er weitergeht, aufsteht oder nach Hause kommt. Er kann sich ändern, z. B. wenn die Einrichtung bearbeitet wird.
 - Aufstehen, Bettzeit und Außer-Haus-Zeiten gelten je Wochentag. Die Bettzeit gehört zum Abend ihres Tages, auch nach Mitternacht.
 - Wer rausgeht, läuft zur Haustür und ist bis zur Rückkehr weg; die Zeiten schwanken wie die übrigen. Wer zuletzt geht, kontrolliert die Lichter. Solange alle weg sind, wird keine Lampe geschaltet.
 - Lampen werden nur benutzt, wenn es draußen dunkel ist. Räume mit **Keine/kleine Fenster** nutzen sie ganztags.

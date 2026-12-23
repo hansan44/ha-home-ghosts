@@ -319,6 +319,11 @@ const weekday = (ts, style, zone) => new Date(ts * 1000).toLocaleDateString(docu
 const clock = (ts, seconds) => new Date(ts * 1000).toLocaleTimeString(document.documentElement.lang,
   { hour: "2-digit", minute: "2-digit", second: seconds ? "2-digit" : undefined, timeZone: D.time_zone });
 
+/** 4:05 up to an hour, then 1:20 h */
+function countdown(seconds) {
+  const s = Math.max(0, Math.round(seconds)), pad = n => String(n).padStart(2, "0");
+  return s < 3600 ? `${Math.floor(s / 60)}:${pad(s % 60)}` : `${Math.floor(s / 3600)}:${pad(Math.floor(s % 3600 / 60))} h`;
+}
 function renderLive() {
   const on = new Set(live.on), sim = live.sim, running = !!live.preview;
   $("enabled").checked = live.enabled;
@@ -335,9 +340,9 @@ function renderLive() {
     node.classList.toggle("lit", r.lamps.some(l => on.has(l.entity_id)));
     node.querySelector(".forgot").textContent = sim?.forgotten.includes(r.id) ? t("forgotten") : "";
     const here = (sim?.people ?? []).filter(p => p.room === r.id).map(p => [p, C.persons.find(c => c.id === p.id)]).filter(x => x[1]);
-    node.querySelector(".people").replaceChildren(...here.map(([p, c]) => el("span", {
-      className: "ghost" + (p.sleep ? " sleep" : p.out ? " out" : ""), style: `background:${c.color}`, title: p.out ? `${c.name}: ${t("away")}` : c.name,
-      textContent: p.sleep ? "z" : [...c.name.trim()][0].toUpperCase() + (/\d+$/.exec(c.name)?.[0] ?? "") })));
+    node.querySelector(".people").replaceChildren(...here.map(([p, c]) => el("span", { className: "who", title: t(p.sleep ? "left_sleep" : p.out ? "left_out" : "left_stay", { person: c.name, time: countdown(p.until - sim.now) }) }, el("span", {
+      className: "ghost" + (p.sleep ? " sleep" : p.out ? " out" : ""), style: `background:${c.color}`,
+      textContent: p.sleep ? "z" : [...c.name.trim()][0].toUpperCase() + (/\d+$/.exec(c.name)?.[0] ?? "") }), el("span", { className: "left", textContent: countdown(p.until - sim.now) }))));
   }
   if (tab === "log") renderLog();
   const entity = $("entity");
@@ -645,7 +650,7 @@ function usageEditor(data, onchange, { disabled = false, counts }) {
   chart.onpointerleave = () => { if (!drag && hover != null) { hover = null; drawChart(); } };
   chart.ondblclick = e => { const i = picked.whole || disabled ? null : nearest(where(e)); if (i != null) { active = i; removePoint(); } };
   draw();
-  return [chips, quick, hint, chart, readout, pointbar, stay];
+  return [chips, quick, hint, chart, readout, pointbar, stay, ...(disabled ? [] : [copyPanel(data, main, remember, commit)])];
 }
 
 /** Table with one row per weekday and one row to set them all. columns: [label, key, make(value, set)] */
@@ -681,11 +686,46 @@ function usageCell(value, set) {
   const near = value == null ? "" : USAGE.reduce((a, b) => Math.abs(b[0] - value) < Math.abs(a[0] - value) ? b : a)[0];
   return select([...(value == null ? [["", "…"]] : []), ...USAGE.map(([v, k]) => [v, t(k)])], near, v => { if (v !== "") set(+v); });
 }
+/** Copies the values of one weekday to others. before()/after(): around the change. */
+function copyPanel(data, source, before, after) {
+  const box = el("details", { className: "copy" }), parts = [[t("usage"), data.curve ? ["curve"] : ["usage"]], [t("stay"), ["mean", "sd"]]];
+  const what = new Set([0, 1]), targets = new Set();
+  let from = 0;
+  const fill = () => {
+    const ready = what.size && targets.size;
+    body.replaceChildren(
+      field(t("copy_from"), select(Array.from({ length: 7 }, (_, d) => [d, dayName(d, "long")]), from, v => { from = +v; targets.delete(from); fill(); })),
+      el("div", { className: "chips" }, ...parts.map(([name], i) => el("label", {}, el("input", { type: "checkbox", checked: what.has(i), onchange: e => { if (e.target.checked) what.add(i); else what.delete(i); fill(); } }), name))),
+      el("div", { className: "chips", role: "group", "aria-label": t("copy_to") }, ...Array.from({ length: 7 }, (_, d) => el("button", { textContent: dayName(d, "short"), "aria-label": dayName(d, "long"), "aria-pressed": targets.has(d), disabled: d === from,
+        onclick: () => { if (!targets.delete(d)) targets.add(d); fill(); } }))),
+      el("div", { className: "chips" }, ...[["mo_fr", [0, 1, 2, 3, 4]], ["sa_so", [5, 6]], ["all_days", [0, 1, 2, 3, 4, 5, 6]]].map(([name, days]) => el("button", { textContent: t(name),
+        onclick: () => { targets.clear(); days.forEach(d => { if (d !== from) targets.add(d); }); fill(); } }))),
+      el("button", { className: "primary", textContent: t("copy"), disabled: !ready, onclick: () => {
+        before();
+        const n = targets.size;
+        for (const i of what) for (const key of parts[i][1]) for (const d of targets) data[key][d] = structuredClone(data[key][from]);
+        targets.clear();
+        box.open = false;
+        after();
+        toast(t("copied", { day: dayName(from, "long"), n }));
+      } }));
+  };
+  const body = el("div", {});
+  box.append(el("summary", { textContent: t("copy_title") }), body);
+  box.ontoggle = () => { if (box.open) { from = source(); targets.delete(from); fill(); } };
+  return box;
+}
 /** Curve for most rooms; bedrooms, bathrooms and hallways follow the ways of the people and get a simple table. */
 function daysEditor(type, days, onchange, options) {
   if (!D.profiles[type]) return usageEditor(days, onchange, options);
   return [el("p", { className: "hint", textContent: t({ bedroom: "routine_bedroom", hallway: "routine_hall", stairs: "routine_hall" }[type] ?? "routine_bath") }),
-    dayTable(days, [[t("used"), "usage", usageCell], [t("stay_short"), "mean", numberCell(0.2, 600)], [t("sd_short"), "sd", numberCell(0, 300)]], onchange, options)];
+    dayTable(days, [[t("used"), "usage", usageCell], [t("stay_short"), "mean", numberCell(0.2, 600)], [t("sd_short"), "sd", numberCell(0, 300)]], onchange, options),
+    ...(options.disabled ? [] : [copyPanel(days, () => 0, () => {}, () => {
+      onchange();
+      const top = $("content").scrollTop;
+      renderPanel();
+      $("content").scrollTop = top;
+    })])];
 }
 /** Chance of a room at a time of day, relative to the others; same as weight() in model.py. */
 function roomWeight(type, days, day, hour) {

@@ -62,7 +62,9 @@ main { flex: 1; display: flex; min-height: 0; }
 .room small { color: var(--muted); display: block; }
 .room.lit small { color: inherit; }
 .room .forgot { font-size: 12px; font-weight: 600; }
-.room .people { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 4px; }
+.room .people { position: absolute; left: 8px; right: 22px; bottom: 6px; display: flex; flex-wrap: wrap; gap: 3px 8px; }
+.who { display: flex; align-items: center; gap: 4px; }
+.who .left { font-size: 12px; font-variant-numeric: tabular-nums; }
 .ghost { width: 28px; height: 28px; border-radius: 50% 50% 6px 6px; color: #fff; font-size: 13px; font-weight: 700; display: grid; place-items: center; text-shadow: 0 0 3px #0009; }
 .ghost.sleep, .ghost.out { opacity: .55; }
 .room.door { border: 3px double var(--door); padding: 8px 6px; }
@@ -122,6 +124,9 @@ nav button[aria-selected=true] { border-color: var(--accent); font-weight: 600; 
 .chart .point.active { fill: var(--card); stroke: var(--accent); stroke-width: 3; }
 .chart .handle { fill: transparent; cursor: grab; outline: none; }
 .chart .handle:focus-visible + .point { stroke: var(--text); }
+.copy { border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; margin-bottom: 14px; }
+.copy summary { cursor: pointer; font-size: 14px; font-weight: 600; }
+.copy[open] summary { margin-bottom: 12px; }
 .readout { min-height: 2.9em; margin: 0 0 8px; font-size: 13px; }
 .pointbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; font-size: 14px; }
 .pointbar input { flex: 1 1 90px; min-width: 0; }

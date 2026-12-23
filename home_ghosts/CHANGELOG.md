@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- Every ghost shows a countdown to its next move
+- Copy the room settings of one weekday to other days
+
 ## 0.4.0
 
 - Usage of rooms is a curve over the time of day, for each room type and weekday, with an editor to drag points or the whole curve
