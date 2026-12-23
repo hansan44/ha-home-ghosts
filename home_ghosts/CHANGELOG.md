@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+
+- The ghosts are drawn flatter: plain areas without shine and outlines
+
 ## 0.10.0
 
 - **The ghosts have come to life**: they float, blink, cook, watch TV, read, work, shower, do the laundry or sleep, depending on the room and time of day. Can be switched off; if your device is set to reduce motion, they hold still
