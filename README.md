@@ -10,6 +10,7 @@ Imaginary people walk through your rooms and use the lights the way real people 
 - Connections between rooms define the possible walking routes
 - One or more people with their own daily rhythm
 - A light is only switched while someone is in the room. Sometimes it is forgotten, and somebody has to come back for it
+- Learns from the past: suggests all values from how your lamps were really used in a period you choose
 - Preview that plays a whole day in fast motion without touching a real lamp
 - `input_boolean.home_ghosts` to switch the simulation from dashboards and automations; no MQTT needed
 - English and German
@@ -26,6 +27,7 @@ Requires Home Assistant OS or a supervised installation (amd64 or aarch64).
 
 ```sh
 python3 tests/test_engine.py            # simulation, standard library only
+python3 tests/test_learn.py             # learning from made-up homes with a known routine, takes 2 minutes
 pip install aiohttp
 python3 tests/test_app.py               # server against a fake Home Assistant
 

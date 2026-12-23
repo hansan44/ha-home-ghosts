@@ -298,6 +298,10 @@ class Engine:
                 self.forgotten[room] = now + self._forget_time()
         self._flush(now)
 
+    def _forgets(self, room):
+        own = self.rooms[room]["forget"]
+        return self.settings["forget_percent"] if own is None else own
+
     def _forget_time(self):
         mean = self.settings["forget_minutes"] * MIN
         return min(self.rng.expovariate(1 / mean), 4 * mean)
@@ -409,7 +413,7 @@ class Engine:
             if p.transit and room in self.forgotten:
                 off = self.rng.random() < 0.5         # passer-by may notice
             else:
-                off = p.purpose != NORMAL or self.rng.random() * 100 >= self.settings["forget_percent"]
+                off = p.purpose != NORMAL or self.rng.random() * 100 >= self._forgets(room)
             if off:
                 t = self._switch_off(room, now, p)
             elif room not in self.forgotten:

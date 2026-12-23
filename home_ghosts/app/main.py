@@ -16,6 +16,7 @@ from aiohttp import web
 
 from engine import Engine
 from ha import CommandError, HomeAssistant
+from learnjob import LearnJob
 from model import COLORS, PROFILE_SCALE, PROFILES, ROOM_TYPES, ConfigError, default_config, normalize, suggested_days
 
 LOG = logging.getLogger("main")
@@ -109,6 +110,7 @@ class App:
         self.ha = HomeAssistant(url, token, self.ha_ready, self.ha_state)
         self.lamps = RealLamps(self)
         self.engine = self.preview = None
+        self.learn = LearnJob(self)
         self.preview_speed = 120
         self.preview_idle = 0
         self.helper = None        # entity_id of the switch
@@ -320,7 +322,7 @@ class App:
         on = self.preview.lamps.get if self.preview else self.ha.on
         return {
             "enabled": self.enabled, "connected": self.ha.connected, "helper": self.helper,
-            "preview": self.preview_speed if self.preview else None, "rev": self.rev,
+            "preview": self.preview_speed if self.preview else None, "rev": self.rev, "learn": self.learn.status(),
             "on": [e for e in lamps if on(e)],
             "missing": [e for e in lamps if self.ha.connected and self.ha.on(e) is None],
             "sim": engine.snapshot() if engine else None,
@@ -428,7 +430,7 @@ class App:
             web.get("/", index), web.get("/health", health), web.get("/api/bootstrap", self.get_bootstrap),
             web.put("/api/config", self.put_config), web.post("/api/switch", self.post_switch),
             web.post("/api/preview", self.post_preview), web.get("/api/live", self.get_live),
-            web.static("/static", STATIC)])
+            *self.learn.routes(), web.static("/static", STATIC)])
         return app
 
 

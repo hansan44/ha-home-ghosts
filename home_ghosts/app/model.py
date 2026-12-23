@@ -334,6 +334,7 @@ def normalize(raw):
             "w": round(_num(r.get("w"), 180, 60 if door else 100, 2000)), "h": round(_num(r.get("h"), 120, 60 if door else 80, 2000)),
             "days": days,          # None: values of the room type
             "windowless": r.get("windowless") is True,
+            "forget": None if door or _num(r.get("forget"), None, 0, 100) is None else round(_num(r["forget"], 0, 0, 100)),  # None: general value
             "area_id": r["area_id"] if isinstance(r.get("area_id"), str) else None,
             "lamps": lamps,
         })

@@ -325,6 +325,7 @@ function countdown(seconds) {
   return s < 3600 ? `${Math.floor(s / 60)}:${pad(s % 60)}` : `${Math.floor(s / 3600)}:${pad(Math.floor(s % 3600 / 60))} h`;
 }
 function renderLive() {
+  liveLearn();
   const on = new Set(live.on), sim = live.sim, running = !!live.preview;
   $("enabled").checked = live.enabled;
   $("enabled").disabled = !live.connected;
@@ -404,6 +405,8 @@ function roomPanel() {
     } }))];
   if (r.type === "door") return [field(t("name"), text(r, "name", refreshTile)), el("p", { className: "hint", textContent: t("door_h") }), ...connections];
   const days = r.days ?? copyDays(typeDays(r.type));
+  const forget = el("input", { type: "number", min: 0, max: 100, inputMode: "numeric", value: r.forget ?? "", placeholder: t("forget_general", { n: C.settings.forget_percent }),
+    onchange: e => { const v = e.target.valueAsNumber; r.forget = Number.isFinite(v) ? Math.min(100, Math.max(0, Math.round(v))) : null; e.target.value = r.forget ?? ""; changed(); } });
   const list = el("div");
   const search = el("input", { type: "search", placeholder: t("lamp_search"), value: lampQuery, "aria-label": t("lamp_search"), style: "width:100%" });
   search.oninput = () => { lampQuery = search.value; fillLamps(); };
@@ -422,6 +425,7 @@ function roomPanel() {
     r.days ? null : el("p", {}, el("button", { textContent: t("edit_type", { type: L.types[r.type] }), onclick: () => { shownType = r.type; tab = "types"; renderPanel(); $("content").scrollTop = 0; } })),
     el("label", { className: "check" }, el("input", { type: "checkbox", checked: r.windowless, onchange: e => { r.windowless = e.target.checked; changed(); } }),
       el("span", {}, t("windowless"), el("span", { className: "hint", textContent: t("windowless_h") }))),
+    field(t("forget_here"), forget, t("forget_here_h")),
     el("h3", { textContent: t("lamps") }), search, list, el("p", { className: "hint", textContent: t("lamps_h") }),
     ...connections,
   ].filter(Boolean);
@@ -766,6 +770,7 @@ function typesPanel() {
   const days = copyDays(typeDays(type));
   const reset = el("button", { textContent: t("reset_type"), disabled: !C.types[type], onclick: () => { delete C.types[type]; changed(); renderPanel(); } });
   return [
+    learnButton(),
     el("p", { className: "hint", textContent: t("types_h") }),
     field(t("type"), select([...all.filter(k => used.has(k)), ...all.filter(k => !used.has(k))].map(k => [k, L.types[k]]), type, v => { shownType = v; renderPanel(); })),
     ...daysEditor(type, days, () => { C.types[type] = days; reset.disabled = false; changed(); }, { counts: r => r.type === type && !r.days }),
@@ -776,7 +781,7 @@ function typesPanel() {
 }
 function personsPanel() {
   const beds = [["", t("auto")], ...C.rooms.filter(r => r.type !== "door").map(r => [r.id, r.name])];
-  return [el("p", { className: "hint", textContent: t("persons_h") }), ...C.persons.map(p => el("div", { className: "person" },
+  return [learnButton(), el("p", { className: "hint", textContent: t("persons_h") }), ...C.persons.map(p => el("div", { className: "person" },
     el("div", { className: "head" },
       el("input", { type: "color", value: p.color, "aria-label": t("person"), oninput: e => { p.color = e.target.value; changed(); renderLive(); } }),
       Object.assign(text(p, "name", renderLive), { ariaLabel: t("name") }),

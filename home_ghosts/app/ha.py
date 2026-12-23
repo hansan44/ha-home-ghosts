@@ -100,7 +100,7 @@ class HomeAssistant:
                 future.set_exception(ConnectionError("connection lost"))
         self._waiting.clear()
 
-    async def call(self, type_, **data):
+    async def call(self, type_, timeout=30, **data):
         if self._ws is None:
             raise ConnectionError("not connected")
         self._id += 1
@@ -108,7 +108,7 @@ class HomeAssistant:
         future = self._waiting[number] = asyncio.get_running_loop().create_future()
         try:
             await self._ws.send_json({"id": number, "type": type_, **data})
-            return await asyncio.wait_for(future, 30)
+            return await asyncio.wait_for(future, timeout)
         finally:
             self._waiting.pop(number, None)
 

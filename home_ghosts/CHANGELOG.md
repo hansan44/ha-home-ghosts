@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- **Learn from everyday life**: choose a period from the past, and the app suggests curves, lengths of stay, times of the people, absences and more from how your lamps were really used. It uses your floor plan with its connections and lamps, shows how well the result matches reality, and changes nothing until you apply it. Can be undone
+- Timers, scenes, short outages and times with the simulation running are recognised and do not count
+- How often someone forgets to switch off can be set for each room
+
 ## 0.6.0
 
 - The length of stay is a curve over the time of day too, with the same editor (for the room types that have a frequency curve)

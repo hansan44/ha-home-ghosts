@@ -2,6 +2,7 @@
 import asyncio
 import json
 import sys
+from datetime import datetime
 
 from aiohttp import WSMsgType, web
 
@@ -18,6 +19,7 @@ class FakeHA:
         self.helpers, self.clients, self.calls = [], {}, []
         self.ignore = {}          # entity -> number of commands that get lost
         self.helper_ready = True
+        self.history = {}         # entity -> [[time, state], ...]
 
     async def set(self, entity, state):
         if state is None:
@@ -45,6 +47,16 @@ class FakeHA:
                 {"entity_id": h["entity_id"], "platform": "input_boolean", "unique_id": h["id"]} for h in self.helpers]
         elif kind.startswith("input_boolean/") and not self.helper_ready:
             raise KeyError(kind)
+        elif kind == "history/history_during_period":
+            start, end = (datetime.fromisoformat(m[k]).timestamp() for k in ("start_time", "end_time"))
+            result = {}
+            for e in m["entity_ids"]:
+                rows = self.history.get(e, [])
+                before = [r for r in rows if r[0] <= start][-1:] if m["include_start_time_state"] else []
+                rows = [{"s": s, "lu": max(t, start)} for t, s in before + [r for r in rows if start < r[0] < end]]
+                if rows:
+                    result[e] = rows
+            return result
         elif kind == "input_boolean/list":
             return self.helpers
         elif kind == "input_boolean/create":

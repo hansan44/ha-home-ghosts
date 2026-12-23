@@ -5,6 +5,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime, timedelta
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -12,6 +13,8 @@ sys.path[:0] = [HERE, os.path.join(HERE, "..", "home_ghosts", "app")]
 import main as app_module  # noqa: E402
 from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 from fake_ha import FakeHA  # noqa: E402
+from model import normalize  # noqa: E402
+from test_learn import live  # noqa: E402
 
 PORT = 18123
 ROOMS = {"rooms": [{"id": "a", "type": "living", "mean": 5, "sd": 1, "windowless": True, "lamps": [{"entity_id": "light.stehlampe", "chance": 100}]},
@@ -35,8 +38,9 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         self.ha = FakeHA()
         self.runner = await self.ha.start(PORT)
         self.tasks = []
-        for patch in (mock.patch.object(app_module, "RETRY_DELAYS", (0.5, 0.5, 0.5)),
-                      mock.patch("engine.Engine._awake", lambda s, p, now: now + 9e6)):
+        self.patches = [mock.patch.object(app_module, "RETRY_DELAYS", (0.5, 0.5, 0.5)),
+                        mock.patch("engine.Engine._awake", lambda s, p, now: now + 9e6)]
+        for patch in self.patches:
             patch.start()
             self.addCleanup(patch.stop)
         await self.launch()
@@ -132,6 +136,52 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
                 ("POST", "/api/preview", {"action": "start", "speed": 7}, 400), ("POST", "/api/preview", {"action": "start", "start": True}, 400),
                 ("POST", "/api/preview", {"action": "start", "day": 7}, 400), ("POST", "/api/preview", {"action": "start", "day": 5, "start": 18}, 200)):
             self.assertEqual((await self.http.request(method, path, json=body)).status, status, (path, body))
+
+    async def learned(self, **more):
+        now = datetime.now()
+        body = {"from": (now - timedelta(days=11)).date().isoformat(), "to": now.date().isoformat(), "people": {}, **more}
+        return await self.http.post("/api/learn", json=body)
+
+    async def test_learns_from_history(self):
+        await self.configure()
+        cfg, midnight = normalize(ROOMS), datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        begin = midnight - timedelta(days=9)
+        cfg["persons"][0].update(wake=["07:00"] * 7, sleep=["22:00"] * 7)
+        for p in self.patches:            # the real daily routine
+            p.stop()
+        self.ha.history, _, _ = live(cfg, 9, (begin.year, begin.month, begin.day))
+        for p in self.patches:
+            p.start()
+        await self.ha.set("person.somebody", "home")
+        info = await (await self.http.get("/api/learn")).json()
+        self.assertEqual((info["state"], info["backup"], len(info["trackers"])), ("idle", False, 1))
+        self.assertLessEqual(abs((datetime.fromisoformat(info["oldest"]) - begin).days), 1)
+        before = self.app.config
+        self.assertEqual((await self.learned()).status, 200)
+        self.assertEqual((await self.learned()).status, 409)
+        await until(lambda: self.app.learn.state in ("done", "error"), 90)
+        info = await (await self.http.get("/api/learn")).json()
+        self.assertEqual((info["state"], info["error"]), ("done", None))
+        self.assertIn("living", info["result"]["proposal"]["types"] | {self.app.config["rooms"][0]["type"]: 1})
+        self.assertEqual(self.app.config, before)                              # nothing changes before it is applied
+        for body, status in (({"rev": 0, "parts": ["usage"]}, 409), ({"rev": self.app.rev, "parts": ["x"]}, 400), ({"rev": self.app.rev, "parts": []}, 400),
+                             ({"rev": self.app.rev, "parts": ["usage", "stay", "times"]}, 200)):
+            self.assertEqual((await self.http.post("/api/learn/apply", json=body)).status, status)
+        self.assertNotEqual(self.app.config, before)
+        self.assertEqual((await self.http.post("/api/learn/restore", json={"rev": self.app.rev})).status, 200)
+        self.assertEqual(self.app.config, before)
+        self.assertEqual((await self.http.post("/api/learn/restore", json={"rev": self.app.rev})).status, 409)
+
+    async def test_learning_can_fail_and_be_cancelled(self):
+        await self.configure()
+        await self.learned()
+        await until(lambda: self.app.learn.state == "error", 30)
+        self.assertEqual(self.app.learn.error, "no_data")
+        for bad in ({"from": "x"}, {"from": "2020-01-01"}, {"people": {"p": "light.x"}}, {"people": {"zz": "person.x"}}):
+            self.assertEqual((await self.learned(**bad)).status, 400, bad)
+        await self.learned()
+        self.assertEqual((await (await self.http.delete("/api/learn")).json())["state"], "idle")
+        self.assertTrue(self.app.learn.task.done())
 
     async def test_only_ingress_may_connect(self):
         self.app.dev = False

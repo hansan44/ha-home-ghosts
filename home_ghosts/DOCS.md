@@ -15,6 +15,27 @@
 
 Changes are saved automatically.
 
+## Learn from everyday life
+
+The button under **Types** and **People** generates the values from the past instead of guessing them.
+
+1. Set up rooms, connections, lamps and people first. They decide which lamp belongs where and which ways are possible.
+2. Choose a period with normal everyday life. Optionally assign a `person` entity to each person; then absences are recognised too.
+3. Look at the result: for each room it compares the real light with the simulation. Choose what to apply.
+
+How it works: lights stay on in empty rooms, and by day nobody needs them, so the app does not simply count lamps. For every minute it works out the most likely ways of the people through your rooms and derives the values from them. Then it compares the light with the simulation and adjusts how often lights are left on. Everything stays on your system.
+
+- **How far back?** Home Assistant keeps 10 days by default. For more, set it in `configuration.yaml` and wait (needs more storage). Two to four weeks are a good basis:
+
+  ```yaml
+  recorder:
+    purge_keep_days: 30
+  ```
+- Lamps that switch at the same time on many days (clock or sun) are recognised as timers, and several rooms within seconds as a scene. Both do not count as somebody being there. Days without anyone at home and times with the simulation running are skipped.
+- Winter tells more than summer. Where lamps say nothing, by day or in rooms without lamps, your current values stay.
+- Without trackers the app cannot know who is who. If there are several people, the one who goes to bed first in your setup also does so in the result.
+- **Restore values from before** in the same window undoes it. Rooms and lamps that you changed since then stay.
+
 ## Switching it on
 
 The switch at the top is the entity `input_boolean.home_ghosts`. The app creates it on its first start. Example:
@@ -44,7 +65,7 @@ When you switch it off, all lamps that the simulation had switched on go off. Ot
 - Whoever goes out walks to the front door and is away until the time to come back; times vary like the others. The last one to leave checks the lights. While everyone is out, no lamp is switched.
 - Lamps are only used when it is dark outside. Rooms marked **No/small windows** use them all day.
 - In hallways and on stairs the light goes on when passing through. Other rooms are crossed in the dark.
-- When the last person leaves a room, the light goes off, unless they forget it. Later somebody comes by to switch it off. The last one to go to bed checks all lights.
+- When the last person leaves a room, the light goes off, unless they forget it. How often is set under **Settings**, or for a single room in its panel. Later somebody comes by to switch it off. The last one to go to bed checks all lights.
 - A lamp in the setup that is already on, or is switched on by someone else, counts as forgotten and **is switched off** too.
 - If a lamp does not react, the command is repeated twice.
 
@@ -74,6 +95,22 @@ Existing automations (motion sensors, "everything off") keep running and may int
 
 Änderungen werden automatisch gespeichert.
 
+## Aus dem Alltag lernen
+
+Der Knopf unter **Typen** und **Personen** erzeugt die Werte aus der Vergangenheit, statt sie zu schätzen.
+
+1. Zuerst Räume, Verbindungen, Lampen und Personen einrichten. Sie legen fest, welche Lampe wohin gehört und welche Wege möglich sind.
+2. Einen Zeitraum mit normalem Alltag wählen. Wer mag, ordnet jeder Person eine `person`-Entität zu; dann werden auch Abwesenheiten erkannt.
+3. Ergebnis ansehen: Je Raum wird das echte Licht mit der Simulation verglichen. Auswählen, was übernommen wird.
+
+So funktioniert es: Licht brennt auch in leeren Räumen, und tagsüber braucht es niemand. Deshalb zählt die App nicht einfach Lampen. Sie ermittelt für jede Minute die wahrscheinlichsten Wege der Personen durch eure Räume und leitet daraus die Werte ab. Danach vergleicht sie das Licht mit der Simulation und passt an, wie oft es anbleibt. Alles bleibt auf deinem System.
+
+- **Wie weit zurück?** Home Assistant behält standardmäßig 10 Tage. Mehr geht über `recorder: purge_keep_days` in der `configuration.yaml` (Beispiel im englischen Teil) und braucht mehr Speicher. Zwei bis vier Wochen sind eine gute Grundlage.
+- Lampen, die an vielen Tagen zur gleichen Zeit schalten (Uhr oder Sonne), gelten als Zeitschaltung, mehrere Räume innerhalb von Sekunden als Szene. Beides zählt nicht als Anwesenheit. Tage, an denen niemand da war, und Zeiten mit laufender Simulation werden übersprungen.
+- Der Winter verrät mehr als der Sommer. Wo Lampen nichts aussagen, tagsüber oder in Räumen ohne Lampen, bleiben die bisherigen Werte.
+- Wer wer ist, kann die App ohne `person`-Entität nicht wissen. Bei mehreren Personen geht im Ergebnis zuerst ins Bett, wer es auch in deiner Einrichtung tut.
+- **Werte von vorher wiederherstellen** im selben Fenster macht es rückgängig. Räume und Lampen, die du seitdem geändert hast, bleiben.
+
 ## Einschalten
 
 Der Schalter oben ist die Entität `input_boolean.home_ghosts`. Die App legt sie beim ersten Start an; ein Automationsbeispiel steht oben im englischen Teil.
@@ -90,7 +127,7 @@ Beim Ausschalten gehen alle Lampen aus, die die Simulation eingeschaltet hatte. 
 - Wer rausgeht, läuft zur Haustür und ist bis zur Rückkehr weg; die Zeiten schwanken wie die übrigen. Wer zuletzt geht, kontrolliert die Lichter. Solange alle weg sind, wird keine Lampe geschaltet.
 - Lampen werden nur benutzt, wenn es draußen dunkel ist. Räume mit **Keine/kleine Fenster** nutzen sie ganztags.
 - In Flur und Treppe geht das Licht beim Durchgehen an. Andere Räume werden im Dunkeln durchquert.
-- Verlässt die letzte Person einen Raum, geht das Licht aus, außer sie vergisst es. Später kommt jemand vorbei und macht es aus. Wer zuletzt ins Bett geht, kontrolliert alle Lichter.
+- Verlässt die letzte Person einen Raum, geht das Licht aus, außer sie vergisst es. Wie oft, steht unter **Optionen** oder für einzelne Räume im Raum-Panel. Später kommt jemand vorbei und macht es aus. Wer zuletzt ins Bett geht, kontrolliert alle Lichter.
 - Eine ausgewählte Lampe, die schon brennt oder von jemand anderem eingeschaltet wird, gilt als vergessen und **wird ebenfalls ausgeschaltet**.
 - Reagiert eine Lampe nicht, wird der Befehl zweimal wiederholt.
 
