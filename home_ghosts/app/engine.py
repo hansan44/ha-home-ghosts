@@ -13,6 +13,7 @@ from collections import deque
 from datetime import datetime, time, timedelta
 
 from model import ROOM_TYPES, effective_days, stay, weight as room_weight
+from shutters import SHUT, Shutters, VirtualShutters
 from sun import elevation
 
 MIN = 60.0
@@ -42,7 +43,7 @@ class Person:
 
 
 class Engine:
-    def __init__(self, cfg, lamps, tz, lat, lon, now, rng=None):
+    def __init__(self, cfg, lamps, tz, lat, lon, now, rng=None, covers=None):
         self.lamps, self.tz, self.lat, self.lon = lamps, tz, lat, lon
         self.rng = rng or random.Random()
         self.seed = self.rng.random()
@@ -54,6 +55,7 @@ class Engine:
         self.now = now
         self._dark_at = None
         self.dark = False
+        self.shutters = Shutters(self, covers if covers is not None else VirtualShutters())
         self.update_config(cfg, now)
         self.dark = self._is_dark(now)
 
@@ -70,6 +72,7 @@ class Engine:
         self.forgotten = {r: t for r, t in self.forgotten.items() if r in self.rooms}
         known = {lamp["entity_id"] for r in self.rooms.values() for lamp in r["lamps"]}
         self.pending = {e: v for e, v in self.pending.items() if e in known}
+        self.shutters.update_config()
         old, self.people = self.people, {}
         for c in cfg["persons"]:
             p = old.get(c["id"])
@@ -235,7 +238,7 @@ class Engine:
         return any(self.is_on(lamp["entity_id"]) for lamp in self.rooms[room]["lamps"])
 
     def _needs_light(self, room):
-        return self.dark or self.rooms[room]["windowless"]
+        return (self.dark or self.rooms[room]["windowless"]) and not self.shutters.shaded(room)
 
     def _switch_on(self, room, now, person):
         lamps = [l for l in self.rooms[room]["lamps"] if self.lamps.get(l["entity_id"]) is not None]
@@ -250,14 +253,14 @@ class Engine:
         self._note(now, "on", person, room)
         return t
 
-    def _switch_off(self, room, now, person):
+    def _switch_off(self, room, now, person, code=None):
         t = now
         for lamp in self.rooms[room]["lamps"]:
             if self.is_on(lamp["entity_id"]):
                 t += self.rng.uniform(0.3, 1.5)
                 self.pending[lamp["entity_id"]] = (t, False)
         was_forgotten = self.forgotten.pop(room, None) is not None
-        self._note(now, "off_forgotten" if was_forgotten else "off", person, room)
+        self._note(now, code or ("off_forgotten" if was_forgotten else "off"), person, room)
         return t
 
     def _flush(self, now):
@@ -269,7 +272,7 @@ class Engine:
     def _note(self, now, code, person, room):
         self.log_count += 1
         self.log.append({"n": self.log_count, "t": now, "code": code,
-                         "person": person.cfg["name"], "room": self.rooms[room]["name"]})
+                         "person": person.cfg["name"] if person else "", "room": self.rooms[room]["name"]})
 
     # ----------------------------------------------------------- behaviour
     def step(self, now):
@@ -280,6 +283,7 @@ class Engine:
             for p in self.people.values():
                 p.recheck = now + self.rng.uniform(0, 15 * MIN)
         self._flush(now)
+        self.shutters.step(now)
         for p in self.people.values():
             if p.recheck is not None and p.recheck <= now:
                 p.recheck = None
@@ -367,6 +371,9 @@ class Engine:
                 if alone and goal:            # last one out checks the lights
                     p.checked.add(goal)
                     return goal, CLEAN
+                shut = self.shutters.last_round(p, now, leaving=True) if alone else None
+                if shut:
+                    return shut, SHUT
                 p.back = back
                 return door, OUT
             if goal:
@@ -378,6 +385,9 @@ class Engine:
             if goal:
                 p.checked.add(goal)
                 return goal, CLEAN
+            shut = self.shutters.last_round(p, now, leaving=False)
+            if shut:
+                return shut, SHUT
         bed = self._bedroom(p)
         if bed is None or self._route(p.room, bed) is None:
             bed = p.room
@@ -409,7 +419,8 @@ class Engine:
     def _leave(self, p, now):
         """Deal with the light of the current room, then walk on."""
         room, t = p.room, now
-        if self._lit(room) and not self._awake_in(room, but=p):
+        returning = p.purpose == SHUT and (room, NORMAL) in p.queue      # just seeing to the shutters
+        if self._lit(room) and not returning and not self._awake_in(room, but=p):
             if p.transit and room in self.forgotten:
                 off = self.rng.random() < 0.5         # passer-by may notice
             else:
@@ -441,6 +452,9 @@ class Engine:
             if self._lit(room):
                 p.until = self._switch_off(room, now + self.rng.uniform(2, 8), p) + 2
             return
+        if p.purpose == SHUT:
+            p.until = self.shutters.arrive(p, now)
+            return
         if p.purpose == OUT:
             self._note(now, "out", p, room)
             p.mode, p.until, p.queue = "out", p.back, []
@@ -453,6 +467,7 @@ class Engine:
             return
         self._adjust_light(p, now)
         if p.purpose == BED:
+            self.shutters.bedtime(p, now)
             p.until = now + self.rng.uniform(4, 15) * MIN
         elif p.purpose == NIGHT:
             p.until = now + self.rng.uniform(2, 5) * MIN
@@ -485,6 +500,7 @@ class Engine:
             p.trip_at = None
             self._note(now, "wake", p, p.room)
             self.forgotten.pop(p.room, None)
+            self.shutters.woke(p, now)
             if not any(o.room == p.room and o.mode == "sleep" for o in self.people.values()):
                 self._adjust_light(p, now)
             p.until = now + self.rng.uniform(3, 10) * MIN
@@ -501,6 +517,12 @@ class Engine:
                 p.until = self._next_wake(p, now)
         else:
             p.until = min(p.trip_at or float("inf"), self._next_wake(p, now))
+
+    def repair(self, entity):
+        """Somebody else switched a lamp off that should be on: people in the room switch it on again."""
+        for p in self.people.values():
+            if p.mode == "stay" and not p.transit and any(l["entity_id"] == entity for l in self.rooms[p.room]["lamps"]):
+                p.recheck = self.now + self.rng.uniform(5, 40)
 
     # -------------------------------------------------------------- output
     def snapshot(self):

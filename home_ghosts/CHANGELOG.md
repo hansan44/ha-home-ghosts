@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- **Shutters** as a separate module with a switch of its own, `input_boolean.home_ghosts_shutters`. It works with or without the lamps and is off until you switch it on
+  - People open the shutters in the morning and close them in the evening, room by room at varying times
+  - No light in rooms that are completely covered
+- **Stop automations that interfere** (off by default): an automation that switches off a lamp of the simulation is paused and runs again afterwards. There is a list with exceptions
+
 ## 0.7.0
 
 - **Learn from everyday life**: choose a period from the past, and the app suggests curves, lengths of stay, times of the people, absences and more from how your lamps were really used. It uses your floor plan with its connections and lamps, shows how well the result matches reality, and changes nothing until you apply it. Can be undone

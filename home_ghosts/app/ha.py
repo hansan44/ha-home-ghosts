@@ -16,9 +16,11 @@ class CommandError(Exception):
 
 
 class HomeAssistant:
-    def __init__(self, url, token, on_ready, on_state):
+    CommandError = CommandError
+
+    def __init__(self, url, token, on_ready, on_state, on_automation):
         self.url, self.token = url, token
-        self.on_ready, self.on_state = on_ready, on_state
+        self.on_ready, self.on_state, self.on_automation = on_ready, on_state, on_automation
         self.states = {}
         self.connected = False
         self._ws = None
@@ -75,6 +77,7 @@ class HomeAssistant:
     async def _setup(self):
         # Subscribe first, so no change between the two calls is lost.
         await self.call("subscribe_events", event_type="state_changed")
+        await self.call("subscribe_events", event_type="automation_triggered")
         for state in await self.call("get_states"):
             self.states[state["entity_id"]] = state
         self.connected = True
@@ -83,6 +86,9 @@ class HomeAssistant:
 
     def _event(self, event):
         data = event.get("data", {})
+        if event.get("event_type") == "automation_triggered":
+            self.on_automation(data, event.get("context") or {})
+            return
         entity, new = data.get("entity_id"), data.get("new_state")
         if not entity:
             return

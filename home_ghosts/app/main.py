@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import random
+import signal
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -15,14 +16,16 @@ import aiohttp
 from aiohttp import web
 
 from engine import Engine
+from guard import Guard
 from ha import CommandError, HomeAssistant
 from learnjob import LearnJob
 from model import COLORS, PROFILE_SCALE, PROFILES, ROOM_TYPES, ConfigError, default_config, normalize, suggested_days
+from shutters import RealShutters, VirtualShutters, usable
+from sun import elevation
 
 LOG = logging.getLogger("main")
 STATIC = Path(__file__).parent / "static"
 INGRESS_PROXY = "172.30.32.2"
-HELPER_NAMES = {"de": "Anwesenheitssimulation"}
 RETRY_DELAYS = (10, 30, 90)
 HELPER_RETRY = 15
 PREVIEW_SPEEDS = (1, 30, 120, 600)
@@ -93,6 +96,53 @@ class RealLamps:
         self.app.save_state()
 
 
+class Switch:
+    """An input_boolean in Home Assistant that switches a part of the app."""
+
+    def __init__(self, app, prefix, name, labels):
+        self.app, self.name, self.labels = app, name, labels
+        self.key_on, self.key_helper = f"{prefix}enabled", f"{prefix}helper"
+        self.on = bool(app.state.get(self.key_on))
+        self.helper = None        # entity_id
+        self.needed = lambda: True
+
+    async def find(self):
+        """Find or create the helper."""
+        ha, state = self.app.ha, self.app.state
+        items = await ha.call("input_boolean/list")
+        item = state.get(self.key_helper)
+        if item not in {i["id"] for i in items}:
+            # The first name decides the entity_id, the second one is only the label.
+            created = await ha.call("input_boolean/create", name=self.name, icon="mdi:ghost")
+            item = state[self.key_helper] = created["id"]
+            self.app.save_state()
+            if self.app.language in self.labels:
+                await ha.call("input_boolean/update", input_boolean_id=item, name=self.labels[self.app.language], icon="mdi:ghost")
+        registry = await ha.call("config/entity_registry/list")
+        self.helper = next((e["entity_id"] for e in registry
+                            if e["platform"] == "input_boolean" and e["unique_id"] == item), f"input_boolean.{item}")
+        LOG.info("Switch entity: %s", self.helper)
+        self.follow()
+
+    def follow(self):
+        current = self.app.ha.on(self.helper)
+        if current is not None:
+            self.set(current)
+
+    def set(self, on):
+        if on != self.on:
+            LOG.info("%s %s", self.name, "on" if on else "off")
+            self.on = on
+            self.app.save_state()
+            self.app.wake.set()
+
+    async def switch(self, on):
+        if self.helper and self.app.ha.connected:
+            await self.app.ha.call("call_service", domain="input_boolean",
+                                   service="turn_on" if on else "turn_off", target={"entity_id": self.helper})
+        self.set(on)
+
+
 class PreviewLamps(dict):
     def set(self, entity, on):
         self[entity] = on
@@ -106,14 +156,18 @@ class App:
         self.data, self.dev = Path(data_dir), dev
         self.config, self.rev = self._load_config(), 1
         self.state = self._load("state.json") or {}
-        self.enabled = bool(self.state.get("enabled"))
-        self.ha = HomeAssistant(url, token, self.ha_ready, self.ha_state)
-        self.lamps = RealLamps(self)
+        self.lights = Switch(self, "", "Home Ghosts", {"de": "Anwesenheitssimulation"})
+        self.shutters = Switch(self, "shutters_", "Home Ghosts Shutters", {"de": "Anwesenheitssimulation Rollläden"})
+        self.shutters.needed = lambda: any(r["covers"] for r in self.config["rooms"])
+        self.guard = None
+        self.ha = HomeAssistant(url, token, self.ha_ready, self.ha_state, lambda *event: self.guard.triggered(*event))
+        self.lamps, self.covers = RealLamps(self), RealShutters(self)
+        self.guard = Guard(self)
+        self.lit = False          # the simulation has been in charge of the lamps
         self.engine = self.preview = None
         self.learn = LearnJob(self)
         self.preview_speed = 120
         self.preview_idle = 0
-        self.helper = None        # entity_id of the switch
         self.tz, self.lat, self.lon, self.language = ZoneInfo("UTC"), 50.0, 10.0, "en"
         self.clients = set()
         self.tasks = set()
@@ -150,8 +204,25 @@ class App:
             os.fsync(f.fileno())
         tmp.replace(self.data / name)
 
+    @property
+    def enabled(self):
+        return self.lights.on
+
+    @property
+    def helper(self):
+        return self.lights.helper
+
+    @property
+    def moving(self):
+        """Whether the shutter module is at work."""
+        return self.shutters.on and self.shutters.needed()
+
+    @property
+    def running(self):
+        return self.enabled or self.moving
+
     def save_state(self):
-        self.state.update(enabled=self.enabled, owned=sorted(self.lamps.owned))
+        self.state.update({s.key_on: s.on for s in (self.lights, self.shutters)}, owned=sorted(self.lamps.owned))
         self._store("state.json", self.state)
 
     def spawn(self, coro):
@@ -168,60 +239,39 @@ class App:
             LOG.warning("Unknown time zone %s, using UTC", config.get("time_zone"))
         self.lat, self.lon = config.get("latitude") or 0.0, config.get("longitude") or 0.0
         self.language = (config.get("language") or "en")[:2]
-        self.engine = self.helper = None
+        self.engine = self.lights.helper = self.shutters.helper = None
         try:
             await self._ensure_helper()
         except CommandError as err:
             # e.g. Home Assistant is still starting; the loop tries again
             LOG.warning("Switch entity not available yet: %s", err)
 
+    def _missing(self):
+        return [s for s in (self.lights, self.shutters) if s.needed() and not s.helper]
+
     async def _ensure_helper(self):
         async with self.helper_lock:  # never create two of them
-            if not self.helper:
-                await self._find_helper()
-
-    async def _find_helper(self):
-        """Find or create the input_boolean that switches the simulation."""
-        items = await self.ha.call("input_boolean/list")
-        item = self.state.get("helper")
-        if item not in {i["id"] for i in items}:
-            # The first name decides the entity_id, the second one is only the label.
-            created = await self.ha.call("input_boolean/create", name="Home Ghosts", icon="mdi:ghost")
-            item = self.state["helper"] = created["id"]
-            self.save_state()
-            if self.language in HELPER_NAMES:
-                await self.ha.call("input_boolean/update", input_boolean_id=item,
-                                   name=HELPER_NAMES[self.language], icon="mdi:ghost")
-        registry = await self.ha.call("config/entity_registry/list")
-        self.helper = next((e["entity_id"] for e in registry
-                            if e["platform"] == "input_boolean" and e["unique_id"] == item), f"input_boolean.{item}")
-        LOG.info("Switch entity: %s", self.helper)
-        current = self.ha.on(self.helper)
-        if current is not None:
-            self._set_enabled(current)
+            for switch in self._missing():
+                await switch.find()
 
     def ha_state(self, entity, state):
-        if entity == self.helper:
+        switch = next((s for s in (self.lights, self.shutters) if s.helper == entity), None)
+        if switch:
             if state is None:
-                self.helper = None  # renamed or deleted: look it up again
-            elif self.ha.on(entity) is not None:
-                self._set_enabled(self.ha.on(entity))
+                switch.helper = None  # renamed or deleted: look it up again
+            else:
+                switch.follow()
+        elif entity.startswith("automation."):
+            self.guard.changed(entity)
+        elif entity.startswith("cover."):
+            if state and self.moving and state["state"] in ("opening", "closing", "open", "closed") and any(entity in r["covers"] for r in self.config["rooms"]):
+                self.guard.cover_moved(entity, state)
         elif entity in self.lamps.wanted or entity in self.lamps.owned:
+            if self.enabled and self.engine and state and state["state"] == "off" and self.lamps.wanted.get(entity, [True])[0] \
+                    and self.guard.lamp_off(entity, state):
+                self.engine.repair(entity)
             self.lamps.changed(entity)
         self.wake.set()
-
-    def _set_enabled(self, on):
-        if on != self.enabled:
-            LOG.info("Simulation %s", "on" if on else "off")
-            self.enabled = on
-            self.save_state()
-            self.wake.set()
-
-    async def switch(self, on):
-        if self.helper and self.ha.connected:
-            await self.ha.call("call_service", domain="input_boolean",
-                               service="turn_on" if on else "turn_off", target={"entity_id": self.helper})
-        self._set_enabled(on)
 
     async def lamp_choices(self):
         entities = {e["entity_id"]: e for e in await self.ha.call("config/entity_registry/list")}
@@ -241,7 +291,13 @@ class App:
                 "group": bool(attrs.get("entity_id") or attrs.get("is_hue_group")),
             })
         result.sort(key=lambda e: e["name"].casefold())
-        return result, [{"id": a["area_id"], "name": a["name"]} for a in areas]
+        covers = sorted(({
+            "entity_id": eid, "name": state.get("attributes", {}).get("friendly_name") or eid, "kind": state.get("attributes", {}).get("device_class"),
+            "area_id": entities.get(eid, {}).get("area_id") or devices.get(entities.get(eid, {}).get("device_id"), {}).get("area_id"),
+            "group": bool(state.get("attributes", {}).get("entity_id"))}
+            for eid, state in self.ha.states.items() if eid.startswith("cover.") and usable(state) and not entities.get(eid, {}).get("hidden_by")),
+            key=lambda e: e["name"].casefold())
+        return result, covers, [{"id": a["area_id"], "name": a["name"]} for a in areas]
 
     # ----------------------------------------------------------------- loop
     async def loop(self):
@@ -257,7 +313,7 @@ class App:
                 self._drive(now)
                 if self.preview:
                     self._drive_preview(min(now - last, 1))
-                if self.ha.connected and not self.helper and now > retry_helper:
+                if self.ha.connected and self._missing() and now > retry_helper:
                     retry_helper = now + HELPER_RETRY
                     self.spawn(self._retry_helper())
                 await self._broadcast({"type": "live", **self.live()})
@@ -276,13 +332,20 @@ class App:
         if not self.ha.connected:
             return
         self.lamps.check(now)
-        if self.enabled:
-            if self.engine is None:
-                self.engine = Engine(self.config, self.lamps, self.tz, self.lat, self.lon, now)
-            self.engine.step(now)
-        elif self.engine or self.lamps.owned - set(self.lamps.wanted):
-            self.engine = None
+        self.covers.check(now)
+        self.guard.check(now)
+        if not self.enabled and (self.lit or self.lamps.owned - set(self.lamps.wanted)):
+            self.lit, self.engine = False, None
             self.lamps.release()
+        if not self.running:
+            self.engine = None
+            return
+        if self.engine is None or self.enabled and not self.lit:
+            # Shutters without light: the people are needed all the same, their lamps are not real.
+            self.lit = self.enabled
+            self.engine = Engine(self.config, self.lamps if self.enabled else PreviewLamps(), self.tz, self.lat, self.lon, now, covers=self.covers)
+        self.engine.shutters.active = self.moving
+        self.engine.step(now)
 
     def _drive_preview(self, elapsed):
         self.preview_idle = 0 if self.clients else self.preview_idle + elapsed
@@ -302,7 +365,9 @@ class App:
             now += timedelta(days=(day - now.weekday()) % 7)
         self.preview_speed, self.preview_idle = speed, 0
         self.preview = Engine(self.config, PreviewLamps(), self.tz, self.lat, self.lon,
-                              now.timestamp(), random.Random())
+                              now.timestamp(), random.Random(), VirtualShutters(
+                                  now.hour < 12 and elevation(now.timestamp(), self.lat, self.lon) < self.config["settings"]["shutter_sun"]))
+        self.preview.shutters.active = True       # shows them before they are switched on
 
     def set_config(self, config):
         before = {l["entity_id"] for r in self.config["rooms"] for l in r["lamps"]}
@@ -314,16 +379,22 @@ class App:
         if self.preview:
             self.preview.update_config(config, self.preview.now)
         self.lamps.release(before - after)
+        if self.ha.connected and self._missing():
+            self.spawn(self._retry_helper())
 
     # ------------------------------------------------------------------ web
     def live(self):
         engine = self.preview or self.engine
         lamps = [l["entity_id"] for r in self.config["rooms"] for l in r["lamps"]]
         on = self.preview.lamps.get if self.preview else self.ha.on
+        closed = self.preview.shutters.covers.get if self.preview else self.covers.get
         return {
             "enabled": self.enabled, "connected": self.ha.connected, "helper": self.helper,
             "preview": self.preview_speed if self.preview else None, "rev": self.rev, "learn": self.learn.status(),
             "on": [e for e in lamps if on(e)],
+            "shutters": {"on": self.shutters.on, "helper": self.shutters.helper},
+            "closed": {c: closed(c) for r in self.config["rooms"] for c in r["covers"]},
+            "paused": sorted(self.guard.paused),
             "missing": [e for e in lamps if self.ha.connected and self.ha.on(e) is None],
             "sim": engine.snapshot() if engine else None,
         }
@@ -338,15 +409,15 @@ class App:
             await asyncio.gather(*(send(ws) for ws in list(self.clients)))
 
     async def get_bootstrap(self, _request):
-        entities, areas, error = [], [], None
+        entities, covers, areas, error = [], [], [], None
         try:
-            entities, areas = await self.lamp_choices()
+            entities, covers, areas = await self.lamp_choices()
         except (CommandError, ConnectionError, asyncio.TimeoutError) as err:
             error = str(err) or type(err).__name__
         return web.json_response({
             "config": self.config, "rev": self.rev, "types": {t: suggested_days(t) for t in ROOM_TYPES}, "colors": COLORS,
             "profiles": {t: [v / PROFILE_SCALE for v in p] for t, p in PROFILES.items()},
-            "entities": entities, "areas": areas, "error": error, "language": self.language,
+            "entities": entities, "covers": covers, "areas": areas, "error": error, "language": self.language,
             "time_zone": str(self.tz), "speeds": PREVIEW_SPEEDS, "live": self.live()})
 
     async def put_config(self, request):
@@ -362,14 +433,17 @@ class App:
         return web.json_response({"rev": self.rev})
 
     async def post_switch(self, request):
-        on = (await self._json(request)).get("on")
+        body = await self._json(request)
+        on, part = body.get("on"), body.get("part", "lights")
+        if part not in ("lights", "shutters"):
+            raise web.HTTPBadRequest(text="unknown part")
         if not isinstance(on, bool):
             raise web.HTTPBadRequest(text="on must be true or false")
         try:
-            await self.switch(on)
+            await (self.lights if part == "lights" else self.shutters).switch(on)
         except (CommandError, ConnectionError, asyncio.TimeoutError) as err:
             return web.json_response({"error": str(err) or type(err).__name__}, status=502)
-        return web.json_response({"enabled": self.enabled})
+        return web.json_response({"on": on})
 
     async def post_preview(self, request):
         body = await self._json(request)
@@ -430,7 +504,7 @@ class App:
             web.get("/", index), web.get("/health", health), web.get("/api/bootstrap", self.get_bootstrap),
             web.put("/api/config", self.put_config), web.post("/api/switch", self.post_switch),
             web.post("/api/preview", self.post_preview), web.get("/api/live", self.get_live),
-            *self.learn.routes(), web.static("/static", STATIC)])
+            web.get("/api/automations", self.guard.get), *self.learn.routes(), web.static("/static", STATIC)])
         return app
 
 
@@ -443,7 +517,15 @@ async def main():
     runner = web.AppRunner(app.web_app())
     await runner.setup()
     await web.TCPSite(runner, "127.0.0.1" if app.dev else "0.0.0.0", int(os.environ.get("PORT", 8099))).start()
-    await asyncio.gather(app.ha.run(), app.loop())
+    end = asyncio.Event()
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, end.set)
+    work = [asyncio.create_task(t) for t in (app.ha.run(), app.loop(), end.wait())]
+    await asyncio.wait(work, return_when=asyncio.FIRST_COMPLETED)
+    work[1].cancel()
+    try:
+        await asyncio.wait_for(app.guard.stop(), 5)
+    except asyncio.TimeoutError:
+        LOG.warning("Paused automations will be switched on again at the next start")
 
 
 if __name__ == "__main__":

@@ -12,28 +12,42 @@ LAMPS = {"light.stehlampe": ("Stehlampe", "wohnzimmer"), "light.vitrine": ("Vitr
          "light.nachttisch_2": ("Nachttisch rechts", "schlafzimmer"), "light.flur": ("Flur vorne", "flur"), "light.bad": ("Bad Spiegel", "bad"),
          "switch.deckenlicht_schlafzimmer": ("Deckenlicht Schlafzimmer", "schlafzimmer"), "switch.waschmaschine": ("Waschmaschine", None)}
 
+COVERS = (("wohnzimmer", "Rollladen Wohnzimmer", "shutter"), ("terrasse", "Rollladen Terrasse", "shutter"), ("kueche", "Rollladen Küche", None), ("schlafzimmer", "Rollladen Schlafzimmer", "shutter"),
+          ("arbeitszimmer", "Vorhang Arbeitszimmer", "curtain"), ("garage", "Garagentor", "garage"))
+
 
 class FakeHA:
     def __init__(self):
         self.states = {e: {"entity_id": e, "state": "off", "attributes": {"friendly_name": n}} for e, (n, _) in LAMPS.items()}
+        self.states.update({f"cover.{e}": {"entity_id": f"cover.{e}", "state": "open", "attributes": {"friendly_name": n, "device_class": k}} for e, n, k in COVERS})
         self.helpers, self.clients, self.calls = [], {}, []
         self.ignore = {}          # entity -> number of commands that get lost
         self.helper_ready = True
+        self.related = {}         # entity -> automations
         self.history = {}         # entity -> [[time, state], ...]
 
-    async def set(self, entity, state):
+    async def trigger(self, automation, source, context):
+        """An automation starts."""
+        for (ws, kind), number in list(self.clients.items()):
+            if kind == "automation_triggered":
+                await ws.send_json({"id": number, "type": "event", "event": {"event_type": kind, "context": {"id": context},
+                                    "data": {"entity_id": automation, "name": automation, "source": source}}})
+
+    async def set(self, entity, state, context=None):
         if state is None:
             self.states.pop(entity, None)
         else:
-            self.states[entity] = {"entity_id": entity, "attributes": {}, **self.states.get(entity, {}), "state": state}
-        for ws, number in list(self.clients.items()):
+            self.states[entity] = {"entity_id": entity, "attributes": {}, **self.states.get(entity, {}), "state": state, "context": {"id": context, "parent_id": None, "user_id": None}}
+        for (ws, kind), number in list(self.clients.items()):
+            if kind != "state_changed":
+                continue
             await ws.send_json({"id": number, "type": "event", "event": {"event_type": "state_changed",
                                 "data": {"entity_id": entity, "new_state": self.states.get(entity)}}})
 
     async def handle(self, ws, m):
         kind = m["type"]
         if kind == "subscribe_events":
-            self.clients[ws] = m["id"]
+            self.clients[ws, m["event_type"]] = m["id"]
         elif kind == "get_states":
             return list(self.states.values())
         elif kind == "get_config":
@@ -60,19 +74,22 @@ class FakeHA:
         elif kind == "input_boolean/list":
             return self.helpers
         elif kind == "input_boolean/create":
-            item = {"id": "home_ghosts", "name": m["name"], "entity_id": "input_boolean.home_ghosts"}
+            slug = m["name"].lower().replace(" ", "_")
+            item = {"id": slug, "name": m["name"], "entity_id": f"input_boolean.{slug}"}
             self.helpers.append(item)
             await self.set(item["entity_id"], "off")
             return item
         elif kind == "input_boolean/update":
-            self.helpers[0]["name"] = m["name"]
+            next(h for h in self.helpers if h["id"] == m["input_boolean_id"])["name"] = m["name"]
+        elif kind == "search/related":
+            return {"automation": self.related[m["item_id"]]} if m["item_id"] in self.related else {}
         elif kind == "call_service":
-            entity, on = m["target"]["entity_id"], m["service"] == "turn_on"
+            entity, on = m["target"]["entity_id"], m["service"] in ("turn_on", "open_cover")
             self.calls.append((entity, on))
             if self.ignore.get(entity, 0) > 0:
                 self.ignore[entity] -= 1
             else:
-                await self.set(entity, "on" if on else "off")
+                await self.set(entity, ("open" if on else "closed") if entity.startswith("cover.") else "on" if on else "off")
         else:
             raise KeyError(kind)
 
@@ -91,7 +108,7 @@ class FakeHA:
             except KeyError:
                 result = {"success": False, "error": {"code": "unknown_command", "message": "Unknown command."}}
             await ws.send_json({"id": m["id"], "type": "result", **result})
-        self.clients.pop(ws, None)
+        self.clients = {k: v for k, v in self.clients.items() if k[0] is not ws}
         return ws
 
     async def start(self, port):

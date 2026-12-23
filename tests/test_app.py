@@ -183,6 +183,118 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await (await self.http.delete("/api/learn")).json())["state"], "idle")
         self.assertTrue(self.app.learn.task.done())
 
+    async def with_shutters(self, **settings):
+        rooms = [{**ROOMS["rooms"][0], "covers": ["cover.living"]}, {**ROOMS["rooms"][1], "covers": ["cover.kitchen", "cover.garage"]}]
+        for cover, kind in (("living", "shutter"), ("kitchen", None), ("garage", "garage"), ("car", "window")):
+            await self.ha.set(f"cover.{cover}", "open")
+            self.ha.states[f"cover.{cover}"]["attributes"] = {"device_class": kind} if kind else {}
+            await self.ha.set(f"cover.{cover}", "open")
+        await until(lambda: self.app.helper)
+        body = {**ROOMS, "rooms": rooms, "settings": {"shutter_delay": 0, "shutter_sun": 20 if settings.pop("evening", True) else -18, **settings}}
+        self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": body})).status, 200)
+        self.ha.calls.clear()
+
+    def moved(self):
+        return [c for c in self.ha.calls if c[0].startswith("cover.")]
+
+    async def test_shutters_have_their_own_switch(self):
+        with mock.patch("shutters.elevation", lambda *a: 0):
+            await self.with_shutters()
+            await until(lambda: self.app.shutters.helper)
+            self.assertEqual({h["name"] for h in self.ha.helpers}, {"Anwesenheitssimulation", "Anwesenheitssimulation Rollläden"})
+            await asyncio.sleep(1)
+            self.assertEqual(self.ha.calls, [])
+            await self.ha.set("input_boolean.home_ghosts_shutters", "on")
+            await until(lambda: len(self.moved()) >= 2, 100)
+            await asyncio.sleep(1)
+        self.assertEqual(set(self.moved()), {("cover.living", False), ("cover.kitchen", False)})      # never the garage
+        self.assertFalse(self.app.enabled)
+        self.assertEqual([c for c in self.ha.calls if c[0].startswith("light.")], [])                 # no light without the other switch
+        boot = await (await self.http.get("/api/bootstrap")).json()
+        offered = {c["entity_id"] for c in boot["covers"]}
+        self.assertTrue({"cover.living", "cover.kitchen"} <= offered and not offered & {"cover.garage", "cover.car"})
+        self.assertEqual(boot["live"]["closed"], {"cover.living": True, "cover.kitchen": True, "cover.garage": None})
+        r = await self.http.post("/api/switch", json={"on": False, "part": "shutters"})
+        self.assertEqual(r.status, 200)
+        await until(lambda: self.app.engine is None)
+        self.assertEqual(self.ha.states["cover.living"]["state"], "closed")                           # stays as it is
+
+    async def test_no_light_behind_closed_shutters(self):
+        await self.with_shutters(shutter_drive=False)
+        await self.light_on()
+        room = next(l for l in ("light.stehlampe", "light.kueche") if self.lamp(l) == "on")
+        cover = {"light.stehlampe": "cover.living", "light.kueche": "cover.kitchen"}[room]
+        if cover == "cover.kitchen":
+            cfg = {**self.app.config, "rooms": [{**r, "covers": [c for c in r["covers"] if c != "cover.garage"]} for r in self.app.config["rooms"]]}
+            await self.http.put("/api/config", json={"rev": self.app.rev, "config": cfg})
+        await self.ha.set(cover, "closed")
+        await asyncio.sleep(1.5)
+        self.assertEqual(self.lamp(room), "on")               # the module is off
+        await self.http.post("/api/switch", json={"on": True, "part": "shutters"})
+        await until(lambda: self.lamp(room) == "off")
+        self.assertEqual(self.moved(), [])
+
+    async def test_automation_that_interferes_is_paused(self):
+        for a in ("off", "button", "always", "storm"):
+            await self.ha.set(f"automation.{a}", "on")
+        await self.configure()
+        state = lambda a: self.ha.states[f"automation.{a}"]["state"]
+        cfg = {**self.app.config, "settings": {"pause_automations": True}, "automations": {"automation.always": "always"}}
+        await self.http.put("/api/config", json={"rev": self.app.rev, "config": cfg})
+        await asyncio.sleep(1.2)
+        self.assertEqual(state("always"), "on")               # only while the simulation is running
+        await self.light_on()
+        lamp = next(l for l in ("light.stehlampe", "light.kueche") if self.lamp(l) == "on")
+        await until(lambda: state("always") == "off")
+        await asyncio.sleep(0.5)
+        await self.ha.trigger("automation.button", "event 'homematic.keypress'", "c1")
+        await self.ha.set(lamp, "off", "c1")
+        await asyncio.sleep(0.5)
+        self.assertEqual(state("button"), "on")               # somebody is really there
+        await self.ha.set(lamp, "on")
+        self.app.lamps.owned.add(lamp)
+        await self.ha.trigger("automation.off", "time", "c2")
+        await self.ha.set(lamp, "off", "c2")
+        await until(lambda: state("off") == "off")
+        self.assertEqual(state("storm"), "on")
+        found = {a["entity_id"]: a for a in (await (await self.http.get("/api/automations")).json())["automations"]}
+        self.assertEqual((found["automation.off"]["paused"], found["automation.button"]["seen"]), (True, "hand"))
+        self.assertEqual(self.app._load("state.json")["paused"], ["automation.always", "automation.off"])
+        await self.ha.set("automation.off", "on")             # switched on again by hand: left alone
+        await until(lambda: "automation.off" not in self.app.guard.paused)
+        with mock.patch("guard.SETTLE", 0.1):
+            await self.http.post("/api/switch", json={"on": False})
+            await until(lambda: state("always") == "on" and not self.app.guard.paused)
+
+    async def test_lamp_that_does_not_say_who_switched_it(self):
+        await self.ha.set("automation.zone", "on")
+        await self.ha.set("automation.other", "on")
+        self.ha.related = {"light.stehlampe": ["automation.zone"], "light.kueche": ["automation.zone"]}
+        await self.configure()
+        await self.http.put("/api/config", json={"rev": self.app.rev, "config": {**self.app.config, "settings": {"pause_automations": True}}})
+        await self.light_on()
+        await until(lambda: self.app.guard.related)
+        lamp = next(l for l in ("light.stehlampe", "light.kueche") if self.lamp(l) == "on")
+        await asyncio.sleep(0.5)
+        await self.ha.trigger("automation.zone", "time", "c1")
+        await self.ha.trigger("automation.other", "time", "c2")
+        await self.ha.set(lamp, "off", "c3")
+        await until(lambda: self.ha.states["automation.zone"]["state"] == "off")
+        self.assertEqual(self.ha.states["automation.other"]["state"], "on")
+        await until(lambda: self.lamp(lamp) == "on" or self.app.engine.log_count > 3, 60)       # and there is light again
+
+    async def test_automations_resume_after_a_crash_or_stop(self):
+        await self.ha.set("automation.x", "off")
+        await self.stop()
+        self.app.guard.paused.add("automation.x")
+        self.app.guard._save()
+        await self.launch()                                   # the simulation is off now
+        await until(lambda: self.ha.states["automation.x"]["state"] == "on")
+        await self.ha.set("automation.x", "off")
+        self.app.guard.paused.add("automation.x")
+        await self.app.guard.stop()
+        self.assertEqual(self.ha.states["automation.x"]["state"], "on")
+
     async def test_only_ingress_may_connect(self):
         self.app.dev = False
         self.assertEqual((await self.http.get("/")).status, 403)

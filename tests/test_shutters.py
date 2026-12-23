@@ -1,0 +1,182 @@
+"""Shutters in the simulation (standard library only)."""
+import os
+import random
+import sys
+import unittest
+from datetime import datetime
+
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "home_ghosts", "app")]
+from engine import Engine  # noqa: E402
+from model import normalize  # noqa: E402
+from shutters import RealShutters, VirtualShutters  # noqa: E402
+from sun import elevation  # noqa: E402
+from test_engine import TZ, Lamps, flat  # noqa: E402
+
+COVERED = ("living", "kitchen", "bed", "office")
+LAT, LON = 51.5, 10.0
+
+
+def home(persons=2, blackout=True, people=None, **settings):
+    cfg = flat(persons)
+    rooms = [{**r, "covers": [f"cover.{r['id']}_{k}" for k in range(2)] if r["id"] in COVERED else [], "blackout": blackout} for r in cfg["rooms"]]
+    rooms.append({"id": "door", "type": "door"})
+    persons = [{**p, **(people or {})} for p in cfg["persons"]]
+    return normalize({**cfg, "rooms": rooms, "links": [*cfg["links"], {"a": "hall", "b": "door"}], "persons": persons, "settings": {**cfg["settings"], "shutter_skip_percent": 0, **settings}})
+
+
+class Covers(VirtualShutters):
+    broken = ()
+
+    def __init__(self, engine_of, closed=False):
+        super().__init__(closed)
+        self.engine_of, self.events, self.alone = engine_of, [], []
+
+    def get(self, entity):
+        return None if entity in self.broken else super().get(entity)
+
+    target = get
+
+    def set(self, entity, closed):
+        super().set(entity, closed)
+        e = self.engine_of()
+        self.events.append((e.now, entity, closed))
+        if not any(p.room == entity[6:-2] and p.mode not in ("sleep", "out") for p in e.people.values()):
+            self.alone.append((e.now, entity))
+
+
+def run(cfg, days, start, seed=1, active=True, each=None, closed=False, broken=()):
+    box = {}
+    covers = Covers(lambda: box["e"], closed)
+    covers.broken = broken
+    lamps, now = Lamps(cfg), datetime(*start, tzinfo=TZ).timestamp()
+    e = box["e"] = lamps.engine = Engine(cfg, lamps, TZ, LAT, LON, now, random.Random(seed), covers=covers)
+    e.shutters.active = active
+    for i in range(0, int(days * 86400), 2):
+        e.step(now + i)
+        if each:
+            each(e, now + i)
+    return e, lamps, covers
+
+
+hour = lambda ts: (lambda m: m.hour + m.minute / 60)(datetime.fromtimestamp(ts, TZ))
+
+
+class ShutterTest(unittest.TestCase):
+    def test_inactive_module_changes_nothing(self):
+        with_covers, without = home(), home()
+        for r in without["rooms"]:
+            r["covers"] = []
+        _, a, covers = run(with_covers, 2, (2026, 12, 10, 12), active=False)
+        _, b, _ = run(without, 2, (2026, 12, 10, 12))
+        self.assertEqual(covers.events, [])
+        self.assertEqual(a.events, b.events)
+
+    def test_every_shutter_moves_twice_a_day_with_somebody_there(self):
+        for seed in range(3):
+            _, _, covers = run(home(), 5, (2026, 3, 9, 12), seed=seed)
+            self.assertEqual(covers.alone, [])
+            for room in COVERED:
+                for k in (0, 1):
+                    events = [(t, closed) for t, c, closed in covers.events if c == f"cover.{room}_{k}"]
+                    self.assertEqual([c for _, c in events], [True, False] * 5, (room, seed))
+                    for t, closed in events:
+                        if closed:                   # dusk plus the usual delay
+                            self.assertLess(elevation(t, LAT, LON), 0)
+                            self.assertLess(hour(t) if hour(t) > 12 else 24, 21)
+                        else:
+                            self.assertTrue(6.5 < hour(t) < 11, hour(t))
+            times = [round(hour(t), 2) for t, c, closed in covers.events if closed and c.endswith("_0")]
+            self.assertGreater(len(set(times)), 10)          # not all at once
+
+    def test_no_light_in_covered_rooms(self):
+        seen, since = {"dark": 0}, {}
+
+        def check(e, now):
+            for r in COVERED:
+                if e.shutters.shaded(r) and any(lamp for name, lamp in e.lamps.items() if f".{r}_" in name):
+                    self.assertLess(now - since.setdefault(r, now), 15, r)       # just being switched off
+                else:
+                    since.pop(r, None)
+                seen["dark"] += e.shutters.shaded(r)
+        _, lamps, _ = run(home(forget_percent=40), 3, (2026, 12, 10, 12), each=check)
+        self.assertGreater(seen["dark"], 1000)
+        self.assertEqual(lamps.alone, [])
+        self.assertTrue(any(on and "hall" in e for _, e, on in lamps.events))      # rooms without shutters as always
+        self.assertTrue(any(on and "living" in e for _, e, on in lamps.events))    # between dusk and closing
+
+    def test_shutters_with_gaps_or_without_the_rule_keep_the_light(self):
+        for cfg in (home(blackout=False), home(shutter_light=False)):
+            count = [0]
+            run(cfg, 1, (2026, 12, 10, 15), each=lambda e, now: count.__setitem__(0, count[0] + (e._lit("living") and e.shutters.covers.get("cover.living_0"))))
+            self.assertGreater(count[0], 500)
+
+    def test_bedroom_in_summer_and_long_sleep(self):
+        asleep = []
+        cfg = home(1, people={"wake": ["09:30"] * 7, "sleep": ["21:15"] * 7, "jitter": 0})
+
+        def check(e, now):
+            p = next(iter(e.people.values()))
+            if p.mode == "sleep":
+                asleep.append(e.shutters.covers.get("cover.bed_0"))
+        _, _, covers = run(cfg, 3, (2026, 6, 20, 12), each=check)
+        self.assertTrue(asleep and all(asleep))              # closed before the sun is down, open only after getting up
+        opened = [hour(t) for t, c, closed in covers.events if c == "cover.bed_0" and not closed]
+        self.assertEqual(len(opened), 3)
+        self.assertTrue(all(9.4 < h < 11 for h in opened), opened)
+
+    def test_leaving_before_sunrise_opens_them(self):
+        cfg = home(1, people={"wake": ["05:30"] * 7, "sleep": ["22:00"] * 7, "jitter": 0, "out": True, "out_days": list(range(7)), "out_from": ["06:30"] * 7, "out_to": ["15:00"] * 7})
+        noon = []
+        run(cfg, 3, (2026, 12, 14, 18), each=lambda e, now: noon.append(e.shutters.covers.get("cover.living_0")) if abs(hour(now) - 12) < 0.01 else None)
+        self.assertTrue(noon and not any(noon))
+
+    def test_only_shade_rule(self):
+        _, lamps, covers = run(home(shutter_drive=False), 1, (2026, 12, 10, 15), closed=True)
+        self.assertEqual(covers.events, [])
+        self.assertFalse(any("living" in e for _, e, _ in lamps.events))
+
+    def test_some_are_left_open(self):
+        _, _, covers = run(home(shutter_skip_percent=50), 8, (2026, 3, 9, 12))
+        closings = sum(closed for _, c, closed in covers.events if c == "cover.living_0")
+        self.assertTrue(1 <= closings <= 7, closings)
+
+    def test_broken_shutter_blocks_nobody(self):
+        moves = []
+        e, _, covers = run(home(), 3, (2026, 3, 9, 12), broken=("cover.living_0", "cover.kitchen_0", "cover.kitchen_1"), each=lambda e, now: moves.append(len(e.log)))
+        self.assertIn("cover.living_1", {c for _, c, _ in covers.events})
+        self.assertLess(e.log_count, 1500)
+        self.assertTrue(all(p.mode in ("stay", "leaving", "sleep", "out") for p in e.people.values()))
+
+    def test_config_change_while_running(self):
+        cfg, now = home(), datetime(2026, 3, 9, 20, tzinfo=TZ).timestamp()
+        covers = VirtualShutters()
+        e = Engine(cfg, Lamps(cfg), TZ, LAT, LON, now, random.Random(1), covers=covers)
+        e.lamps.engine = e
+        e.shutters.active = True
+        for i in range(7200):
+            if i == 600:
+                e.update_config({**cfg, "rooms": [{**r, "covers": []} if r["id"] == "living" else {**r, "covers": ["cover.new"]} if r["id"] == "hall" else r for r in cfg["rooms"]]}, now + i)
+            e.step(now + i)
+        self.assertTrue(covers["cover.new"])
+
+    def test_only_shutters_are_ever_touched(self):
+        class App:
+            class ha:
+                states = {f"cover.{k}": {"state": s, "attributes": {"device_class": k}} for k, s in
+                          (("garage", "open"), ("gate", "open"), ("window", "open"), ("door", "open"), ("awning", "open"), ("shutter", "closing"), ("blind", "closed"))}
+            spawn = staticmethod(lambda c: self.fail("moved") or c.close())
+        real = RealShutters(App)
+        for kind in ("garage", "gate", "window", "door", "awning"):
+            real.set(f"cover.{kind}", True)
+            self.assertIsNone(real.target(f"cover.{kind}"))
+        self.assertEqual((real.get("cover.shutter"), real.target("cover.shutter"), real.get("cover.blind")), (False, True, True))
+
+    def test_clean_setup(self):
+        cfg = normalize({"rooms": [{"id": "a", "type": "living", "covers": ["cover.x", "cover.x", "light.y", 7]}, {"id": "b", "type": "door", "covers": ["cover.z"]}, {"id": "c", "covers": ["cover.x"]}],
+                         "automations": {"automation.a": "never", "automation.b": "x", "light.c": "always"}, "settings": {"pause_automations": "yes"}})
+        self.assertEqual([r["covers"] for r in cfg["rooms"]], [["cover.x"], [], []])
+        self.assertEqual((cfg["automations"], cfg["settings"]["pause_automations"]), ({"automation.a": "never"}, False))
+
+
+if __name__ == "__main__":
+    unittest.main()

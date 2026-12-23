@@ -157,11 +157,21 @@ SETTINGS = {  # key: (default, min, max)
     "forget_minutes": (30, 1, 600),
     "night_trip_percent": (25, 0, 100),
     "sun_elevation": (0, -18, 20),
+    "shutter_sun": (-3, -18, 20),
+    "shutter_delay": (45, 0, 240),
+    "shutter_skip_percent": (10, 0, 100),
+}
+FLAGS = {
+    "shutter_light": True,        # no light in rooms that are completely covered
+    "shutter_drive": True,        # people move the shutters
+    "pause_automations": False,   # automations that switch off the lamps of the simulation
 }
 
 COLORS = ("#7c6cf0", "#e0719b", "#2fa58c", "#d98a2b", "#3f8fd6", "#a3a02f")
 MAX_ROOMS, MAX_PERSONS, MAX_LINKS = 100, 12, 500
 _ENTITY = re.compile(r"^(light|switch)\.[a-z0-9_]+$")
+_COVER = re.compile(r"^cover\.[a-z0-9_]+$")
+_AUTOMATION = re.compile(r"^automation\.[a-z0-9_]+$")
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -309,7 +319,7 @@ def normalize(raw):
             days = _days(given[rtype], rtype, suggested_days(rtype))
             if days != suggested_days(rtype):
                 types[rtype] = days
-    rooms, room_ids, used = [], set(), set()
+    rooms, room_ids, used, covered = [], set(), set(), set()
     for r in _items(raw, "rooms", MAX_ROOMS):
         rid = _unique_id(r, room_ids, "room")
         rtype = r.get("type") if isinstance(r.get("type"), str) and r["type"] in ROOM_TYPES else "other"
@@ -320,6 +330,11 @@ def normalize(raw):
             if _match(_ENTITY, eid) and eid not in used and not door:  # a lamp belongs to one room only
                 used.add(eid)
                 lamps.append({"entity_id": eid, "chance": round(_num(lamp.get("chance"), 80, 1, 100))})
+        covers = []
+        for eid in r["covers"][:50] if isinstance(r.get("covers"), list) and not door else ():
+            if _match(_COVER, eid) and eid not in covered:
+                covered.add(eid)
+                covers.append(eid)
         if door:
             days = None
         elif isinstance(r.get("days"), dict):
@@ -337,6 +352,8 @@ def normalize(raw):
             "forget": None if door or _num(r.get("forget"), None, 0, 100) is None else round(_num(r["forget"], 0, 0, 100)),  # None: general value
             "area_id": r["area_id"] if isinstance(r.get("area_id"), str) else None,
             "lamps": lamps,
+            "covers": covers,
+            "blackout": r.get("blackout") is not False,     # closed shutters leave no gap
         })
     links, pairs = [], set()
     for link in _items(raw, "links", MAX_LINKS):
@@ -367,4 +384,7 @@ def normalize(raw):
         })
     given = raw.get("settings") if isinstance(raw.get("settings"), dict) else {}
     settings = {k: _num(given.get(k), *v) for k, v in SETTINGS.items()}
-    return {"types": types, "rooms": rooms, "links": links, "persons": persons, "settings": settings}
+    settings.update({k: given[k] if isinstance(given.get(k), bool) else v for k, v in FLAGS.items()})
+    given = raw.get("automations") if isinstance(raw.get("automations"), dict) else {}
+    automations = {a: mode for a, mode in list(given.items())[:500] if _match(_AUTOMATION, a) and mode in ("never", "always")}
+    return {"types": types, "rooms": rooms, "links": links, "persons": persons, "settings": settings, "automations": automations}

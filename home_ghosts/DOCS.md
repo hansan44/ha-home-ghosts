@@ -54,6 +54,25 @@ actions:
 
 When you switch it off, all lamps that the simulation had switched on go off. Other lamps are left alone.
 
+## Shutters
+
+A separate module. Choose the shutters of a room in its panel; then a second switch appears at the top, also available as `input_boolean.home_ghosts_shutters`. Lamps and shutters can be switched on separately; add both entities to your automation if you want both.
+
+- **Move the shutters**: in the morning people open them once they are up and it is light, in the evening they close them, each room at a random time. Somebody walks there for it. Whoever goes to bed closes the bedroom, even in daylight. Those who leave for work before sunrise open them before they go. Who goes to bed last closes what is still open.
+- **No light behind closed shutters**: if all shutters of a room are down and **No light visible when closed** is set for the room, its lamps go off and stay off. This also works with *Move the shutters* turned off. If every room is covered in the evening, there is hardly any light to be seen; leave some rooms open if you want light as well (**Stays open in the evening**, or rooms without shutters).
+- Garage doors, gates, doors, windows and awnings are never moved.
+- The app knows nothing about storm, frost or open terrace doors. Keep the protection of your shutters or automations running.
+- When the module is switched off, the shutters stay where they are. The preview shows the shutters even if the module is off.
+
+## Automations that interfere
+
+**Settings → Stop automations that interfere** helps if, for example, "everything off at 11 pm" ends the simulation early. As soon as an automation switches off a lamp the simulation needs, it is paused and somebody switches the lamp on again. When the simulation ends or the app stops, the automation is switched on again.
+
+- The list below shows the automations concerned. **Never pause** excludes one, **always pause** pauses it from the start, for example if it moves the same shutters.
+- Left alone unless you choose *always*: automations triggered by a wall switch or remote, since somebody is really there, and those that move shutters, since they may protect against storm.
+- An automation that you switch on again yourself is left alone until the next start.
+- Some lamps do not report who switched them. Then the app goes by the automation that ran a few seconds earlier and refers to this lamp.
+
 ## How people behave
 
 - They pick rooms by the **frequency curves**. How long they stay follows the curve for the **length of stay** at the time they come in, ± variation. **Types** holds these values for all rooms of a type; a room can have **own values** instead.
@@ -115,6 +134,25 @@ So funktioniert es: Licht brennt auch in leeren Räumen, und tagsüber braucht e
 
 Der Schalter oben ist die Entität `input_boolean.home_ghosts`. Die App legt sie beim ersten Start an; ein Automationsbeispiel steht oben im englischen Teil.
 Beim Ausschalten gehen alle Lampen aus, die die Simulation eingeschaltet hatte. Andere Lampen bleiben unberührt.
+
+## Rollläden
+
+Ein eigenes Modul. Wähle im Raum-Panel die Rollläden eines Raums aus; dann erscheint oben ein zweiter Schalter, auch als `input_boolean.home_ghosts_shutters`. Lampen und Rollläden lassen sich getrennt einschalten. Willst du beides, nimm beide Entitäten in deine Automation auf.
+
+- **Rollläden fahren**: Morgens öffnen Personen sie, sobald sie auf sind und es hell ist, abends schließen sie sie, jeder Raum zu einem zufälligen Zeitpunkt. Dafür läuft jemand hin. Wer ins Bett geht, schließt das Schlafzimmer auch bei Tageslicht. Wer vor Sonnenaufgang zur Arbeit geht, öffnet sie vorher. Wer zuletzt ins Bett geht, schließt, was noch offen ist.
+- **Kein Licht hinter geschlossenen Rollläden**: Sind alle Rollläden eines Raums unten und ist im Raum **Geschlossen dringt kein Licht nach außen** gesetzt, gehen seine Lampen aus und bleiben aus. Das geht auch ohne *Rollläden fahren*. Sind abends alle Räume abgedunkelt, sieht man kaum noch Licht; soll beides zu sehen sein, lass einige Räume offen (**Bleibt abends offen** oder Räume ohne Rollläden).
+- Garagentore, Tore, Türen, Fenster und Markisen werden nie bewegt.
+- Von Sturm, Frost oder einer offenen Terrassentür weiß die App nichts. Lass den Schutz deiner Rollläden oder Automationen laufen.
+- Beim Ausschalten bleiben die Rollläden, wie sie sind. Die Vorschau zeigt sie auch bei ausgeschaltetem Modul.
+
+## Störende Automationen
+
+**Optionen → Störende Automationen unterbinden** hilft, wenn zum Beispiel „Alles aus um 23 Uhr“ die Simulation vorzeitig beendet. Schaltet eine Automation eine Lampe aus, die die Simulation braucht, wird sie pausiert, und jemand macht die Lampe wieder an. Endet die Simulation oder stoppt die App, wird die Automation wieder eingeschaltet.
+
+- Die Liste darunter zeigt die betroffenen Automationen. **Nie pausieren** nimmt eine aus, **immer pausieren** hält sie von Anfang an an, zum Beispiel wenn sie dieselben Rollläden fährt.
+- In Ruhe bleiben, außer du wählst *immer*: vom Wandschalter oder einer Fernbedienung ausgelöste, denn dann ist wirklich jemand da, und solche, die Rollläden fahren, denn sie könnten vor Sturm schützen.
+- Schaltest du eine pausierte Automation selbst wieder ein, bleibt sie bis zum nächsten Start in Ruhe.
+- Manche Lampen melden nicht, wer sie geschaltet hat. Dann richtet sich die App nach der Automation, die wenige Sekunden vorher lief und diese Lampe benutzt.
 
 ## So verhalten sich die Personen
 
