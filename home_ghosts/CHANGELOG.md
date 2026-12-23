@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- Usage of rooms is a curve over the time of day, for each room type and weekday, with an editor to drag points or the whole curve
+- Bedrooms, bathrooms, toilets, hallways and stairs work as before and have no curve
+- Edit single days or several at once, with undo
+- The built-in time-of-day weighting is now visible as suggested curves; existing usage settings are converted
+- For rooms with a curve a day now ends at midnight instead of 5 am
+
 ## 0.3.0
 
 - Front door as a tile on the floor plan

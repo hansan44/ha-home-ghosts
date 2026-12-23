@@ -16,7 +16,7 @@ from aiohttp import web
 
 from engine import Engine
 from ha import CommandError, HomeAssistant
-from model import COLORS, ROOM_TYPES, ConfigError, default_config, normalize, suggested_days
+from model import COLORS, PROFILE_SCALE, PROFILES, ROOM_TYPES, ConfigError, default_config, normalize, suggested_days
 
 LOG = logging.getLogger("main")
 STATIC = Path(__file__).parent / "static"
@@ -343,6 +343,7 @@ class App:
             error = str(err) or type(err).__name__
         return web.json_response({
             "config": self.config, "rev": self.rev, "types": {t: suggested_days(t) for t in ROOM_TYPES}, "colors": COLORS,
+            "profiles": {t: [v / PROFILE_SCALE for v in p] for t, p in PROFILES.items()},
             "entities": entities, "areas": areas, "error": error, "language": self.language,
             "time_zone": str(self.tz), "speeds": PREVIEW_SPEEDS, "live": self.live()})
 

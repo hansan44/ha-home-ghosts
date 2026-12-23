@@ -105,6 +105,27 @@ nav button[aria-selected=true] { border-color: var(--accent); font-weight: 600; 
 .days tr.all > * { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
 .days th label { display: flex; align-items: center; gap: 6px; }
 .days input[type=checkbox] { width: 17px; height: 17px; margin: 0; flex: none; }
+.chips { display: flex; gap: 4px; margin-bottom: 8px; }
+.chips button { flex: 1; min-width: 0; padding: 4px 2px; font-size: 14px; white-space: nowrap; }
+.chips label { display: flex; align-items: center; gap: 6px; font-size: 14px; margin-right: 6px; }
+.chips label input { width: 17px; height: 17px; }
+.chart { display: block; width: 100%; height: auto; margin: 4px 0; user-select: none; -webkit-user-select: none; }
+.chart.edit { touch-action: none; cursor: crosshair; }
+.chart.whole { cursor: move; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart text { fill: var(--muted); font-size: 11px; }
+.chart .area { fill: var(--accent); opacity: .12; }
+.chart .curve { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.chart .other { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: .5; }
+.chart .cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .point { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
+.chart .point.active { fill: var(--card); stroke: var(--accent); stroke-width: 3; }
+.chart .handle { fill: transparent; cursor: grab; outline: none; }
+.chart .handle:focus-visible + .point { stroke: var(--text); }
+.readout { min-height: 2.9em; margin: 0 0 8px; font-size: 13px; }
+.pointbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; font-size: 14px; }
+.pointbar input { flex: 1 1 90px; min-width: 0; }
+.pointbar input[type=time] { flex-basis: 120px; }
 .person .head { display: flex; gap: 8px; margin-bottom: 12px; }
 .person .head input[type=color] { width: 42px; height: 38px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: none; }
 .person .head input:not([type=color]) { flex: 1; min-width: 0; }

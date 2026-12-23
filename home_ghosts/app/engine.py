@@ -12,7 +12,7 @@ import random
 from collections import deque
 from datetime import datetime, time, timedelta
 
-from model import ROOM_TYPES, effective_days
+from model import ROOM_TYPES, day_index, effective_days, weight as room_weight
 from sun import elevation
 
 MIN = 60.0
@@ -309,11 +309,8 @@ class Engine:
         elif lit and not needed:
             self._switch_off(p.room, now, p)
 
-    def _weekday(self, now):
-        return datetime.fromtimestamp(now - 5 * 3600, self.tz).weekday()  # a day ends at 5 am
-
     def _dwell(self, room, now):
-        day = self._weekday(now)
+        day = day_index(self.rooms[room]["type"], datetime.fromtimestamp(now, self.tz))
         mean, sd = self.days[room]["mean"][day], self.days[room]["sd"][day]
         value = self.rng.gauss(mean, sd)
         return max(mean * 0.1, mean - 2 * sd, min(mean + 2 * sd, value)) * MIN
@@ -391,13 +388,11 @@ class Engine:
         return None if p.room == bed else (bed, BED)
 
     def _choose(self, p, now):
-        hour = datetime.fromtimestamp(now, self.tz).hour
-        day = self._weekday(now)
-        slot = 0 if 5 <= hour < 10 else 1 if 10 <= hour < 17 else 2 if 17 <= hour < 22 else 3
+        local = datetime.fromtimestamp(now, self.tz)
         rooms, weights = [], []
         for room in self._distances(p.room):
             cfg = self.rooms[room]
-            weight = ROOM_TYPES[cfg["type"]]["profile"][slot] * self.days[room]["usage"][day]
+            weight = room_weight(cfg["type"], self.days[room], local)
             private = cfg["type"] in ("bathroom", "toilet") and any(
                 o is not p and room in (o.room, o.target) for o in self.people.values())
             sleeper = any(o is not p and o.room == room and o.mode == "sleep" for o in self.people.values())

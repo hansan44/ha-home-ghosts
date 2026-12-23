@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "home_ghosts", "app"))
 from engine import Engine  # noqa: E402
-from model import ConfigError, default_config, normalize  # noqa: E402
+from model import CURVES, PROFILES, ROOM_TYPES, ConfigError, curve_at, default_config, normalize, suggested_days  # noqa: E402
 from sun import elevation  # noqa: E402
 
 TZ = ZoneInfo("Europe/Berlin")
@@ -138,18 +138,22 @@ class EngineTest(unittest.TestCase):
             p.room = "hall"
             now = datetime(2026, 12, day, 14, tzinfo=TZ).timestamp()
             return sum(e._choose(p, now) == "office" for _ in range(2000)) / 2000
-        never_wednesday = {"usage": [1, 1, 0, 1, 1, 1, 1]}
+        flat_day, never = [[0, 50], [24, 50]], [[0, 0], [24, 0]]
+        never_wednesday = {"curve": [flat_day] * 2 + [never] + [flat_day] * 4}
         self.assertGreater(share(11), 1.5 * share(12))                                     # suggestion: Fri, Sat
         self.assertEqual(share(9, {"office": never_wednesday}), 0)                         # room type
         self.assertGreater(share(10, {"office": never_wednesday}), 0)
-        self.assertGreater(share(9, {"office": never_wednesday}, days={"usage": [1] * 7}), 0)  # room wins
+        self.assertGreater(share(9, {"office": never_wednesday}, days={"curve": [flat_day] * 7}), 0)  # room wins
         self.assertEqual(share(9, days=never_wednesday), 0)
+        only_afternoon = {"curve": [[[0, 0], [13, 0], [14, 80], [15, 0], [24, 0]]] * 7}
+        self.assertGreater(share(9, days=only_afternoon), 0.3)
+        self.assertEqual(share(9, days={"curve": [[[0, 80], [12, 0], [16, 0], [24, 80]]] * 7}), 0)
 
     def test_stay_per_weekday(self):
         cfg = normalize({**flat(), "types": {"office": {"mean": [10] * 6 + [100], "sd": [0] * 7}}})
         e = Engine(cfg, Lamps(cfg), TZ, 51.5, 10.0, 0, random.Random(1))
         self.assertEqual([e._dwell("office", datetime(2026, 12, *d, tzinfo=TZ).timestamp()) / 60
-                          for d in ((12, 12), (13, 3), (13, 12), (14, 3), (14, 6))], [10, 10, 100, 100, 10])
+                          for d in ((12, 23), (13, 0), (13, 12), (14, 0))], [10, 100, 100, 10])
 
     @staticmethod
     def with_door(persons=2, link=True, **person):
@@ -276,11 +280,57 @@ class ModelTest(unittest.TestCase):
                        "persons": [{"id": "p", "wake": "07:00", "sleep": "23:30"},
                                    {"id": "q", "wake": "07:00", "wake_weekend": "10:00", "sleep": "22:00", "sleep_weekend": "01:00"}]})
         self.assertIsNone(c["rooms"][0]["days"])
-        self.assertEqual(c["rooms"][1]["days"], {"mean": [20] * 7, "sd": [25] * 7, "usage": [2] * 5 + [0] * 2})
+        days = c["rooms"][1]["days"]
+        self.assertEqual((days["mean"], days["sd"]), ([20] * 7, [25] * 7))
+        self.assertEqual(days["curve"][5], [[x, 0] for x, _ in CURVES["office"][1]])
+        self.assertEqual(days["curve"][0][3], [10, 99.0])     # 70 * sqrt(2)
         p, q = c["persons"]
         self.assertEqual((p["wake"][4:], p["sleep"][3:]), (["07:00", "08:30", "08:30"], ["23:30", "00:15", "00:15", "23:30"]))
         self.assertEqual((q["wake"][4:], q["sleep"][3:]), (["07:00", "10:00", "10:00"], ["22:00", "01:00", "01:00", "22:00"]))
         self.assertEqual(normalize(c), c)
+
+    def test_usage_of_0_3_0_becomes_curves(self):
+        old = {"mean": [50] * 7, "sd": [25] * 7, "usage": [1, 1, 0, 1, 1, 0.5, 2]}
+        c = normalize({"types": {"office": old, "kitchen": {"mean": [15] * 7, "sd": [8] * 7, "usage": [1] * 5 + [1.5] * 2}},
+                       "rooms": [{"id": "a", "type": "office", "days": None}]})
+        self.assertEqual(list(c["types"]), ["office"])        # the kitchen was unchanged
+        curve, base = c["types"]["office"]["curve"], suggested_days("office")["curve"]
+        self.assertEqual([curve[d] == base[d] for d in range(7)], [True, True, False, True, True, True, False])
+        self.assertEqual({y for _, y in curve[2]}, {0})
+        self.assertEqual(curve[6][2][1], 70)                  # 35, four times as often
+        self.assertEqual(normalize(c), c)
+
+    def test_routine_rooms_keep_simple_usage(self):
+        days = {"mean": [9] * 7, "sd": [5] * 7, "usage": [1, 0, 2, 1, 1, 1, 1]}
+        c = normalize({"types": {"bathroom": days, "toilet": suggested_days("toilet")},
+                       "rooms": [{"id": "a", "type": "bedroom", "days": {"usage": [9] * 7, "curve": 1}},
+                                 {"id": "b", "type": "bathroom", "mean": 9, "sd": 5, "weight": 2}]})
+        self.assertEqual(c["types"], {"bathroom": days})
+        self.assertEqual(c["rooms"][0]["days"], {"mean": [10] * 7, "sd": [6] * 7, "usage": [3] * 7})
+        self.assertEqual(c["rooms"][1]["days"]["usage"], [2] * 7)
+        self.assertEqual(normalize(c), c)
+
+    def test_curves(self):
+        self.assertEqual(set(CURVES) | set(PROFILES), set(ROOM_TYPES))
+        for rtype in CURVES:
+            days = suggested_days(rtype)
+            self.assertEqual(normalize({"types": {rtype: days}})["types"], {})
+            for points in days["curve"]:
+                self.assertEqual((points[0][0], points[-1][0]), (0, 24))
+                for (x0, y0), (x1, y1) in zip(points, points[1:]):
+                    self.assertAlmostEqual(curve_at(points, x1), y1)
+                    for i in range(11):                       # no overshoot
+                        y = curve_at(points, x0 + (x1 - x0) * i / 10)
+                        self.assertTrue(min(y0, y1) - 1e-9 <= y <= max(y0, y1) + 1e-9)
+
+    def test_broken_curves(self):
+        base = suggested_days("office")["curve"][0]
+
+        def cleaned(curve):
+            return normalize({"types": {"office": {"curve": [curve] * 7, "mean": [1] * 7}}})["types"]["office"]["curve"][0]
+        for bad in (None, [], [[0, 1]], [[0, 1], [1]], [[0, 1], ["x", 2]], [[0, float("nan")], [24, 1]], [[i / 4, 1] for i in range(60)]):
+            self.assertEqual(cleaned(bad), base)
+        self.assertEqual(cleaned([[12, 500], [6.1, -3], [12, 40]]), [[0, 0], [6, 0], [12, 40], [24, 40]])
 
     def test_types_are_cleaned(self):
         c = normalize({"types": {"office": {"mean": [1e9] + [50] * 6, "usage": "x"}, "kitchen": {}, "door": {"mean": [9] * 7}, "zz": {}}})
