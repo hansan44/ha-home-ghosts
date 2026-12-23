@@ -135,7 +135,7 @@ const lampCount = r => r.lamps.length === 0 ? t("n_none") : r.lamps.length === 1
 const usesOf = r => [r, ...(r.also ?? [])];
 const hasType = (r, type) => usesOf(r).some(u => u.type === type);
 const typeNames = r => usesOf(r).map(u => L.types[u.type]).join(" + ");
-const tileInfo = r => r.type === "door" ? "" : typeNames(r) === r.name ? lampCount(r) : `${typeNames(r)} · ${lampCount(r)}`;
+const tileInfo = r => r.type === "door" ? "" : [typeNames(r) !== r.name && typeNames(r), r.floor != null && floorName(r.floor), lampCount(r)].filter(Boolean).join(" · ");
 const tileStyle = r => `left:${r.x + GAP}px;top:${r.y + GAP}px;width:${r.w - 2 * GAP}px;height:${r.h - 2 * GAP}px`;
 const roomNode = id => document.querySelector(`.room[data-id="${id}"]`);
 
@@ -195,6 +195,7 @@ function renderLinks() {
     return g;
   }));
   $("link-tools").replaceChildren(...tools);   // above the tiles
+  renderFloors();
 }
 function tapRoom(id) {
   selectedLink = null;
@@ -208,19 +209,20 @@ function tapRoom(id) {
   if (!connectFrom || connectFrom === id) {
     connectFrom = connectFrom ? null : id;
   } else {
-    if (!C.links.some(l => (l.a === connectFrom && l.b === id) || (l.b === connectFrom && l.a === id))) {
+    if (byStairs(room(connectFrom), room(id))) toast(t("stairs_auto"));
+    else if (!C.links.some(l => (l.a === connectFrom && l.b === id) || (l.b === connectFrom && l.a === id))) {
       C.links.push({ a: connectFrom, b: id }); changed();
     }
     connectFrom = null;
   }
   markSelection(); renderLinks(); renderNotes();
 }
-function groupsOfRooms() {
+function groupsOfRooms(links = [...C.links, ...stairLinks()]) {
   const seen = new Set(), groups = [];
   for (const r of C.rooms) {
     if (seen.has(r.id)) continue;
     const group = [r.id]; seen.add(r.id);
-    for (const id of group) for (const l of C.links) {
+    for (const id of group) for (const l of links) {
       const other = l.a === id ? l.b : l.b === id ? l.a : null;
       if (other && !seen.has(other)) { seen.add(other); group.push(other); }
     }
@@ -256,8 +258,8 @@ function zoom(factor, cx = $("canvas").clientWidth / 2, cy = $("canvas").clientH
 }
 function fit() {
   if (!C.rooms.length) { view = { x: 40, y: 40, k: 1 }; applyView(); return; }
-  const x0 = Math.min(...C.rooms.map(r => r.x)), y0 = Math.min(...C.rooms.map(r => r.y));
-  const w = Math.max(...C.rooms.map(r => r.x + r.w)) - x0, h = Math.max(...C.rooms.map(r => r.y + r.h)) - y0;
+  const boxes = [...C.rooms, ...sketches()], x0 = Math.min(...boxes.map(r => r.x)), y0 = Math.min(...boxes.map(r => r.y));
+  const w = Math.max(...boxes.map(r => r.x + r.w)) - x0, h = Math.max(...boxes.map(r => r.y + r.h)) - y0;
   const cw = $("canvas").clientWidth, ch = $("canvas").clientHeight;
   const k = Math.max(0.2, Math.min(1.3, (cw - 40) / w, (ch - 40) / h));
   view = { k, x: (cw - w * k) / 2 - x0 * k, y: (ch - h * k) / 2 - y0 * k };
@@ -274,6 +276,11 @@ $("canvas").addEventListener("pointerdown", e => {
   if (pointers.size === 2) { settle(); gesture = { kind: "pinch" }; return; }
   if (pointers.size > 2) return;
   const node = e.target.closest(".room"), r = node && room(node.dataset.id);
+  const floor = !connecting && e.target.closest(".floor-title")?.parentNode;
+  if (floor) {
+    gesture = { kind: "floor", rooms: floor.dataset.rooms.split(" ").map(id => [room(id), { ...room(id) }]), start: local(e), moved: false };
+    return;
+  }
   gesture = { kind: !r || connecting ? "pan" : e.target.classList.contains("grip") ? "size" : "move",
     r, start: local(e), from: r && { ...r }, view: { ...view }, moved: false };
 });
@@ -296,6 +303,10 @@ $("canvas").addEventListener("pointermove", e => {
   gesture.moved = true;
   const { r, from } = gesture;
   if (gesture.kind === "pan") { view.x = gesture.view.x + dx; view.y = gesture.view.y + dy; applyView(); return; }
+  if (gesture.kind === "floor") {
+    for (const [r, from] of gesture.rooms) { r.x = from.x + snap(dx / view.k); r.y = from.y + snap(dy / view.k); roomNode(r.id).style.cssText = tileStyle(r); }
+    renderLinks(); return;
+  }
   if (gesture.kind === "move") { r.x = snap(from.x + dx / view.k); r.y = snap(from.y + dy / view.k); }
   else {
     const door = r.type === "door";
@@ -304,7 +315,7 @@ $("canvas").addEventListener("pointermove", e => {
   placeRoom(r);
 });
 function settle() {
-  if (gesture?.moved && gesture.r && gesture.kind !== "pan") changed();
+  if (gesture?.moved && (gesture.r || gesture.rooms) && gesture.kind !== "pan") changed();
 }
 function release(e) {
   if (!pointers.delete(e.pointerId) || !gesture) return;
@@ -429,6 +440,10 @@ function roomPanel() {
     return el("div", { className: "linked" }, el("span", { textContent: other }),
       el("button", { className: "danger", textContent: t("remove"), "aria-label": `${t("del_link")}: ${other}`, onclick: () => removeLink(l) }));
   });
+  linked.push(...stairLinks().filter(l => l.a === r.id || l.b === r.id).map(l => {
+    const other = room(l.a === r.id ? l.b : l.a);
+    return el("div", { className: "linked" }, el("span", {}, `${other.name} · ${floorName(other.floor)}`, el("span", { className: "hint", textContent: t("stairs_auto_h") })));
+  }));
   const connections = [el("h3", { textContent: t("connections") }), ...(linked.length ? linked : [el("p", { className: "hint", textContent: t("no_connections") })]),
     el("p", {}, el("button", { className: "danger", textContent: t(r.type === "door" ? "del_door" : "del_room"), title: t("del_room_key"), onclick: () => deleteRoom(r) }))];
   if (r.type === "door") return [field(t("name"), text(r, "name", refreshTile)), el("p", { className: "hint", textContent: t("door_h") }), ...connections];
@@ -443,7 +458,8 @@ function roomPanel() {
   fillLamps();
   return [
     field(t("name"), text(r, "name", refreshTile)),
-    ...typeRows(r, () => { changed(); refreshTile(); renderPanel(); }),
+    ...typeRows(r, () => { checkStairs(r); changed(); refreshTile(); renderLinks(); renderPanel(); }),
+    ...stairsPanel(r),
     el("h3", { textContent: t("room_use") }),
     one ? null : el("div", { className: "chips uses", role: "group", "aria-label": t("type") }, ...uses.map(u => el("button", { textContent: L.types[u.type], "aria-pressed": u === use, onclick: () => { shownUse = u.type; renderPanel(); } }))),
     el("label", { className: "check" }, el("input", { type: "checkbox", checked: !!use.days, onchange: e => { use.days = e.target.checked ? copyDays(typeDays(use.type)) : null; changed(); renderPanel(); } }),
@@ -866,7 +882,8 @@ function spotBeside(r, w, h) {
 }
 function makeRoom(name, type, extra = {}) {
   const w = 180, h = 120;
-  const r = { id: newId(), name, type, ...freeSpot(w, h), w, h, days: null, windowless: false, area_id: null, lamps: [], also: [], ...extra };
+  const r = { id: newId(), name, type, ...freeSpot(w, h), w, h, days: null, windowless: false, area_id: null, lamps: [], also: [], floor: null, ...extra };
+  checkStairs(r);
   C.rooms.push(r);
   return r;
 }
@@ -874,7 +891,8 @@ function setConnecting(on) { connecting = on; connectFrom = selectedLink = null;
 
 $("add-room").onclick = () => {
   setConnecting(false);
-  selected = makeRoom(t("new_room"), "other").id; tab = "room"; lampQuery = "";
+  const beside = room(selected), spot = beside && spotBeside(beside, 180, 120);       // on the floor somebody is working on
+  selected = makeRoom(t("new_room"), "other", spot ?? {}).id; tab = "room"; lampQuery = "";
   changed(); render(); fit();
   $("content").querySelector("input")?.select();
 };

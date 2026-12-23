@@ -6,7 +6,7 @@ from datetime import datetime
 
 from aiohttp import WSMsgType, web
 
-AREAS = {"wohnzimmer": "Wohnzimmer", "kueche": "Küche", "arbeitszimmer": "Arbeitszimmer", "schlafzimmer": "Schlafzimmer", "flur": "Flur", "bad": "Bad", "leer": "Leerer Bereich"}
+AREAS = {"wohnzimmer": "Wohnzimmer", "kueche": "Küche", "arbeitszimmer": "Arbeitszimmer", "schlafzimmer": "Schlafzimmer", "flur": "Flur", "bad": "Bad", "treppe": "Treppe", "leer": "Leerer Bereich"}
 LAMPS = {"light.stehlampe": ("Stehlampe", "wohnzimmer"), "light.vitrine": ("Vitrine", "wohnzimmer"), "light.kallax": ("Kallax", "wohnzimmer"),
          "light.kueche": ("Küchenlicht", "kueche"), "light.schreibtisch": ("Schreibtisch", "arbeitszimmer"), "light.nachttisch_1": ("Nachttisch links", "schlafzimmer"),
          "light.nachttisch_2": ("Nachttisch rechts", "schlafzimmer"), "light.flur": ("Flur vorne", "flur"), "light.bad": ("Bad Spiegel", "bad"),
@@ -63,7 +63,9 @@ class FakeHA:
         elif kind == "get_config":
             return {"time_zone": "Europe/Berlin", "latitude": 51.5, "longitude": 10.0, "language": "de"}
         elif kind == "config/area_registry/list":
-            return [{"area_id": k, "name": v} for k, v in AREAS.items()]
+            return [{"area_id": k, "name": v, "floor_id": "og" if k in ("schlafzimmer", "bad") else "eg"} for k, v in AREAS.items()]
+        elif kind == "config/floor_registry/list":
+            return [{"floor_id": "eg", "name": "EG", "level": 0}, {"floor_id": "og", "name": "OG", "level": 1}]
         elif kind == "config/device_registry/list":
             return []
         elif kind == "config/entity_registry/list":

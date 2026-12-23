@@ -7,7 +7,8 @@ Imaginary people walk through your rooms and use the lights the way real people 
 
 - Floor plan with freely arranged room tiles; pick the lamps and switches for each room
 - Room types with suggested average stay and variation
-- Connections between rooms define the possible walking routes
+- Connections between rooms define the possible walking routes; rooms can arrange themselves by them
+- Several floors side by side, connected by stairs
 - One or more people with their own daily rhythm
 - A light is only switched while someone is in the room. Sometimes it is forgotten, and somebody has to come back for it
 - Learns from the past: suggests all values from how your lamps were really used in a period you choose

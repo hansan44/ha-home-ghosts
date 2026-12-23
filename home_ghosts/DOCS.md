@@ -15,6 +15,14 @@
 
 Changes are saved automatically.
 
+**Arrange** puts connected rooms next to each other by itself, and hallways become longer if necessary. **Undo** brings back the plan from before.
+
+### Several floors
+
+Every floor is a sketch of its own. **+ Stairs** adds the stairs of the next floor next to your plan; connect the rooms of that floor to them. Stairs are used like a hallway. People get from the stairs of one floor to the next without a drawn line, by the number of the floor (0 is the ground floor, −1 the basement). Drag the title of a floor to move it as a whole. With several staircases, give those that belong together the same name.
+
+If your areas are assigned to floors in Home Assistant, **Import areas** places each floor separately and gives an area named *Stairs* its floor.
+
 ## Learn from everyday life
 
 The button under **Types** and **People** generates the values from the past instead of guessing them.
@@ -159,6 +167,14 @@ Existing automations (motion sensors, "everything off") keep running unless you 
 8. Mit der **Vorschau** das Ergebnis im Zeitraffer ansehen. Sie schaltet nie eine echte Lampe.
 
 Änderungen werden automatisch gespeichert.
+
+**Anordnen** legt verbundene Räume von selbst aneinander und macht Flure bei Bedarf länger. **Rückgängig** stellt den vorherigen Plan wieder her.
+
+### Mehrere Stockwerke
+
+Jedes Stockwerk ist eine eigene Skizze. **+ Treppe** legt die Treppe des nächsten Stockwerks neben deinen Plan; verbinde die Räume dieses Stockwerks mit ihr. Treppen werden wie ein Flur benutzt. Von der Treppe eines Stockwerks zur nächsten kommen Personen ohne gezeichnete Linie, allein über die Nummer des Stockwerks (0 ist das Erdgeschoss, −1 der Keller). Am Titel ziehst du ein ganzes Stockwerk. Bei mehreren Treppenhäusern gib den Treppen, die zusammengehören, denselben Namen.
+
+Sind deine Bereiche in Home Assistant Stockwerken zugeordnet, legt **Bereiche übernehmen** jedes Stockwerk für sich an und gibt einem Bereich namens *Treppe* sein Stockwerk.
 
 ## Aus dem Alltag lernen
 

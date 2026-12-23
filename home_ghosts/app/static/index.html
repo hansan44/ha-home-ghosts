@@ -27,15 +27,19 @@
   <section id="stage">
     <div id="toolbar">
       <button id="add-room" data-t="add_room"></button>
+      <button id="add-stairs" data-t="add_stairs"></button>
       <button id="add-door" data-t="add_door"></button>
       <button id="import" data-t="import_areas"></button>
       <button id="connect" aria-pressed="false" data-t="connect"></button>
-      <span class="gap"></span>
+      <button id="arrange" data-t="arrange"></button>
+      <button id="arrange-undo" data-t="undo" hidden></button>
+      <span class="zoom">
       <button id="zoom-out" aria-label="−">−</button>
       <button id="zoom-fit" data-t="fit"></button>
       <button id="zoom-in" aria-label="+">+</button>
+      </span>
     </div>
-    <div id="canvas"><div id="world"><svg id="links" class="links"></svg><div id="rooms"></div><svg id="link-tools" class="links"></svg></div><div id="empty"></div></div>
+    <div id="canvas"><div id="world"><div id="floors"></div><svg id="links" class="links"></svg><div id="rooms"></div><svg id="link-tools" class="links"></svg></div><div id="empty"></div></div>
     <div id="notes"></div>
   </section>
   <aside id="panel">
@@ -57,6 +61,7 @@
 <script src="static/learn.js"></script>
 <script src="static/app.js"></script>
 <script src="static/areas.js"></script>
+<script src="static/floors.js"></script>
 <script src="static/shutters.js"></script>
 <script src="static/look.js"></script>
 <script src="static/music.js"></script>

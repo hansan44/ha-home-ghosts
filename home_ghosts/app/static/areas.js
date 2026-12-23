@@ -54,9 +54,17 @@ function typesFor(name) {
 }
 function importAreas(areas) {
   const used = new Set(C.rooms.flatMap(r => r.lamps.map(l => l.entity_id)));
-  for (const a of areas) {
-    const [type, ...also] = typesFor(a.name);
-    makeRoom(a.name, type, { also: also.map(k => ({ type: k, days: null })), area_id: a.id, lamps: a.lamps.filter(e => !used.has(e.entity_id)).map(e => ({ entity_id: e.entity_id, chance: 80 })) });
+  // Every floor of Home Assistant becomes a sketch of its own.
+  const floors = [...new Set(areas.map(a => a.floor ?? null))].sort((a, b) => (a ?? 99) - (b ?? 99)), start = C.rooms.length ? Math.max(...C.rooms.map(r => r.x + r.w)) + FLOOR_GAP : 0;
+  const place = areas.map(a => {
+    const same = areas.filter(o => (o.floor ?? null) === (a.floor ?? null)), i = same.indexOf(a), columns = Math.max(1, Math.round(Math.sqrt(same.length)));
+    return { x: i % columns * 200, y: Math.floor(i / columns) * 140, columns };
+  });
+  const offsets = new Map();
+  floors.reduce((x, f) => { offsets.set(f, x); return x + Math.max(...place.filter((_, i) => (areas[i].floor ?? null) === f).map(p => p.columns)) * 200 + FLOOR_GAP; }, snap(start));
+  for (const [i, a] of areas.entries()) {
+    const [type, ...also] = typesFor(a.name), spot = floors.length > 1 ? { x: place[i].x + offsets.get(a.floor ?? null), y: place[i].y } : {};
+    makeRoom(a.name, type, { also: also.map(k => ({ type: k, days: null })), area_id: a.id, floor: a.floor ?? null, ...spot, lamps: a.lamps.filter(e => !used.has(e.entity_id)).map(e => ({ entity_id: e.entity_id, chance: 80 })) });
   }
   toast(t("imported", { n: areas.length }));
   changed(); render(); fit();

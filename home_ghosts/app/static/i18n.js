@@ -3,6 +3,9 @@ const I18N = {
 en: {
   simulation: "Ghost", preview: "Preview", from: "from", now: "now", speed: "speed", preview_start: "Start preview", preview_stop: "Stop preview",
   preview_hint: "Plays through a day without switching anything real.", preview_on: "The preview switches nothing real.",
+  add_stairs: "+ Stairs", arrange: "Arrange", undo: "Undo", floor: "Floor", "floor_0": "Ground floor", "floor_1": "1st floor", "floor_-1": "Basement", floor_up: "Floor {n}", floor_down: "Basement {n}", floor_drag: "Drag to move the whole floor",
+  floor_h: "0 is the ground floor, −1 the basement. People reach the stairs of the next floor without a drawn connection. With several staircases, give those that belong together the same name.",
+  stairs_to: "+ Stairs: {floor}", stairs_auto: "Stairs of different floors are connected automatically.", stairs_auto_h: "connected automatically",
   add_room: "+ Room", add_door: "+ Front door", del_door: "Remove front door", door_h: "People leave and enter your home here. Place the tile where your front door is and connect it to the room behind it.",
   away_title: "Out of the house", out: "Regularly out", out_h: "e.g. at work or school", out_from: "Leaves", out_to: "Comes back", errand_percent: "Spontaneous errands (% per day)", errand_percent_h: "Chance of an extra trip, about 90 minutes: shopping, sports, friends.", more: "More",
   warn_door: "Without a front door nobody can go out. Add one with “+ Front door”.", l_out: "{person} leaves the house", l_back: "{person} comes home", import_areas: "Import areas", connect: "Connect rooms", fit: "Fit",
@@ -95,6 +98,9 @@ en: {
 de: {
   simulation: "Ghost", preview: "Vorschau", from: "ab", now: "jetzt", speed: "Tempo", preview_start: "Vorschau starten", preview_stop: "Vorschau beenden",
   preview_hint: "Spielt einen Tag durch, ohne echte Geräte zu schalten.", preview_on: "Die Vorschau schaltet keine echten Geräte.",
+  add_stairs: "+ Treppe", arrange: "Anordnen", undo: "Rückgängig", floor: "Stockwerk", "floor_0": "Erdgeschoss", "floor_1": "1. Stock", "floor_-1": "Keller", floor_up: "{n}. Stock", floor_down: "{n}. Keller", floor_drag: "Ziehen, um das ganze Stockwerk zu verschieben",
+  floor_h: "0 ist das Erdgeschoss, −1 der Keller. Personen erreichen die Treppe im nächsten Stockwerk ohne gezeichnete Verbindung. Bei mehreren Treppenhäusern gib den Treppen, die zusammengehören, denselben Namen.",
+  stairs_to: "+ Treppe: {floor}", stairs_auto: "Treppen verschiedener Stockwerke sind automatisch verbunden.", stairs_auto_h: "automatisch verbunden",
   add_room: "+ Raum", add_door: "+ Haustür", del_door: "Haustür entfernen", door_h: "Hier verlassen und betreten Personen die Wohnung. Zieh die Kachel dorthin, wo deine Haustür ist, und verbinde sie mit dem Raum dahinter.",
   away_title: "Außer Haus", out: "Regelmäßig außer Haus", out_h: "z. B. Arbeit oder Schule", out_from: "Geht los", out_to: "Kommt zurück", errand_percent: "Spontane Wege (% pro Tag)", errand_percent_h: "Wahrscheinlichkeit für einen zusätzlichen Weg von etwa 90 Minuten: Einkaufen, Sport, Freunde.", more: "Weiteres",
   warn_door: "Ohne Haustür kann niemand rausgehen. Lege sie mit „+ Haustür“ an.", l_out: "{person} verlässt das Haus", l_back: "{person} kommt nach Hause", import_areas: "Bereiche übernehmen", connect: "Räume verbinden", fit: "Einpassen",

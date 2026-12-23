@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.0
+
+- **Several floors**: stairs have the number of their floor and lead to the next one without a drawn line, so that each floor is a sketch of its own. *+ Stairs* adds the next floor; drag its title to move it as a whole
+- **Arrange** puts connected rooms next to each other by itself, with *Undo*
+- *Import areas* uses the floors of Home Assistant and places each floor separately
+- *+ Room* places the new room next to the selected one
+
 ## 0.14.0
 
 - **Rooms can have several types**, for example a living room with an open kitchen or a bedroom with a desk. People use the room in each of these ways, each with its own frequency and length of stay, and the ghosts show which one it is. Own values can be set for each type

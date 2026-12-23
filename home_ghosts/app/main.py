@@ -301,6 +301,10 @@ class App:
         devices = {d["id"]: d for d in await self.ha.call("config/device_registry/list")}
         areas = await self.ha.call("config/area_registry/list")
         area_of = finder(self.ha.states, entities, devices, areas)
+        try:
+            levels = {f["floor_id"]: f.get("level") for f in await self.ha.call("config/floor_registry/list")}
+        except CommandError:                  # Home Assistant before 2024.4 has no floors
+            levels = {}
         result = []
         for eid, state in self.ha.states.items():
             if not eid.startswith(("light.", "switch.")):
@@ -327,7 +331,7 @@ class App:
             "platform": entities.get(eid, {}).get("platform"), "volume": (state.get("attributes", {}).get("volume_level"))}
             for eid, state in self.ha.states.items() if eid.startswith("media_player.") and state["state"] != "unavailable" and playable(state) and not entities.get(eid, {}).get("hidden_by")),
             key=lambda e: e["name"].casefold())
-        return result, covers, speakers, [{"id": a["area_id"], "name": a["name"]} for a in areas]
+        return result, covers, speakers, [{"id": a["area_id"], "name": a["name"], "floor": levels.get(a.get("floor_id"))} for a in areas]
 
     # ----------------------------------------------------------------- loop
     async def loop(self):

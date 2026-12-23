@@ -157,6 +157,26 @@ def kinds(room):
     return [p["type"] for p in parts(room)]
 
 
+def stair_links(rooms):
+    """Stairs lead from floor to floor without a drawn connection. Stairs with the same name belong together;
+    other ones only connect floors that have no stairs of that kind between them. Same as stairLinks() in app.js."""
+    stairs = [r for r in rooms if r["floor"] is not None]
+
+    def climb(group):
+        floors = sorted({r["floor"] for r in group})
+        return [(a, b) for low, high in zip(floors, floors[1:]) for a in group if a["floor"] == low for b in group if b["floor"] == high]
+
+    names = dict.fromkeys(r["name"].casefold() for r in stairs)
+    same = [pair for name in names for pair in climb([r for r in stairs if r["name"].casefold() == name])]
+    joined = {(a["floor"], b["floor"]) for a, b in same}
+    return [(a["id"], b["id"]) for a, b in same + [(a, b) for a, b in climb(stairs) if (a["floor"], b["floor"]) not in joined]]
+
+
+def connections(cfg):
+    """All pairs of connected rooms, drawn or by stairs."""
+    return [(link["a"], link["b"]) for link in cfg["links"]] + stair_links(cfg["rooms"])
+
+
 def part_key(room, part):
     return room["id"] if part is room else f"{room['id']}/{part['type']}"
 
@@ -392,6 +412,7 @@ def normalize(raw):
             "w": round(_num(r.get("w"), 180, 60 if door else 100, 2000)), "h": round(_num(r.get("h"), 120, 60 if door else 80, 2000)),
             "days": days,          # None: values of the room type
             "also": also,          # further types of the room
+            "floor": round(_num(r.get("floor"), 0, -9, 99)) if "stairs" in (rtype, *(a["type"] for a in also)) else None,  # stairs only
             "windowless": r.get("windowless") is True,
             "forget": None if door or _num(r.get("forget"), None, 0, 100) is None else round(_num(r["forget"], 0, 0, 100)),  # None: general value
             "area_id": r["area_id"] if isinstance(r.get("area_id"), str) else None,
@@ -401,11 +422,13 @@ def normalize(raw):
             "speaker": speaker, "music": music,
             "volume": None if _num(r.get("volume"), None, 1, 100) is None else round(_num(r["volume"], 0, 1, 100)),        # None: general value
         })
-    links, pairs = [], set()
+    links, pairs, floors = [], set(), {r["id"]: r["floor"] for r in rooms}
     for link in _items(raw, "links", MAX_LINKS):
         a, b = link.get("a"), link.get("b")
         if not (isinstance(a, str) and isinstance(b, str)) or a == b or not {a, b} <= room_ids:
             continue
+        if None not in (floors[a], floors[b]) and floors[a] != floors[b]:
+            continue        # stairs of different floors are connected anyway
         if frozenset((a, b)) not in pairs:
             pairs.add(frozenset((a, b)))
             links.append({"a": a, "b": b})

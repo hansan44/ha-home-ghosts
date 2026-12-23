@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "home_ghosts", "app"))
 from engine import Engine  # noqa: E402
-from model import CURVES, PROFILES, ROOM_TYPES, STAYS, ConfigError, curve_at, default_config, normalize, suggested_days  # noqa: E402
+from model import CURVES, PROFILES, ROOM_TYPES, STAYS, ConfigError, connections, curve_at, default_config, normalize, suggested_days  # noqa: E402
 from sun import elevation  # noqa: E402
 
 TZ = ZoneInfo("Europe/Berlin")
@@ -52,6 +52,49 @@ def run(cfg, days=3, seed=1, start=(2026, 12, 10, 15), prepare=None, each=None):
         if each:
             each(e, lamps, now + i)
     return e, lamps
+
+
+def house(*stairs, links=()):
+    return {"rooms": [{"id": i, "name": n, "type": "stairs", "floor": f} for i, n, f in stairs], "links": [{"a": a, "b": b} for a, b in links]}
+
+
+class StairsTest(unittest.TestCase):
+    def ways(self, *stairs, links=()):
+        return sorted("".join(sorted(pair)) for pair in connections(normalize(house(*stairs, links=links))))
+
+    def test_floors(self):
+        self.assertEqual(self.ways(("a", "Stairs", 0), ("b", "Stairs", 1), ("c", "Stairs", 2)), ["ab", "bc"])
+        self.assertEqual(self.ways(("a", "Down", 0), ("b", "Up", 1), ("c", "Attic", 3)), ["ab", "bc"])      # any names, one floor missing
+        self.assertEqual(self.ways(("a", "Stairs", 0), ("b", "Stairs", 0)), [])
+        # Two staircases: only the ones with the same name belong together.
+        self.assertEqual(self.ways(("a", "Stairs", 0), ("b", "stairs", 1), ("c", "Cellar", 0), ("d", "Cellar", -1)), ["ab", "cd"])
+        self.assertEqual(self.ways(("a", "East", 0), ("b", "East", 1), ("c", "West", 0), ("d", "West", 1)), ["ab", "cd"])
+
+    def test_config(self):
+        cfg = normalize(house(("a", "S", 0), ("b", "S", 1), ("c", "S", 0), links=(("a", "b"), ("a", "c"))))
+        self.assertEqual(cfg["links"], [{"a": "a", "b": "c"}])            # no line between floors, but on the same floor
+        self.assertEqual(normalize(cfg), cfg)
+        rooms = normalize({"rooms": [{"id": "a", "type": "stairs"}, {"id": "b", "type": "hallway", "floor": 3}, {"id": "c", "type": "hallway", "floor": 2.2, "also": [{"type": "stairs"}]},
+                                     {"id": "d", "type": "stairs", "floor": 1000}]})["rooms"]
+        self.assertEqual([r["floor"] for r in rooms], [0, None, 2, 99])
+
+    def test_people_climb(self):
+        cfg = flat()
+        cfg["rooms"] += [{"id": f"s{n}", "name": "Stairs", "type": "stairs", "floor": n, "lamps": [{"entity_id": f"light.s{n}"}]} for n in (0, 1)]
+        cfg["links"] = [{"a": "hall", "b": r} for r in ("living", "office", "s0")] + [{"a": "living", "b": "kitchen"}, {"a": "s1", "b": "bed"}, {"a": "s1", "b": "bath"}]
+        cfg, seen, jumps, before = normalize(cfg), set(), [], {}
+        near = {frozenset(pair) for pair in connections(cfg)}
+
+        def each(e, lamps, now):
+            for p in e.people.values():
+                if before.get(p.id, p.room) != p.room and frozenset((before[p.id], p.room)) not in near:
+                    jumps.append((before[p.id], p.room))
+                before[p.id] = p.room
+                seen.add(p.room)
+        _, lamps = run(cfg, days=1, each=each)
+        self.assertEqual(seen, {r["id"] for r in cfg["rooms"]})
+        self.assertEqual(jumps, [])
+        self.assertLessEqual({"light.s0", "light.s1"}, {e for _, e, on in lamps.events if on})
 
 
 class EngineTest(unittest.TestCase):

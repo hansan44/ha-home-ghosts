@@ -22,7 +22,7 @@ from statistics import mean, median
 from zoneinfo import ZoneInfo
 
 from engine import Engine
-from model import (PROFILE_SCALE, PROFILES, ROOM_TYPES, SPREAD_MAX, STAY_MAX, STAY_MIN, curve_at, effective_days, kinds,
+from model import (PROFILE_SCALE, PROFILES, ROOM_TYPES, SPREAD_MAX, STAY_MAX, STAY_MIN, connections, curve_at, effective_days, kinds,
                    normalize, part_key, parts as uses_of)
 from sun import elevation
 
@@ -143,9 +143,9 @@ class Learner:
     def _layout(self):
         rooms = {r["id"]: r for r in self.cfg["rooms"]}
         near = {r: [] for r in rooms}
-        for link in self.cfg["links"]:
-            near[link["a"]].append(link["b"])
-            near[link["b"]].append(link["a"])
+        for a, b in connections(self.cfg):
+            near[a].append(b)
+            near[b].append(a)
 
         def search(start):
             prev, todo = {start: None}, deque([start])

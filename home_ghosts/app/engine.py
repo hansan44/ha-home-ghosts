@@ -12,7 +12,7 @@ import random
 from collections import deque
 from datetime import datetime, time, timedelta
 
-from model import ROOM_TYPES, effective_days, kinds, parts, stay, weight as room_weight
+from model import ROOM_TYPES, connections, effective_days, kinds, parts, stay, weight as room_weight
 from music import Music, VirtualSpeakers
 from shutters import SHUT, Shutters, VirtualShutters
 from sun import elevation
@@ -70,9 +70,9 @@ class Engine:
         self.kinds = {r["id"]: kinds(r) for r in cfg["rooms"]}
         self.days = {r["id"]: {p["type"]: effective_days(cfg, p) for p in parts(r)} for r in cfg["rooms"]}
         self.neighbours = {r: [] for r in self.rooms}
-        for link in cfg["links"]:
-            self.neighbours[link["a"]].append(link["b"])
-            self.neighbours[link["b"]].append(link["a"])
+        for a, b in connections(cfg):
+            self.neighbours[a].append(b)
+            self.neighbours[b].append(a)
         self._dark_at = None
         self.forgotten = {r: t for r, t in self.forgotten.items() if r in self.rooms}
         known = {lamp["entity_id"] for r in self.rooms.values() for lamp in r["lamps"]}
