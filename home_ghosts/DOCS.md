@@ -65,11 +65,23 @@ A separate module. Choose the shutters of a room in its panel; then a second swi
 - The app knows nothing about storm, frost or open terrace doors. Keep the protection of your shutters or automations running.
 - When the module is switched off, the shutters stay where they are. The preview shows the shutters even if the module is off.
 
+## Music
+
+A separate module. Choose a **speaker** in the panel of a room and what may be played there; then another switch appears at the top, also available as `input_boolean.home_ghosts_music`.
+
+- **Choose music** shows the playlists, albums and radio stations your speaker offers. Some, such as Alexa devices, offer no list; for these enter type and name by hand. **Listen** plays 15 seconds as a check, on the real speaker.
+- When somebody comes in to stay, music starts in some of the visits, with one of the sources at random. It stops when the last person has left the room.
+- **Settings → Music** sets how often that happens, from which length of stay on, the volume, the quiet hours (10 pm to 7 am by default) and in how many rooms at once. Many streaming accounts only play in one place at a time.
+- A speaker that is already playing something else is left alone. If you take over a speaker, change what it plays or stop it, the simulation lets go of it.
+- Afterwards the volume and shuffle from before are restored. Some speakers do not tell their volume while idle; they stay at the volume of the simulation.
+- One speaker per room. For several, choose their group.
+- The preview shows the music but plays nothing.
+
 ## Automations that interfere
 
 **Settings → Automations** lists your automations with a score from 0 to 100: how likely each one is to spoil the simulation, for example "everything off at 11 pm". The reasons are shown below it.
 
-- **Raises the score**: it switches lamps of your floor plan off, over or on, sets a scene or moves shutters you chose, starts by time or sun or by a lamp of the simulation, or was already seen interfering.
+- **Raises the score**: it switches lamps of your floor plan off, over or on, sets a scene or moves shutters or uses speakers you chose, starts by time or sun or by a lamp of the simulation, or was already seen interfering.
 - **Lowers it**: it is started by a wall switch, by motion or by somebody coming home, only runs while somebody is there, has not run for a long time, or also operates a lock, alarm or the heating, which you would miss.
 - From 60 on it should be off during the simulation. Nothing happens until you **switch it on in the list**, one by one or all recommended ones at once. While the simulation is running, these automations are switched off; when it ends or the app stops, they are switched on again. An automation that you had switched off yourself stays off.
 - An automation that switches the simulation itself always stays on.
@@ -77,6 +89,23 @@ A separate module. Choose the shutters of a room in its panel; then a second swi
 - An automation that you switch on again yourself is left alone until the next start.
 - The score is an estimate. It is read from what is stored for the automation, including groups, areas, labels, scenes, scripts and blueprints. With templates it can only guess, and automations outside of Home Assistant, for example in a Hue bridge or Node-RED, are unknown to it.
 - Some lamps do not report who switched them. Then the app goes by the automation that ran a few seconds earlier and refers to this lamp.
+
+## Entities
+
+The app creates everything by itself, you do not need any helpers. **Settings → Entities in Home Assistant** lists them all.
+
+| Entity | Meaning |
+| --- | --- |
+| `input_boolean.home_ghosts` | Switch for the lamps |
+| `input_boolean.home_ghosts_shutters`, `input_boolean.home_ghosts_music` | Switches of the other modules, as soon as a room uses them |
+| `binary_sensor.home_ghosts_running` | On while the simulation is running |
+| `sensor.home_ghosts_status` | Status as text; attribute `code`: `off`, `day` or `dark` |
+| `sensor.home_ghosts_lamps` | Number of lamps of the floor plan that are on; attributes with lamps and rooms |
+| `sensor.home_ghosts_paused_automations` | Number of paused automations; attribute with their entity IDs |
+| `sensor.home_ghosts_music` | What is playing where, if a room has music |
+| `sensor.home_ghosts_<name>` | Room each person is in; attributes `activity` and `until` |
+
+The sensors can be switched off there. They come from the app directly, without an integration. Therefore they cannot be renamed or assigned to an area in Home Assistant, and they are unavailable while the app is stopped.
 
 ## Appearance
 
@@ -106,7 +135,7 @@ Existing automations (motion sensors, "everything off") keep running unless you 
 
 - *Nobody goes into a room*: it is not connected, or its usage is set to "never".
 - *The switch entity is missing*: the app needs the `input_boolean` integration, part of `default_config`. Details are in the app log.
-- *Removing the app*: delete the helper under Settings → Devices & services → Helpers.
+- *Removing the app*: delete the `Home Ghosts` helpers under Settings → Devices & services → Helpers. The sensors are gone after the next restart of Home Assistant.
 
 ---
 
@@ -157,11 +186,23 @@ Ein eigenes Modul. Wähle im Raum-Panel die Rollläden eines Raums aus; dann ers
 - Von Sturm, Frost oder einer offenen Terrassentür weiß die App nichts. Lass den Schutz deiner Rollläden oder Automationen laufen.
 - Beim Ausschalten bleiben die Rollläden, wie sie sind. Die Vorschau zeigt sie auch bei ausgeschaltetem Modul.
 
+## Musik
+
+Ein eigenes Modul. Wähle im Raum-Panel einen **Lautsprecher** und was dort laufen darf; dann erscheint oben ein weiterer Schalter, auch als `input_boolean.home_ghosts_music`.
+
+- **Musik auswählen** zeigt Playlists, Alben und Radiosender, die dein Lautsprecher anbietet. Manche, etwa Alexa-Geräte, bieten keine Liste; dort Art und Name von Hand eingeben. **Anhören** spielt zur Probe 15 Sekunden auf dem echten Lautsprecher.
+- Kommt jemand herein, um zu bleiben, läuft bei einem Teil der Besuche Musik, zufällig aus den Quellen gewählt. Sie endet, wenn die letzte Person den Raum verlassen hat.
+- **Optionen → Musik** legt fest, wie oft das passiert, ab welcher Aufenthaltsdauer, wie laut, wann Ruhe ist (standardmäßig 22 bis 7 Uhr) und in wie vielen Räumen gleichzeitig. Viele Streaming-Konten spielen nur an einem Ort zur selben Zeit.
+- Ein Lautsprecher, auf dem schon etwas anderes läuft, bleibt in Ruhe. Übernimmst du einen Lautsprecher, wechselst die Musik oder stoppst sie, lässt die Simulation ihn los.
+- Danach werden Lautstärke und Zufallswiedergabe von vorher wiederhergestellt. Manche Lautsprecher nennen ihre Lautstärke im Ruhezustand nicht; sie bleiben auf der Lautstärke der Simulation.
+- Ein Lautsprecher je Raum. Für mehrere wähle deren Gruppe.
+- Die Vorschau zeigt die Musik, spielt aber nichts ab.
+
 ## Störende Automationen
 
 **Optionen → Automationen** zeigt deine Automationen mit einem Score von 0 bis 100: wie wahrscheinlich jede die Simulation stört, zum Beispiel „Alles aus um 23 Uhr“. Darunter stehen die Gründe.
 
-- **Erhöht den Score**: Sie schaltet Lampen deines Grundrisses aus, um oder ein, stellt eine Szene, fährt ausgewählte Rollläden, startet nach Uhrzeit, Sonne oder durch eine Lampe der Simulation, oder sie hat schon einmal gestört.
+- **Erhöht den Score**: Sie schaltet Lampen deines Grundrisses aus, um oder ein, stellt eine Szene, fährt ausgewählte Rollläden oder benutzt ausgewählte Lautsprecher, startet nach Uhrzeit, Sonne oder durch eine Lampe der Simulation, oder sie hat schon einmal gestört.
 - **Senkt ihn**: Sie wird per Wandschalter, durch Bewegung oder Ankunft ausgelöst, läuft nur, wenn jemand da ist, lief lange nicht oder bedient auch Schloss, Alarm oder Heizung, was dir dann fehlen würde.
 - Ab 60 sollte sie während der Simulation aus sein. Es passiert nichts, bis du sie **in der Liste einschaltest**, einzeln oder alle empfohlenen auf einmal. Während die Simulation läuft, sind diese Automationen ausgeschaltet; endet sie oder stoppt die App, werden sie wieder eingeschaltet. Was du selbst ausgeschaltet hattest, bleibt aus.
 - Eine Automation, die die Simulation selbst schaltet, bleibt immer an.
@@ -169,6 +210,23 @@ Ein eigenes Modul. Wähle im Raum-Panel die Rollläden eines Raums aus; dann ers
 - Schaltest du eine pausierte Automation selbst wieder ein, bleibt sie bis zum nächsten Start in Ruhe.
 - Der Score ist eine Schätzung. Er stammt aus dem, was für die Automation gespeichert ist, einschließlich Gruppen, Bereichen, Labels, Szenen, Skripten und Blueprints. Bei Templates kann er nur raten, und Automationen außerhalb von Home Assistant, etwa in der Hue-Bridge oder Node-RED, kennt er nicht.
 - Manche Lampen melden nicht, wer sie geschaltet hat. Dann richtet sich die App nach der Automation, die wenige Sekunden vorher lief und diese Lampe benutzt.
+
+## Entitäten
+
+Die App legt alles selbst an, du brauchst keine Helfer zu erstellen. **Optionen → Entitäten in Home Assistant** führt alle auf.
+
+| Entität | Bedeutung |
+| --- | --- |
+| `input_boolean.home_ghosts` | Schalter für die Lampen |
+| `input_boolean.home_ghosts_shutters`, `input_boolean.home_ghosts_music` | Schalter der anderen Module, sobald ein Raum sie nutzt |
+| `binary_sensor.home_ghosts_running` | An, solange die Simulation läuft |
+| `sensor.home_ghosts_status` | Status als Text; Attribut `code`: `off`, `day` oder `dark` |
+| `sensor.home_ghosts_lamps` | Anzahl brennender Lampen aus dem Grundriss; Lampen und Räume als Attribute |
+| `sensor.home_ghosts_paused_automations` | Anzahl pausierter Automationen; Entitäts-IDs als Attribut |
+| `sensor.home_ghosts_music` | Was wo läuft, falls ein Raum Musik hat |
+| `sensor.home_ghosts_<name>` | Raum, in dem die Person gerade ist; Attribute `activity` und `until` |
+
+Die Sensoren lassen sich dort abschalten. Sie kommen direkt von der App, ohne Integration. Deshalb kannst du sie in Home Assistant nicht umbenennen oder einem Bereich zuordnen, und bei gestoppter App sind sie nicht verfügbar.
 
 ## Darstellung
 
@@ -198,4 +256,4 @@ Vorhandene Automationen (Bewegungsmelder, „Alles aus“) laufen weiter, außer
 
 - *Niemand geht in einen Raum*: Er ist nicht verbunden, oder die Nutzung steht auf „nie“.
 - *Die Schalter-Entität fehlt*: Die App braucht die Integration `input_boolean`, die in `default_config` enthalten ist. Einzelheiten stehen im Protokoll der App.
-- *App entfernen*: Den Helfer unter Einstellungen → Geräte & Dienste → Helfer löschen.
+- *App entfernen*: Die Helfer `Home Ghosts` unter Einstellungen → Geräte & Dienste → Helfer löschen. Die Sensoren sind nach dem nächsten Neustart von Home Assistant weg.

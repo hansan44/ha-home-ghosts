@@ -10,7 +10,7 @@ import time
 from datetime import datetime
 
 RECOMMENDED = 60              # from here on it should be off while the simulation is running
-EFFECT = {"off": 70, "toggle": 65, "scene": 55, "cover": 50, "on": 45}
+EFFECT = {"off": 70, "toggle": 65, "scene": 55, "cover": 50, "on": 45, "music": 40}
 TRIGGER = {"time": 25, "lamp": 25, "other": 5, "left": 0, "motion": -25, "hand": -55}
 # Other jobs of an automation that would be missed while it is off.
 ALSO = {"security": (-50, ("lock", "alarm_control_panel", "siren", "valve")), "climate": (-10, ("climate", "water_heater", "humidifier"))}
@@ -201,6 +201,8 @@ def effects(home, config, depth=0, done=None):
                 add({x for e in (wanted if isinstance(wanted, dict) else ()) for x in home.expand(e)}, "scene", sure)
         elif domain == "cover":
             add([e for e in found if e.startswith("cover.")], "off" if verb.startswith("close") else "toggle" if verb == "toggle" else "on", sure)
+        elif domain == "media_player":
+            add([e for e in found if e.startswith("media_player.")], "music", sure)
         elif domain in ("light", "switch", "homeassistant", "group", "input_boolean", "hue") and verb in ("turn_on", "turn_off", "toggle", "activate_scene"):
             for entity in found:
                 kind = entity.split(".")[0]
@@ -277,9 +279,9 @@ def _somebody_home(config):
     return needs(_list(config.get("conditions", config.get("condition"))))
 
 
-def analyse(home, configs, lamps, covers=(), helpers=(), observed=None, now=None):
+def analyse(home, configs, lamps, covers=(), helpers=(), observed=None, now=None, speakers=()):
     """{automation: {"score", "reasons", "entities", "locked"}}. `observed`: automation -> what it was seen doing."""
-    lamps, covers, observed, now = set(lamps), set(covers), observed or {}, now or time.time()
+    lamps, covers, speakers, observed, now = set(lamps), set(covers), set(speakers), observed or {}, now or time.time()
     result = {}
     for automation, config in configs.items():
         config = config or {}
@@ -287,8 +289,8 @@ def analyse(home, configs, lamps, covers=(), helpers=(), observed=None, now=None
         locked = any(e in helpers for e, _ in done)
         hits = {}                 # verb -> entities
         for (entity, verb), sure in done.items():
-            if entity in lamps or entity in covers:
-                hits.setdefault("cover" if entity in covers else verb, set()).add((entity, sure))
+            if entity in lamps or entity in covers or entity in speakers:
+                hits.setdefault("cover" if entity in covers else "music" if entity in speakers else verb, set()).add((entity, sure))
         touched = {e for found in hits.values() for e, _ in found}
         kinds = triggers(home, config, lamps)
         state = home.states.get(automation, {})

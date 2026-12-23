@@ -16,11 +16,13 @@ import aiohttp
 from aiohttp import web
 
 from engine import Engine
+from entities import Entities
 from guard import Guard
 from ha import CommandError, HomeAssistant
 from learnjob import LearnJob
 from model import COLORS, PROFILE_SCALE, PROFILES, ROOM_TYPES, ConfigError, default_config, normalize, suggested_days
 from shutters import RealShutters, VirtualShutters, usable
+from speakers import RealSpeakers, playable
 from sun import elevation
 
 LOG = logging.getLogger("main")
@@ -166,10 +168,14 @@ class App:
         self.lights = Switch(self, "", "Home Ghosts", {"de": "Anwesenheitssimulation"})
         self.shutters = Switch(self, "shutters_", "Home Ghosts Shutters", {"de": "Anwesenheitssimulation Rollläden"})
         self.shutters.needed = lambda: any(r["covers"] for r in self.config["rooms"])
+        self.music = Switch(self, "music_", "Home Ghosts Music", {"de": "Anwesenheitssimulation Musik"})
+        self.music.needed = lambda: any(r["speaker"] and r["music"] for r in self.config["rooms"])
+        self.switches = (self.lights, self.shutters, self.music)
         self.guard = None
         self.ha = HomeAssistant(url, token, self.ha_ready, self.ha_state, lambda *event: self.guard.triggered(*event))
-        self.lamps, self.covers = RealLamps(self), RealShutters(self)
+        self.lamps, self.covers, self.speakers = RealLamps(self), RealShutters(self), RealSpeakers(self)
         self.guard = Guard(self)
+        self.entities = Entities(self, url, token)
         self.lit = False          # the simulation has been in charge of the lamps
         self.engine = self.preview = None
         self.learn = LearnJob(self)
@@ -226,10 +232,15 @@ class App:
 
     @property
     def running(self):
-        return self.enabled or self.moving
+        return self.enabled or self.moving or self.sounding
+
+    @property
+    def sounding(self):
+        """Whether the music module is at work."""
+        return self.music.on and self.music.needed()
 
     def save_state(self):
-        self.state.update({s.key_on: s.on for s in (self.lights, self.shutters)}, owned=sorted(self.lamps.owned))
+        self.state.update({s.key_on: s.on for s in self.switches}, owned=sorted(self.lamps.owned))
         self._store("state.json", self.state)
 
     def spawn(self, coro):
@@ -246,7 +257,9 @@ class App:
             LOG.warning("Unknown time zone %s, using UTC", config.get("time_zone"))
         self.lat, self.lon = config.get("latitude") or 0.0, config.get("longitude") or 0.0
         self.language = (config.get("language") or "en")[:2]
-        self.engine = self.lights.helper = self.shutters.helper = None
+        self.engine = self.lights.helper = self.shutters.helper = self.music.helper = None
+        self.speakers.user = self.ha.user
+        self.entities.reset()
         try:
             await self._ensure_helper()
         except CommandError as err:
@@ -254,7 +267,7 @@ class App:
             LOG.warning("Switch entity not available yet: %s", err)
 
     def _missing(self):
-        return [s for s in (self.lights, self.shutters) if s.needed() and not s.helper]
+        return [s for s in self.switches if s.needed() and not s.helper]
 
     async def _ensure_helper(self):
         async with self.helper_lock:  # never create two of them
@@ -262,7 +275,7 @@ class App:
                 await switch.find()
 
     def ha_state(self, entity, state):
-        switch = next((s for s in (self.lights, self.shutters) if s.helper == entity), None)
+        switch = next((s for s in self.switches if s.helper == entity), None)
         if switch:
             if state is None:
                 switch.helper = None  # renamed or deleted: look it up again
@@ -270,6 +283,8 @@ class App:
                 switch.follow()
         elif entity.startswith("automation."):
             self.guard.changed(entity)
+        elif entity.startswith("media_player."):
+            self.speakers.changed(entity, state)
         elif entity.startswith("cover."):
             if state and self.moving and state["state"] in ("opening", "closing", "open", "closed") and any(entity in r["covers"] for r in self.config["rooms"]):
                 self.guard.cover_moved(entity, state)
@@ -304,7 +319,13 @@ class App:
             "group": bool(state.get("attributes", {}).get("entity_id")), "adjustable": self.covers.adjustable(eid)}
             for eid, state in self.ha.states.items() if eid.startswith("cover.") and usable(state) and not entities.get(eid, {}).get("hidden_by")),
             key=lambda e: e["name"].casefold())
-        return result, covers, [{"id": a["area_id"], "name": a["name"]} for a in areas]
+        speakers = sorted(({
+            "entity_id": eid, "name": state.get("attributes", {}).get("friendly_name") or eid, "kind": state.get("attributes", {}).get("device_class"),
+            "area_id": entities.get(eid, {}).get("area_id") or devices.get(entities.get(eid, {}).get("device_id"), {}).get("area_id"),
+            "platform": entities.get(eid, {}).get("platform"), "volume": (state.get("attributes", {}).get("volume_level"))}
+            for eid, state in self.ha.states.items() if eid.startswith("media_player.") and state["state"] != "unavailable" and playable(state) and not entities.get(eid, {}).get("hidden_by")),
+            key=lambda e: e["name"].casefold())
+        return result, covers, speakers, [{"id": a["area_id"], "name": a["name"]} for a in areas]
 
     # ----------------------------------------------------------------- loop
     async def loop(self):
@@ -318,6 +339,7 @@ class App:
             now = time.time()
             try:
                 self._drive(now)
+                self.entities.check(now)
                 if self.preview:
                     self._drive_preview(min(now - last, 1))
                 if self.ha.connected and self._missing() and now > retry_helper:
@@ -340,18 +362,22 @@ class App:
             return
         self.lamps.check(now)
         self.covers.check(now)
+        self.speakers.check(now)
         self.guard.check(now)
         if not self.enabled and (self.lit or self.lamps.owned - set(self.lamps.wanted)):
             self.lit, self.engine = False, None
             self.lamps.release()
         if not self.running:
+            if self.engine:
+                self.speakers.release()
             self.engine = None
             return
         if self.engine is None or self.enabled and not self.lit:
             # Shutters without light: the people are needed all the same, their lamps are not real.
             self.lit = self.enabled
-            self.engine = Engine(self.config, self.lamps if self.enabled else PreviewLamps(), self.tz, self.lat, self.lon, now, covers=self.covers)
-        self.engine.shutters.active = self.moving
+            self.speakers.release()
+            self.engine = Engine(self.config, self.lamps if self.enabled else PreviewLamps(), self.tz, self.lat, self.lon, now, covers=self.covers, speakers=self.speakers)
+        self.engine.shutters.active, self.engine.music.active = self.moving, self.sounding
         self.engine.step(now)
 
     def _drive_preview(self, elapsed):
@@ -375,7 +401,7 @@ class App:
                               now.timestamp(), random.Random(), VirtualShutters(
                                   now.hour < 12 and elevation(now.timestamp(), self.lat, self.lon) < self.config["settings"]["shutter_sun"],
                                   self.covers.adjustable))
-        self.preview.shutters.active = True       # shows them before they are switched on
+        self.preview.shutters.active = self.preview.music.active = True       # shows them before they are switched on
 
     def set_config(self, config):
         before = {l["entity_id"] for r in self.config["rooms"] for l in r["lamps"]}
@@ -402,8 +428,10 @@ class App:
             "on": [e for e in lamps if on(e)],
             "shutters": {"on": self.shutters.on, "helper": self.shutters.helper},
             "closed": {c: closed(c) for r in self.config["rooms"] for c in r["covers"]},
+            "music": {"on": self.music.on, "helper": self.music.helper, "playing": {r: s["name"] for r, s in engine.music.playing.items()} if engine else {}},
             "paused": sorted(self.guard.paused),
             "missing": [e for e in lamps if self.ha.connected and self.ha.on(e) is None],
+            "entities": self.entities.listing(),
             "sim": engine.snapshot() if engine else None,
         }
 
@@ -417,15 +445,15 @@ class App:
             await asyncio.gather(*(send(ws) for ws in list(self.clients)))
 
     async def get_bootstrap(self, _request):
-        entities, covers, areas, error = [], [], [], None
+        entities, covers, speakers, areas, error = [], [], [], [], None
         try:
-            entities, covers, areas = await self.lamp_choices()
+            entities, covers, speakers, areas = await self.lamp_choices()
         except (CommandError, ConnectionError, asyncio.TimeoutError) as err:
             error = str(err) or type(err).__name__
         return web.json_response({
             "config": self.config, "rev": self.rev, "types": {t: suggested_days(t) for t in ROOM_TYPES}, "colors": COLORS,
             "profiles": {t: [v / PROFILE_SCALE for v in p] for t, p in PROFILES.items()},
-            "entities": entities, "covers": covers, "areas": areas, "error": error, "language": self.language,
+            "entities": entities, "covers": covers, "speakers": speakers, "areas": areas, "error": error, "language": self.language,
             "time_zone": str(self.tz), "speeds": PREVIEW_SPEEDS, "live": self.live()})
 
     async def put_config(self, request):
@@ -443,12 +471,12 @@ class App:
     async def post_switch(self, request):
         body = await self._json(request)
         on, part = body.get("on"), body.get("part", "lights")
-        if part not in ("lights", "shutters"):
+        if part not in ("lights", "shutters", "music"):
             raise web.HTTPBadRequest(text="unknown part")
         if not isinstance(on, bool):
             raise web.HTTPBadRequest(text="on must be true or false")
         try:
-            await (self.lights if part == "lights" else self.shutters).switch(on)
+            await getattr(self, part).switch(on)
         except (CommandError, ConnectionError, asyncio.TimeoutError) as err:
             return web.json_response({"error": str(err) or type(err).__name__}, status=502)
         return web.json_response({"on": on})
@@ -512,7 +540,7 @@ class App:
             web.get("/", index), web.get("/health", health), web.get("/api/bootstrap", self.get_bootstrap),
             web.put("/api/config", self.put_config), web.post("/api/switch", self.post_switch),
             web.post("/api/preview", self.post_preview), web.get("/api/live", self.get_live),
-            web.get("/api/automations", self.guard.get), *self.learn.routes(), web.static("/static", STATIC)])
+            web.get("/api/automations", self.guard.get), *self.learn.routes(), *self.speakers.routes(), web.static("/static", STATIC)])
         return app
 
 
@@ -531,9 +559,9 @@ async def main():
     await asyncio.wait(work, return_when=asyncio.FIRST_COMPLETED)
     work[1].cancel()
     try:
-        await asyncio.wait_for(app.guard.stop(), 5)
+        await asyncio.wait_for(asyncio.gather(app.guard.stop(), app.speakers.shut_down(), app.entities.shut_down()), 5)
     except asyncio.TimeoutError:
-        LOG.warning("Paused automations will be switched on again at the next start")
+        LOG.warning("Paused automations and speakers will be put back at the next start")
 
 
 if __name__ == "__main__":

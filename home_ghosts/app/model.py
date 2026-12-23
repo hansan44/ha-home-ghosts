@@ -163,13 +163,20 @@ SETTINGS = {  # key: (default, min, max)
     "shutter_full_percent": (100, 0, 100),    # how often a shutter is closed completely ...
     "shutter_partial_from": (70, 10, 95),     # ... otherwise it stops somewhere in this range
     "shutter_partial_to": (90, 10, 95),
+    "music_percent": (60, 0, 100),            # how often somebody puts on music ...
+    "music_min_stay": (10, 0, 240),           # ... if they stay at least this long
+    "music_volume": (20, 1, 100),
+    "music_max": (12, 1, 12),                 # rooms at the same time, e.g. for streaming accounts
 }
 FLAGS = {
     "shutter_light": True,        # no light in rooms that are completely covered
     "shutter_drive": True,        # people move the shutters
     "pause_automations": False,   # automations that switch off the lamps of the simulation
     "ghost_animation": True,      # only for the eye
+    "music_shuffle": True,
+    "publish_entities": True,     # sensors in Home Assistant
 }
+CLOCKS = {"music_quiet_from": "22:00", "music_quiet_to": "07:00"}        # no music in between
 COLOR_SOURCES = ("own", "custom", "ha")       # colours of the app: its own, a chosen one, those of the Home Assistant user
 APP_COLOR = "#5b4bd6"
 
@@ -177,6 +184,7 @@ COLORS = ("#7c6cf0", "#e0719b", "#2fa58c", "#d98a2b", "#3f8fd6", "#a3a02f")
 MAX_ROOMS, MAX_PERSONS, MAX_LINKS = 100, 12, 500
 _ENTITY = re.compile(r"^(light|switch)\.[a-z0-9_]+$")
 _COVER = re.compile(r"^cover\.[a-z0-9_]+$")
+_SPEAKER = re.compile(r"^media_player\.[a-z0-9_]+$")
 _AUTOMATION = re.compile(r"^automation\.[a-z0-9_]+$")
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -325,7 +333,7 @@ def normalize(raw):
             days = _days(given[rtype], rtype, suggested_days(rtype))
             if days != suggested_days(rtype):
                 types[rtype] = days
-    rooms, room_ids, used, covered = [], set(), set(), set()
+    rooms, room_ids, used, covered, speaking = [], set(), set(), set(), set()
     for r in _items(raw, "rooms", MAX_ROOMS):
         rid = _unique_id(r, room_ids, "room")
         rtype = r.get("type") if isinstance(r.get("type"), str) and r["type"] in ROOM_TYPES else "other"
@@ -341,6 +349,14 @@ def normalize(raw):
             if _match(_COVER, eid) and eid not in covered:
                 covered.add(eid)
                 covers.append(eid)
+        speaker = r.get("speaker") if _match(_SPEAKER, r.get("speaker")) and r["speaker"] not in speaking and not door else None
+        speaking.add(speaker)
+        music = []
+        for source in r["music"][:50] if isinstance(r.get("music"), list) and not door else ():
+            if isinstance(source, dict) and all(isinstance(source.get(k), str) and 0 < len(source[k]) <= 2000 for k in ("type", "id")):
+                entry = {"name": _text(source.get("name"), source["id"][:60], 120), "type": source["type"], "id": source["id"]}
+                if entry not in music:
+                    music.append(entry)
         if door:
             days = None
         elif isinstance(r.get("days"), dict):
@@ -360,6 +376,8 @@ def normalize(raw):
             "lamps": lamps,
             "covers": covers,
             "blackout": r.get("blackout") is not False,     # closed shutters leave no gap
+            "speaker": speaker, "music": music,
+            "volume": None if _num(r.get("volume"), None, 1, 100) is None else round(_num(r["volume"], 0, 1, 100)),        # None: general value
         })
     links, pairs = [], set()
     for link in _items(raw, "links", MAX_LINKS):
@@ -393,6 +411,7 @@ def normalize(raw):
         given = {**given, "shutter_full_percent": 100 - _num(given["shutter_partial_percent"], 0, 0, 100)}
     settings = {k: _num(given.get(k), *v) for k, v in SETTINGS.items()}
     settings.update({k: given[k] if isinstance(given.get(k), bool) else v for k, v in FLAGS.items()})
+    settings.update({k: given[k] if _match(_TIME, given.get(k)) else v for k, v in CLOCKS.items()})
     settings["color_source"] = given["color_source"] if given.get("color_source") in COLOR_SOURCES else "own"
     settings["color"] = given["color"] if _match(_COLOR, given.get("color")) else APP_COLOR
     given = raw.get("automations") if isinstance(raw.get("automations"), dict) else {}

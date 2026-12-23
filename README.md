@@ -13,9 +13,10 @@ Imaginary people walk through your rooms and use the lights the way real people 
 - Learns from the past: suggests all values from how your lamps were really used in a period you choose
 - Preview that plays a whole day in fast motion without touching a real lamp
 - Optional shutter module with its own switch: opens and closes shutters like residents would, and saves the light behind closed ones
+- Optional music module: speakers play what you chose while somebody is in the room
 - Rates how likely your automations are to interfere, pauses the ones you choose, and starts them again afterwards
 - Little animated ghosts that cook, read, watch TV and sleep
-- `input_boolean.home_ghosts` to switch the simulation from dashboards and automations; no MQTT needed
+- Creates its switches and sensors by itself for dashboards and automations; no helpers to set up, no MQTT needed
 - English and German
 
 ## Installation
@@ -31,6 +32,7 @@ Requires Home Assistant OS or a supervised installation (amd64 or aarch64).
 ```sh
 python3 tests/test_engine.py            # simulation, standard library only
 python3 tests/test_shutters.py          # shutters
+python3 tests/test_music.py             # music
 python3 tests/test_analyze.py           # score of automations
 python3 tests/test_learn.py             # learning from made-up homes with a known routine, takes 2 minutes
 pip install aiohttp

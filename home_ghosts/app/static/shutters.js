@@ -46,7 +46,6 @@ function shutterSettings() {
       el("p", { className: "hint", textContent: t("shutters_h") }),
       flag("shutter_light"), flag("shutter_drive", renderPanel),
       ...(s.shutter_drive ? [f("shutter_sun", -18, 20), f("shutter_delay", 0, 240), f("shutter_skip_percent", 0, 100), ...partialSettings()] : []),
-      el("div", { className: "field" }, el("span", { textContent: t("entity") }), el("code", { id: "shutter-entity", textContent: live.shutters.helper || t("entity_none") })),
     ] : [el("p", { className: "hint", textContent: t(D.covers.length ? "shutters_choose" : "shutters_none") })]),
   ];
 }
@@ -124,8 +123,6 @@ function liveShutters() {
   $("lights-label").textContent = t(show ? "lights" : "simulation");
   $("shutters").checked = live.shutters.on;
   $("shutters").disabled = !live.connected;
-  const entity = $("shutter-entity");
-  if (entity) entity.textContent = live.shutters.helper || t("entity_none");
   for (const r of C.rooms) {
     const badge = roomNode(r.id)?.querySelector(".cover"), states = (r.covers ?? []).map(c => live.closed[c]);
     if (!badge) continue;

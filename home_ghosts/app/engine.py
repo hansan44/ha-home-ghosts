@@ -13,6 +13,7 @@ from collections import deque
 from datetime import datetime, time, timedelta
 
 from model import ROOM_TYPES, effective_days, stay, weight as room_weight
+from music import Music, VirtualSpeakers
 from shutters import SHUT, Shutters, VirtualShutters
 from sun import elevation
 
@@ -43,7 +44,7 @@ class Person:
 
 
 class Engine:
-    def __init__(self, cfg, lamps, tz, lat, lon, now, rng=None, covers=None):
+    def __init__(self, cfg, lamps, tz, lat, lon, now, rng=None, covers=None, speakers=None):
         self.lamps, self.tz, self.lat, self.lon = lamps, tz, lat, lon
         self.rng = rng or random.Random()
         self.seed = self.rng.random()
@@ -56,6 +57,7 @@ class Engine:
         self._dark_at = None
         self.dark = False
         self.shutters = Shutters(self, covers if covers is not None else VirtualShutters())
+        self.music = Music(self, speakers or VirtualSpeakers())
         self.update_config(cfg, now)
         self.dark = self._is_dark(now)
 
@@ -73,6 +75,7 @@ class Engine:
         known = {lamp["entity_id"] for r in self.rooms.values() for lamp in r["lamps"]}
         self.pending = {e: v for e, v in self.pending.items() if e in known}
         self.shutters.update_config()
+        self.music.update_config()
         old, self.people = self.people, {}
         for c in cfg["persons"]:
             p = old.get(c["id"])
@@ -269,10 +272,10 @@ class Engine:
                 del self.pending[entity]
                 self.lamps.set(entity, on)
 
-    def _note(self, now, code, person, room):
+    def _note(self, now, code, person, room, **more):
         self.log_count += 1
         self.log.append({"n": self.log_count, "t": now, "code": code,
-                         "person": person.cfg["name"] if person else "", "room": self.rooms[room]["name"]})
+                         "person": person.cfg["name"] if person else "", "room": self.rooms[room]["name"], **more})
 
     # ----------------------------------------------------------- behaviour
     def step(self, now):
@@ -301,6 +304,7 @@ class Engine:
                 # Already on at the start, or switched on by someone else.
                 self.forgotten[room] = now + self._forget_time()
         self._flush(now)
+        self.music.step(now)
 
     def _forgets(self, room):
         own = self.rooms[room]["forget"]

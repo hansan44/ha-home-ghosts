@@ -114,7 +114,7 @@ function renderPlan() {
     const node = el("div", { className: isDoor ? "room door" : "room", tabIndex: 0, style: tileStyle(r) },
       isDoor && svg("svg", { viewBox: "0 0 24 24", class: "icon", "aria-hidden": "true" }, svg("path", { d: "M5 21V3h14v18h2v2H3v-2zm10-9a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6z", "fill-rule": "evenodd" })),
       el("b", { textContent: r.name }), el("small", { textContent: tileInfo(r) }),
-      el("span", { className: "forgot" }), el("span", { className: "cover" }), el("div", { className: "people" }), el("div", { className: "grip" }));
+      el("span", { className: "forgot" }), el("span", { className: "cover" }), el("span", { className: "tune" }), el("div", { className: "people" }), el("div", { className: "grip" }));
     node.dataset.id = r.id;
     node.setAttribute("role", "button");
     node.onkeydown = e => {
@@ -327,6 +327,7 @@ function countdown(seconds) {
 function renderLive() {
   liveLearn();
   liveShutters();
+  liveMusic();
   const on = new Set(live.on), sim = live.sim, running = !!live.preview;
   $("enabled").checked = live.enabled;
   document.querySelector(".brand svg").classList.toggle("alive", live.enabled && C.settings.ghost_animation);
@@ -335,7 +336,7 @@ function renderLive() {
   $("pv-toggle").textContent = t(running ? "preview_stop" : "preview_start");
   $("pv-toggle").disabled = !C.rooms.length;
   $("pv-hint").textContent = running && sim ? `${weekday(sim.now, "short", D.time_zone)} ${clock(sim.now)} · ${t("preview_on")}` : t("preview_hint");
-  $("status").textContent = !live.connected ? t("st_offline") : !live.enabled ? t(live.shutters.on && hasCovers() ? "st_shutters" : "st_off")
+  $("status").textContent = !live.connected ? t("st_offline") : !live.enabled ? t(live.shutters.on && hasCovers() || live.music.on && hasMusic() ? "st_shutters" : "st_off")
     : running || !sim ? "" : t(sim.dark ? "st_dark" : "st_light");
   for (const r of C.rooms) {
     const node = roomNode(r.id);
@@ -346,8 +347,6 @@ function renderLive() {
     drawPeople(node.querySelector(".people"), here, r);
   }
   if (tab === "log") renderLog();
-  const entity = $("entity");
-  if (entity) entity.textContent = live.helper || t("entity_none");
 }
 
 /* ---------- side panel ---------- */
@@ -428,6 +427,7 @@ function roomPanel() {
     field(t("forget_here"), forget, t("forget_here_h")),
     el("h3", { textContent: t("lamps") }), search, list, el("p", { className: "hint", textContent: t("lamps_h") }),
     ...coverPanel(r, refreshTile),
+    ...speakerPanel(r),
     ...connections,
   ].filter(Boolean);
 }
@@ -810,8 +810,7 @@ function personsPanel() {
 function settingsPanel() {
   const s = C.settings, f = (key, min, max) => field(t(key), number(s, key, min, max), t(key + "_h"));
   return [f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), f("sun_elevation", -18, 20),
-    el("div", { className: "field" }, el("span", { textContent: t("entity") }), el("code", { id: "entity", textContent: live.helper || t("entity_none") }), el("em", { textContent: t("entity_h") })),
-    ...shutterSettings(), ...lookSettings(), ...automationSettings()];
+    ...shutterSettings(), ...musicSettings(), ...lookSettings(), ...entitySettings(), ...automationSettings()];
 }
 
 function renderLog() {

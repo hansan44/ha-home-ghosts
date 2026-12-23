@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0
+
+- **Music**, a new module with its own switch: rooms can have a speaker that plays the playlists or radio stations you chose while somebody is there. Share of visits, volume, quiet hours and more under Settings
+  - Speakers that are already in use are never touched; afterwards volume and shuffle are put back
+  - The preview shows the music without playing anything
+- **All entities are created by the app**: besides the switches there are now sensors for the status, each person, lamps that are on, paused automations and music. Can be switched off under Settings
+- The score of automations also considers those that use the speakers of the simulation
+
 ## 0.10.1
 
 - The ghosts are drawn flatter: plain areas without shine and outlines

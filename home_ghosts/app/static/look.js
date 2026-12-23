@@ -85,6 +85,8 @@ const SCENES = {
   read: `${ghost("", 0.9)}<g class="g-bob"><path d="M27 21l11 2.5v12L27 33zM49 21l-11 2.5v12L49 33z" fill="#d5dbea"/><path d="M29.5 25l6 1.4M29.5 28.5l6 1.4M46.5 25l-6 1.4M46.5 28.5l-6 1.4" stroke="#9aa0b4"/><path class="g-page" d="M38 23.5l10-2.3v12L38 35.5z" fill="#bcc5da"/>${hand(27, 29)}</g>`,
   music: `<g class="g-sway">${BODY}${eyes(0)}${NAME}${smile}<path d="M3.5 16a10.5 10.5 0 0 1 21 0" fill="none" stroke="#e4583e" stroke-width="2.2"/><rect x="1" y="13" width="4.5" height="8" rx="2" fill="#e4583e"/><rect x="22.5" y="13" width="4.5" height="8" rx="2" fill="#e4583e"/></g>
     ${[[32, 24], [40, 16], [47, 27]].map(([x, y], i) => `<path class="g-note" style="animation-delay:${-i * 0.8}s" d="M${x} ${y}v-9l5-1.5v8.5M${x} ${y}a2 1.6 0 1 1-.1-.1M${x + 5} ${y - 2}a2 1.6 0 1 1-.1-.1"/>`).join("")}`,
+  dance: `<g class="g-dance">${BODY}${eyes(1)}${NAME}${smile}</g><rect x="33" y="13" width="17" height="24" rx="2" fill="#4a4f63"/><circle cx="41.5" cy="19" r="2.6" fill="#8d93a5"/><circle class="g-bass" cx="41.5" cy="29" r="5.4" fill="#8d93a5"/><circle cx="41.5" cy="29" r="2" fill="#4a4f63"/>
+    ${[[29, 13], [51, 10]].map(([x, y], i) => `<path class="g-note" style="animation-delay:${-i * 1.2}s" d="M${x} ${y}v-7l4-1v6.5M${x} ${y}a1.8 1.4 0 1 1-.1-.1M${x + 4} ${y - 1.5}a1.8 1.4 0 1 1-.1-.1"/>`).join("")}`,
   work: `${ghost("", 1.2)}<path d="M32 34l3-14h18l-2 14z" fill="#8d93a5"/><path d="M34 32.5l2.5-11h14.8l-1.7 11z" fill="#1f2a44"/><path class="g-code" d="M38 24h8M37.5 27h5M37 30h9"/><rect x="25" y="34" width="27" height="3" rx="1.5" fill="#6d7284"/>${hand(27, 33, "g-type")}${hand(32, 33.5, "g-type late")}`,
   eat: `<g class="g-float">${BODY}${eyes(1)}${NAME}<ellipse class="g-chew" cx="14" cy="21.8" rx="1.8" ry="1.3" fill="#23202e"/></g><path d="M29 33h26M33 33v5M51 33v5" stroke="#9a6a3c" stroke-width="2.2" stroke-linecap="round"/><ellipse cx="44" cy="31.5" rx="9" ry="1.9" fill="#d5dbea"/><path d="M38 31q2-6 6-5t6 5z" fill="#e8a33d"/><circle cx="41" cy="28" r="1.3" fill="#c43d2b"/><circle cx="46" cy="28.5" r="1.3" fill="#4c9a4a"/><g class="g-fork"><path d="M29 27l8-3M37 24l2.5-2M37 24l3-.5M37 24l2.5 1" class="g-line"/>${hand(28.5, 27)}</g>`,
   shower: `<path d="M40 38V5q0-3-3-3H18v2" fill="none" stroke="#8d93a5" stroke-width="2"/><path d="M12 5h12l-2-2h-8z" fill="#8d93a5"/><g transform="translate(4 5) scale(.88)">${ghost(smile, 0, "g-sway")}</g>${drops([[8, 8], [13, 12], [18, 7], [23, 11], [28, 8]], "g-drop")}<g class="g-foam"><circle cx="9" cy="37" r="2.5"/><circle cx="29" cy="37" r="3"/><circle cx="34" cy="37.5" r="1.8"/><circle cx="15" cy="10.5" r="2.3"/><circle cx="19" cy="9.5" r="2.7"/></g>`,
@@ -114,6 +116,10 @@ function activity(p, r) {
     const choice = ACTIVITIES[r.type]?.(hourOf(live.sim.now)) ?? ["idle"];
     acting.set(p.id, { place, act: choice[Math.floor(Math.random() * choice.length)] });
   }
+  // Music makes some of them dance, unless they are busy with something that cannot wait.
+  const mind = acting.get(p.id), music = !!live.music.playing[r.id];
+  if (music !== !!mind.music) { mind.music = music; mind.dance = music && !["shower", "toilet", "cook", "work"].includes(mind.act) && Math.random() < 0.7; }
+  if (mind.dance) return "dance";
   return acting.get(p.id).act;
 }
 const hourOf = ts => +new Date(ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", timeZone: D.time_zone }).slice(0, 2);

@@ -16,10 +16,19 @@ COVERS = (("wohnzimmer", "Rollladen Wohnzimmer", "shutter"), ("terrasse", "Rolll
           ("arbeitszimmer", "Vorhang Arbeitszimmer", "curtain"), ("garage", "Garagentor", "garage"))
 
 
+SPEAKERS = (("wohnzimmer", "Lautsprecher Wohnzimmer", "wohnzimmer", 4 | 512 | 4096 | 32768 | 131072 | 1), ("kueche", "Radio Küche", "kueche", 1 | 4 | 128 | 256 | 512 | 2048))
+MEDIA = {"": [("Playlists", "lib", "playlists", 0, 1), ("Radio", "lib", "radio", 0, 1), ("Text-to-speech", "app", "media-source://tts", 0, 1)],
+         "playlists": [("Abendessen", "music", "pl/1", 1, 1), ("Jazz", "music", "pl/2", 1, 1)], "radio": [("NDR 2", "music", "radio/1", 1, 0)]}
+
+
 class FakeHA:
     def __init__(self):
         self.states = {e: {"entity_id": e, "state": "off", "attributes": {"friendly_name": n}} for e, (n, _) in LAMPS.items()}
         self.states.update({f"cover.{e}": {"entity_id": f"cover.{e}", "state": "open", "attributes": {"friendly_name": n, "device_class": k, "supported_features": 15 if k else 11, "current_position": 100}} for e, n, k in COVERS})
+        self.states.update({f"media_player.{e}": {"entity_id": f"media_player.{e}", "state": "off" if e == "kueche" else "idle", "attributes": {
+            "friendly_name": n, "supported_features": f, "volume_level": .5, **({"shuffle": False} if f & 32768 else {"source_list": ["Tuner", "AUX"]})}} for e, n, _, f in SPEAKERS})
+        self.slow = 0             # seconds until a speaker is heard
+        self.played = []          # everything speakers were told
         self.helpers, self.clients, self.calls = [], {}, []
         self.ignore = {}          # entity -> number of commands that get lost
         self.helper_ready = True
@@ -34,11 +43,11 @@ class FakeHA:
                 await ws.send_json({"id": number, "type": "event", "event": {"event_type": kind, "context": {"id": context},
                                     "data": {"entity_id": automation, "name": automation, "source": source}}})
 
-    async def set(self, entity, state, context=None):
+    async def set(self, entity, state, context=None, user=None):
         if state is None:
             self.states.pop(entity, None)
         else:
-            self.states[entity] = {"entity_id": entity, "attributes": {}, **self.states.get(entity, {}), "state": state, "context": {"id": context, "parent_id": None, "user_id": None}}
+            self.states[entity] = {"entity_id": entity, "attributes": {}, **self.states.get(entity, {}), "state": state, "context": {"id": context, "parent_id": None, "user_id": user}}
         for (ws, kind), number in list(self.clients.items()):
             if kind != "state_changed":
                 continue
@@ -59,6 +68,7 @@ class FakeHA:
             return []
         elif kind == "config/entity_registry/list":
             return [{"entity_id": e, "area_id": a, "device_id": None, "platform": "x", "unique_id": e} for e, (_, a) in LAMPS.items()] + [
+                {"entity_id": f"media_player.{e}", "area_id": a, "platform": "fake", "unique_id": e} for e, _, a, _ in SPEAKERS] + [
                 {"entity_id": h["entity_id"], "platform": "input_boolean", "unique_id": h["id"]} for h in self.helpers]
         elif kind.startswith("input_boolean/") and not self.helper_ready:
             raise KeyError(kind)
@@ -86,6 +96,30 @@ class FakeHA:
             return {"config": self.configs[m["entity_id"]]}
         elif kind == "search/related":
             return {"automation": self.related[m["item_id"]]} if m["item_id"] in self.related else {}
+        elif kind == "auth/current_user":
+            return {"id": "app"}
+        elif kind == "media_player/browse_media":
+            if not self.states[m["entity_id"]]["attributes"]["supported_features"] & 131072:
+                raise KeyError(kind)
+            return {"title": "Musik", "children": [{"title": n, "media_content_type": t, "media_content_id": i, "can_play": bool(p), "can_expand": bool(x)} for n, t, i, p, x in MEDIA[m.get("media_content_id", "")]]}
+        elif kind == "call_service" and m["domain"] == "media_player":
+            entity, service, data = m["target"]["entity_id"], m["service"], m.get("service_data", {})
+            self.played.append((entity.split(".")[1], service, *data.values()))
+            attributes = self.states[entity]["attributes"]
+            if service == "volume_set":
+                attributes["volume_level"] = data["volume_level"]
+                await self.set(entity, self.states[entity]["state"])
+            elif service == "shuffle_set":
+                attributes["shuffle"] = data["shuffle"]
+                await self.set(entity, self.states[entity]["state"])
+            else:
+                state = {"play_media": "playing", "select_source": "on", "turn_on": "on" if self.slow == 0 else "idle", "turn_off": "off", "media_stop": "idle", "media_pause": "paused"}[service]
+                if service == "turn_on":
+                    state = "idle"
+                if state == "playing" and self.slow:
+                    asyncio.get_running_loop().call_later(self.slow, lambda: asyncio.ensure_future(self.set(entity, state)))
+                    return None
+                await self.set(entity, state)
         elif kind == "call_service":
             entity, on = m["target"]["entity_id"], m["service"] in ("turn_on", "open_cover")
             if m["service"] == "set_cover_position":
@@ -121,8 +155,20 @@ class FakeHA:
         self.clients = {k: v for k, v in self.clients.items() if k[0] is not ws}
         return ws
 
+    async def rest(self, request):
+        """States that are set from outside, like the sensors of the app."""
+        entity = request.match_info["entity"]
+        if request.headers.get("Authorization") != "Bearer x":
+            return web.Response(status=401)
+        if request.method == "DELETE":
+            return web.Response(status=200 if self.states.pop(entity, None) else 404)
+        body = await request.json()
+        self.states[entity] = {"entity_id": entity, **body}
+        return web.json_response(self.states[entity], status=201)
+
     async def start(self, port):
         app = web.Application()
+        app.router.add_route("*", "/api/states/{entity}", self.rest)
         app.router.add_get("/api/websocket", self.websocket)
         runner = web.AppRunner(app, shutdown_timeout=0.1)
         await runner.setup()

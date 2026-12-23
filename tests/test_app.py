@@ -5,7 +5,7 @@ import sys
 import tempfile
 import time
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -347,6 +347,159 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         self.app.guard.paused.add("automation.x")
         await self.app.guard.stop()
         self.assertEqual(self.ha.states["automation.x"]["state"], "on")
+
+    JAZZ = {"name": "Jazz", "type": "music", "id": "pl/2"}
+
+    async def with_music(self, **settings):
+        """Somebody stays in each room; music starts at once."""
+        await until(lambda: self.app.helper)
+        rooms = [{**ROOMS["rooms"][0], "speaker": "media_player.wohnzimmer", "music": [self.JAZZ], "volume": 30}, {**ROOMS["rooms"][1], "speaker": "media_player.kueche", "music": [{"name": "Tuner", "type": "source", "id": "Tuner"}]}]
+        body = {**ROOMS, "rooms": rooms, "settings": {"music_percent": 100, "music_min_stay": 0, "music_quiet_from": "00:00", "music_quiet_to": "00:00", **settings}}
+        self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": body})).status, 200)
+
+    async def play(self):
+        """The engine is left out: what matters here is how the speaker is treated."""
+        speakers = self.app.speakers
+        self.assertTrue(speakers.play("media_player.wohnzimmer", self.JAZZ, 30, True))
+        await until(lambda: self.ha.states["media_player.wohnzimmer"]["state"] == "playing")
+        await asyncio.sleep(0.2)
+        return speakers
+
+    async def test_music_has_its_own_switch_and_leaves_no_trace(self):
+        with mock.patch("random.Random.uniform", lambda s, a, b: a):
+            await self.with_music()
+            await until(lambda: self.app.music.helper)
+            await asyncio.sleep(0.5)
+            self.assertEqual(self.ha.played, [])
+            await self.ha.set("input_boolean.home_ghosts_music", "on")
+            await until(lambda: any(p[1] in ("play_media", "select_source") for p in self.ha.played), 40)
+        await asyncio.sleep(0.3)
+        self.assertEqual([c for c in self.ha.calls if c[0].startswith("light.")], [])
+        live = self.app.live()["music"]
+        self.assertTrue(live["on"] and set(live["playing"].values()) <= {"Jazz", "Tuner"} and live["playing"])
+        self.assertEqual((await self.http.post("/api/switch", json={"on": False, "part": "music"})).status, 200)
+        with mock.patch("speakers.AGAIN", 0.2):
+            await until(lambda: not self.app.speakers.owned, 30)
+        for name, state in (("wohnzimmer", "idle"), ("kueche", "off")):
+            now = self.ha.states[f"media_player.{name}"]
+            self.assertEqual((now["state"], now["attributes"]["volume_level"], now["attributes"].get("shuffle")), (state, 0.5, False if name == "wohnzimmer" else None), name)
+
+    async def test_speaker_is_given_back(self):
+        await self.with_music()
+        with mock.patch("speakers.AGAIN", 0.2):
+            speakers = await self.play()
+            self.assertEqual(self.ha.played, [("wohnzimmer", "volume_set", 0.3), ("wohnzimmer", "shuffle_set", True), ("wohnzimmer", "play_media", "pl/2", "music")])
+            self.assertEqual(self.app._load("state.json")["speakers"], {"media_player.wohnzimmer": {"volume": 0.5, "shuffle": False, "off": False}})
+            self.assertEqual(speakers.status("media_player.wohnzimmer"), "on")
+            await self.ha.set("media_player.wohnzimmer", "paused")            # e.g. for an announcement
+            await asyncio.sleep(0.2)
+            self.assertEqual(speakers.status("media_player.wohnzimmer"), "on")
+            await self.ha.set("media_player.wohnzimmer", "playing")
+            speakers.stop("media_player.wohnzimmer")
+            await until(lambda: not speakers.owned)
+            self.assertEqual(self.ha.played[3:], [("wohnzimmer", "media_stop"), ("wohnzimmer", "volume_set", 0.5), ("wohnzimmer", "shuffle_set", False)])
+
+    async def test_music_of_others_is_left_alone(self):
+        await self.with_music()
+        speaker = "media_player.wohnzimmer"
+        for state in ("playing", "paused", "unavailable"):
+            await self.ha.set(speaker, state)
+            self.ha.states[speaker]["last_changed"] = datetime.now(timezone.utc).isoformat()
+            await self.ha.set(speaker, state)
+            await asyncio.sleep(0.2)
+            self.assertFalse(self.app.speakers.play(speaker, self.JAZZ, 30, True), state)
+        await self.ha.set(speaker, "idle")
+        await asyncio.sleep(0.2)
+        speakers = await self.play()
+        done = len(self.ha.played)
+        await self.ha.set(speaker, "playing", user="someone")                    # somebody puts on something else
+        await until(lambda: speakers.status(speaker) == "lost")
+        speakers.stop(speaker)
+        await asyncio.sleep(1.5)
+        self.assertEqual((self.ha.played[done:], speakers.owned, self.ha.states[speaker]["state"]), ([], {}, "playing"))
+
+    async def test_end_of_music(self):
+        await self.with_music()
+        speaker = "media_player.wohnzimmer"
+        speakers = await self.play()
+        real = time.time
+        self.ha.states[speaker]["attributes"].update(media_duration=200, media_position=195)
+        await self.ha.set(speaker, "playing")
+        await self.ha.set(speaker, "idle")
+        await until(lambda: speakers.active[speaker]["gone"])
+        with mock.patch("speakers.time.time", lambda: real() + 5):
+            self.assertEqual(speakers.status(speaker), "ended")
+            self.assertTrue(speakers.play(speaker, self.JAZZ, 30, True))
+        await until(lambda: self.ha.states[speaker]["state"] == "playing")
+        self.ha.states[speaker]["attributes"].update(media_position=20)
+        await self.ha.set(speaker, "playing")
+        await self.ha.set(speaker, "idle")                                    # in the middle: somebody does not want it
+        await until(lambda: speakers.active[speaker]["gone"])
+        with mock.patch("speakers.time.time", lambda: real() + 5):
+            self.assertEqual(speakers.status(speaker), "lost")
+
+    async def test_slow_speaker_does_not_go_on_forever(self):
+        await self.with_music()
+        self.ha.slow, speaker = 1.5, "media_player.wohnzimmer"
+        stops = lambda: self.ha.played.count(("wohnzimmer", "media_stop"))
+        with mock.patch("speakers.AGAIN", 0.3), mock.patch("speakers.STARTING", 5):
+            self.app.speakers.play(speaker, self.JAZZ, 30, True)
+            await until(lambda: ("wohnzimmer", "play_media", "pl/2", "music") in self.ha.played)
+            self.app.speakers.stop(speaker)                                   # before it is heard
+            await until(lambda: stops() == 1)
+            await until(lambda: stops() == 2 and self.ha.states[speaker]["state"] == "idle" and not self.app.speakers.owned)
+
+    async def test_music_stops_after_a_crash_and_with_the_app(self):
+        await self.with_music()
+        await self.play()
+        await self.stop()                                                     # crash: nothing is tidied up
+        await self.launch()
+        await until(lambda: self.ha.states["media_player.wohnzimmer"]["state"] == "idle")
+        with mock.patch("speakers.AGAIN", 0.1):
+            await until(lambda: not self.app.speakers.owned, 20)
+        await self.play()
+        await self.app.speakers.shut_down()
+        self.assertEqual((self.ha.states["media_player.wohnzimmer"]["state"], self.ha.states["media_player.wohnzimmer"]["attributes"]["volume_level"]), ("idle", 0.5))
+
+    async def test_choosing_and_trying_music(self):
+        await self.with_music()
+        browse = lambda **q: self.http.get("/api/music/browse", params=q)
+        top = await (await browse(entity="media_player.wohnzimmer")).json()
+        self.assertEqual([i["name"] for i in top["items"]], ["Playlists", "Radio"])       # no speech, cameras ...
+        inside = await (await browse(entity="media_player.wohnzimmer", type="lib", id="playlists")).json()
+        self.assertEqual([(i["name"], i["play"]) for i in inside["items"]], [("Abendessen", True), ("Jazz", True)])
+        receiver = await (await browse(entity="media_player.kueche")).json()
+        self.assertEqual(([i["type"] for i in receiver["items"]], receiver["manual"]), (["source", "source"], True))
+        self.assertEqual((await browse(entity="light.kueche")).status, 400)
+        test = lambda **b: self.http.post("/api/music/test", json=b)
+        with mock.patch("speakers.TEST", 0.5), mock.patch("speakers.AGAIN", 0.1):
+            self.assertEqual((await test(entity="media_player.wohnzimmer", source=self.JAZZ)).status, 200)
+            await until(lambda: self.ha.states["media_player.wohnzimmer"]["state"] == "playing")
+            await until(lambda: self.ha.states["media_player.wohnzimmer"]["state"] == "idle" and not self.app.speakers.owned)
+        await self.ha.set("media_player.wohnzimmer", "playing", user="someone")
+        await asyncio.sleep(0.2)
+        self.assertEqual((await test(entity="media_player.wohnzimmer", source=self.JAZZ)).status, 409)
+        for bad in ({"entity": "media_player.other", "source": self.JAZZ}, {"entity": "media_player.wohnzimmer", "source": {"id": "x"}}, {}):
+            self.assertEqual((await test(**bad)).status, 400, bad)
+
+    async def test_entities_appear_by_themselves(self):
+        value = lambda e: self.ha.states.get(e, {}).get("state")
+        await self.configure()
+        await until(lambda: value("sensor.home_ghosts_status") == "Aus" and value("binary_sensor.home_ghosts_running") == "off")
+        self.assertEqual(value("sensor.home_ghosts_person_1"), "Aus")
+        await self.light_on()
+        await until(lambda: value("binary_sensor.home_ghosts_running") == "on" and (value("sensor.home_ghosts_lamps") or "0") != "0", 15)
+        self.assertEqual(value("sensor.home_ghosts_person_1"), "Room")
+        self.assertIn("activity", self.ha.states["sensor.home_ghosts_person_1"]["attributes"])
+        cfg = {**self.app.config, "persons": [{**self.app.config["persons"][0], "name": "Jörg"}, {"id": "q", "name": "Status"}]}
+        await self.http.put("/api/config", json={"rev": self.app.rev, "config": cfg})
+        await until(lambda: value("sensor.home_ghosts_joerg") and value("sensor.home_ghosts_status_2") and value("sensor.home_ghosts_person_1") is None, 15)
+        self.assertIn("sensor.home_ghosts_joerg", [e["entity_id"] for e in self.app.live()["entities"]])
+        await self.app.entities.shut_down()
+        self.assertEqual(value("sensor.home_ghosts_joerg"), "unavailable")
+        await self.http.put("/api/config", json={"rev": self.app.rev, "config": {**self.app.config, "settings": {"publish_entities": False}}})
+        await until(lambda: not [e for e in self.ha.states if e.startswith(("sensor.", "binary_sensor."))], 15)
+        self.assertEqual([e["entity_id"] for e in self.app.live()["entities"]], ["input_boolean.home_ghosts"])
 
     async def test_only_ingress_may_connect(self):
         self.app.dev = False

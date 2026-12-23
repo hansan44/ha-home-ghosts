@@ -23,6 +23,7 @@ class HomeAssistant:
         self.on_ready, self.on_state, self.on_automation = on_ready, on_state, on_automation
         self.states = {}
         self.connected = False
+        self.user = None          # our own user id
         self._ws = None
         self._id = 0
         self._waiting = {}
@@ -80,6 +81,10 @@ class HomeAssistant:
         await self.call("subscribe_events", event_type="automation_triggered")
         for state in await self.call("get_states"):
             self.states[state["entity_id"]] = state
+        try:
+            self.user = (await self.call("auth/current_user")).get("id")
+        except (CommandError, AttributeError):
+            self.user = None
         self.connected = True
         LOG.info("Connected to Home Assistant")
         await self.on_ready()

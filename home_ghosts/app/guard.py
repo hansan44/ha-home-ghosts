@@ -211,8 +211,8 @@ class Guard:
         rooms = self.app.config["rooms"]
         home = Home(states, entities, devices, areas, {e: c for e, c in found.items() if e.startswith("script.")})
         return analyse(home, {e: c for e, c in found.items() if e.startswith("automation.")}, [l["entity_id"] for r in rooms for l in r["lamps"]],
-                       [c for r in rooms for c in r["covers"]], {h for h in (self.app.lights.helper, self.app.shutters.helper) if h},
-                       {a: s["kind"] for a, s in self.seen.items()})
+                       [c for r in rooms for c in r["covers"]], {s.helper for s in self.app.switches if s.helper},
+                       {a: s["kind"] for a, s in self.seen.items()}, speakers=[r["speaker"] for r in rooms if r["speaker"] and r["music"]])
 
     async def _look_up_quietly(self):
         try:
