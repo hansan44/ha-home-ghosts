@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 import aiohttp
 from aiohttp import web
 
-from areas import finder
+from areas import finder, lamp_likeness
 from engine import Engine
 from entities import Entities
 from guard import Guard
@@ -312,7 +312,7 @@ class App:
             result.append({
                 "entity_id": eid, "name": attrs.get("friendly_name") or eid,
                 "area_id": area_of(eid),
-                "group": bool(attrs.get("entity_id") or attrs.get("is_hue_group")),
+                "group": bool(attrs.get("entity_id") or attrs.get("is_hue_group")), "lamp": lamp_likeness(eid, state, entry, devices.get(entry.get("device_id"))),
             })
         result.sort(key=lambda e: e["name"].casefold())
         covers = sorted(({

@@ -1,12 +1,10 @@
 "use strict";
 /* Dialog that turns the areas of Home Assistant into rooms. Shares the helpers of app.js. */
-/** Switches that are obviously lamps by their name, such as a relay behind a wall switch. */
-const LAMP_NAME = /licht(?![\p{L}])|lampe|leuchte|(?<![\p{L}])(lights?|lamps?|luminaire|lumière|luz)(?![\p{L}])/iu, NO_LAMP = /automat|adaptiv|modus|mode|sensor|motion|beweg/i;
-
+/** Lights, and the switches that may be lamps. In an area without any lamp such switches are likely to be the lights. */
 function areaContent(area) {
   const here = D.entities.filter(e => e.area_id === area.id), lights = here.filter(e => e.entity_id.startsWith("light.")), single = lights.filter(e => !e.group);
-  const switches = here.filter(e => e.entity_id.startsWith("switch.")), named = switches.filter(e => LAMP_NAME.test(e.name) && !NO_LAMP.test(e.name));
-  return { lamps: [...(single.length ? single : lights), ...named], others: switches.length - named.length };
+  const switches = here.filter(e => e.entity_id.startsWith("switch.") && e.lamp), none = !lights.length && !switches.some(e => e.lamp === 2);
+  return { lights: single.length ? single : lights, switches, picked: new Set(switches.filter(e => e.lamp === 2 || none)) };
 }
 
 async function openAreas() {
@@ -24,17 +22,24 @@ async function openAreas() {
   if (!D.areas.length) { say(t("areas_none")); return; }
   const have = new Set(C.rooms.map(r => r.area_id)), open = D.areas.filter(a => !have.has(a.id)).map(a => ({ ...a, ...areaContent(a) }));
   if (!open.length) { say(t("areas_all")); return; }
-  const lit = open.filter(a => a.lamps.length);
+  const lamps = a => [...a.lights, ...a.picked], lit = open.filter(a => lamps(a).length);
   for (const a of lit.length ? lit : open) chosen.add(a.id);
-  const go = el("button", { className: "primary", onclick: () => { box.close(); importAreas(open.filter(a => chosen.has(a.id))); } });
+  const go = el("button", { className: "primary", onclick: () => { box.close(); importAreas(open.filter(a => chosen.has(a.id)).map(a => ({ ...a, lamps: lamps(a) }))); } });
   const count = () => { go.textContent = t(chosen.size === 1 ? "areas_go_1" : "areas_go", { n: chosen.size }); go.disabled = !chosen.size; };
-  const about = a => [a.lamps.length ? a.lamps.length === 1 ? t("n_lamp") : t("n_lamps", { n: a.lamps.length }) : t("n_none"), a.others && t(a.others === 1 ? "areas_switch" : "areas_switches", { n: a.others })].filter(Boolean).join(" · ");
-  const lost = D.entities.filter(e => e.entity_id.startsWith("light.") && !D.areas.some(a => a.id === e.area_id)).length;
+  const about = a => lampCount({ lamps: lamps(a) });
+  const lost = D.entities.filter(e => e.lamp === 2 && !D.areas.some(a => a.id === e.area_id)).length;
   body.replaceChildren(
     el("p", { className: "hint", textContent: t(lit.length ? "areas_h" : "areas_dark") }),
-    el("div", { className: "areas" }, ...open.sort((a, b) => !a.lamps.length - !b.lamps.length || a.name.localeCompare(b.name)).map(a => el("label", { className: "check" },
-      el("input", { type: "checkbox", checked: chosen.has(a.id), onchange: e => { if (e.target.checked) chosen.add(a.id); else chosen.delete(a.id); count(); } }),
-      el("span", {}, a.name, el("span", { className: "hint", textContent: about(a) }))))),
+    el("div", { className: "areas" }, ...open.sort((a, b) => !lamps(a).length - !lamps(b).length || a.name.localeCompare(b.name)).map(a => {
+      const info = el("span", { className: "hint", textContent: about(a) });
+      const box = el("input", { type: "checkbox", checked: chosen.has(a.id), onchange: e => { if (e.target.checked) chosen.add(a.id); else chosen.delete(a.id); count(); } });
+      return el("div", {}, el("label", { className: "check" }, box, el("span", {}, a.name, info)),
+        ...a.switches.map(s => el("label", { className: "check switch-lamp" }, el("input", { type: "checkbox", checked: a.picked.has(s), onchange: e => {
+          if (e.target.checked) { a.picked.add(s); chosen.add(a.id); box.checked = true; } else a.picked.delete(s);
+          info.textContent = about(a); count();
+        } }), el("span", { textContent: shortLamp(s.name, a.name) }))));
+    })),
+    open.some(a => a.switches.length) ? el("p", { className: "hint", textContent: t("areas_switches") }) : "",
     lost ? el("p", { className: "hint", textContent: t(lost === 1 ? "areas_lost_1" : "areas_lost", { n: lost }) }) : "",
     el("p", {}, go));
   count();

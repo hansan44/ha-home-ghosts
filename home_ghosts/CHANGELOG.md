@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.0
+
+- **Import areas** recognises rooms whose lamps are `switch` entities, such as relays behind wall switches. The switches of each area are listed and can be ticked one by one; sockets, appliances and settings are left out
+- The switch *Simulation* is now called *Ghost*
+
 ## 0.12.0
 
 - **Import areas** opens a list of all areas, also those without lamps, and says why something is missing. Before, areas were silently skipped if Home Assistant had no `light` entity assigned to them

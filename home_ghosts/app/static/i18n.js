@@ -1,7 +1,7 @@
 "use strict";
 const I18N = {
 en: {
-  simulation: "Simulation", preview: "Preview", from: "from", now: "now", speed: "speed", preview_start: "Start preview", preview_stop: "Stop preview",
+  simulation: "Ghost", preview: "Preview", from: "from", now: "now", speed: "speed", preview_start: "Start preview", preview_stop: "Stop preview",
   preview_hint: "Plays through a day without switching anything real.", preview_on: "The preview switches nothing real.",
   add_room: "+ Room", add_door: "+ Front door", del_door: "Remove front door", door_h: "People leave and enter your home here. Place the tile where your front door is and connect it to the room behind it.",
   away_title: "Out of the house", out: "Regularly out", out_h: "e.g. at work or school", out_from: "Leaves", out_to: "Comes back", errand_percent: "Spontaneous errands (% per day)", errand_percent_h: "Chance of an extra trip, about 90 minutes: shopping, sports, friends.", more: "More",
@@ -28,7 +28,7 @@ en: {
   lamps_h: "Choose either a group or its individual lamps, not both.",
   del_room: "Delete room", del_room_q: "Delete “{room}”?", del_room_key: "Or press the Delete key",
   areas_loading: "Asking Home Assistant …", areas_none: "Home Assistant has no areas yet. Create them under Settings → Areas, labels & zones and assign your devices, or add rooms here with “+ Room”.", areas_all: "All areas are already in the floor plan.", areas_h: "Choose the areas that are to become rooms. Rooms without lamps are useful too, people walk through them.", areas_dark: "No lamp is assigned to these areas in Home Assistant. You can create the rooms anyway and choose the lamps in each room.",
-  areas_switch: "1 switch", areas_switches: "{n} switches", areas_lost: "{n} lamps belong to no area. Choose them in the panel of the room.", areas_lost_1: "1 lamp belongs to no area. Choose it in the panel of the room.", areas_go: "Create {n} rooms", areas_go_1: "Create 1 room", new_room: "New room",
+  areas_switches: "The indented entries are switches. Tick only those that operate a lamp; the simulation will switch them.", areas_lost: "{n} lamps belong to no area. Choose them in the panel of the room.", areas_lost_1: "1 lamp belongs to no area. Choose it in the panel of the room.", areas_go: "Create {n} rooms", areas_go_1: "Create 1 room", new_room: "New room",
   add_person: "+ Person", wake: "Gets up", sleep: "Goes to bed", jitter: "Varies by ± (min)", bedroom: "Bedroom", auto: "automatic", remove: "Remove", person: "Person",
   forget_percent: "Forgets to switch off (%)", forget_percent_h: "How often someone leaves a room without switching off the light.",
   forget_minutes: "Noticed after about (min)", forget_minutes_h: "After this time on average, someone comes by to switch off the forgotten light.",
@@ -93,7 +93,7 @@ en: {
   types: { living: "Living room", kitchen: "Kitchen", dining: "Dining room", bathroom: "Bathroom", toilet: "Toilet", bedroom: "Bedroom", kids: "Children's room", office: "Study", hobby: "Hobby room", hallway: "Hallway", stairs: "Stairs", laundry: "Laundry room", storage: "Storage room", garage: "Garage", outdoor: "Outdoors", door: "Front door", other: "Other" },
 },
 de: {
-  simulation: "Simulation", preview: "Vorschau", from: "ab", now: "jetzt", speed: "Tempo", preview_start: "Vorschau starten", preview_stop: "Vorschau beenden",
+  simulation: "Ghost", preview: "Vorschau", from: "ab", now: "jetzt", speed: "Tempo", preview_start: "Vorschau starten", preview_stop: "Vorschau beenden",
   preview_hint: "Spielt einen Tag durch, ohne echte Geräte zu schalten.", preview_on: "Die Vorschau schaltet keine echten Geräte.",
   add_room: "+ Raum", add_door: "+ Haustür", del_door: "Haustür entfernen", door_h: "Hier verlassen und betreten Personen die Wohnung. Zieh die Kachel dorthin, wo deine Haustür ist, und verbinde sie mit dem Raum dahinter.",
   away_title: "Außer Haus", out: "Regelmäßig außer Haus", out_h: "z. B. Arbeit oder Schule", out_from: "Geht los", out_to: "Kommt zurück", errand_percent: "Spontane Wege (% pro Tag)", errand_percent_h: "Wahrscheinlichkeit für einen zusätzlichen Weg von etwa 90 Minuten: Einkaufen, Sport, Freunde.", more: "Weiteres",
@@ -120,7 +120,7 @@ de: {
   lamps_h: "Wähle entweder eine Gruppe oder ihre einzelnen Lampen, nicht beides.",
   del_room: "Raum löschen", del_room_q: "„{room}“ löschen?", del_room_key: "Oder Entf-Taste drücken",
   areas_loading: "Frage Home Assistant …", areas_none: "In Home Assistant gibt es noch keine Bereiche. Lege sie unter Einstellungen → Bereiche, Labels & Zonen an und ordne deine Geräte zu, oder füge die Räume hier mit „+ Raum“ hinzu.", areas_all: "Alle Bereiche sind schon im Grundriss.", areas_h: "Wähle, welche Bereiche zu Räumen werden. Auch Räume ohne Lampen sind nützlich, denn die Personen laufen hindurch.", areas_dark: "Diesen Bereichen ist in Home Assistant keine Lampe zugeordnet. Du kannst die Räume trotzdem anlegen und die Lampen dann in jedem Raum auswählen.",
-  areas_switch: "1 Schalter", areas_switches: "{n} Schalter", areas_lost: "{n} Lampen gehören zu keinem Bereich. Wähle sie im Raum-Panel aus.", areas_lost_1: "1 Lampe gehört zu keinem Bereich. Wähle sie im Raum-Panel aus.", areas_go: "{n} Räume anlegen", areas_go_1: "1 Raum anlegen", new_room: "Neuer Raum",
+  areas_switches: "Die eingerückten Einträge sind Schalter. Hake nur an, was eine Lampe schaltet, denn die Simulation wird es schalten.", areas_lost: "{n} Lampen gehören zu keinem Bereich. Wähle sie im Raum-Panel aus.", areas_lost_1: "1 Lampe gehört zu keinem Bereich. Wähle sie im Raum-Panel aus.", areas_go: "{n} Räume anlegen", areas_go_1: "1 Raum anlegen", new_room: "Neuer Raum",
   add_person: "+ Person", wake: "Steht auf", sleep: "Geht ins Bett", jitter: "Schwankt um ± (min)", bedroom: "Schlafzimmer", auto: "automatisch", remove: "Entfernen", person: "Person",
   forget_percent: "Vergisst das Ausschalten (%)", forget_percent_h: "Wie oft jemand einen Raum verlässt, ohne das Licht auszumachen.",
   forget_minutes: "Fällt auf nach etwa (min)", forget_minutes_h: "Nach dieser Zeit im Schnitt kommt jemand vorbei und macht das vergessene Licht aus.",

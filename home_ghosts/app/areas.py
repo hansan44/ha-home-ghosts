@@ -1,4 +1,4 @@
-"""Which area an entity belongs to. Standard library only."""
+"""Which area an entity belongs to, and which switches are lamps. Standard library only."""
 from __future__ import annotations
 
 import re
@@ -6,6 +6,29 @@ import re
 
 def _words(text):
     return " " + " ".join(re.findall(r"[^\W_]+", str(text or "").casefold())) + " "
+
+
+# Many homes have relays behind their wall switches, which are switch entities. But so are settings and sockets.
+_SETTING = re.compile(r"automat|adapti[vo]|modus|\bmode\b|sensor|motion|beweg|disturb|stören|shuffle|repeat|zufall|wiederhol|bluetooth|w-?lan|wi-?fi|internet|firmware|update|reset|restart|neustart"
+                      r"|child.?lock|kindersicherung|notif|benachrichtig|enable|aktivier|schedule|zeitplan|alarm|siren|status|\bled\b|indicator|record|aufnahme|privacy|backup|scene|szene", re.I)
+_LAMP = re.compile(r"licht(?![^\W\d_])|lampe|leuchte|\b(lights?|lamps?|luminaire|lumière|luz)\b", re.I)
+_DEVICE = re.compile(r"steckdose|outlet|socket|\bplug|stecker|wasch|trockner|spül|kühl|gefrier|fridge|freezer|wash|dryer|ofen\b|\boven|\bherd|kaffee|coffee|pump|heiz|heat|boiler|lüft|ventil|\bfan\b|\btv\b|fernseh|television"
+                     r"|drucker|printer|router|server|\bnas\b|\bpc\b|computer|laptop|monitor|\blade|charg|wallbox|batter|akku|solar|inverter|wechselrichter|schloss|\block|\btür|\bdoor|\btor\b|garagentor|\bgate|klingel|doorbell"
+                     r"|rolll?a|shutter|blind|cover|kamera|camera|echo|sonos|speaker|lautsprecher|vacuum|saug|robot|bewässer|irrigation|sprinkler|netzwerk|network|klima|aircon", re.I)
+_SOFTWARE = {"adaptive_lighting", "alexa_media", "alexa_devices", "browser_mod", "fritz", "unifi", "unifiprotect", "pi_hole", "adguard", "music_assistant", "sonos", "hacs", "scheduler"}
+
+
+def lamp_likeness(entity, state, entry, device=None):
+    """2: a lamp; 1: a switch that may be one; 0: a socket, an appliance or a setting."""
+    if entity.startswith("light."):
+        return 2
+    attributes = state.get("attributes") or {}
+    name = f"{attributes.get('friendly_name') or ''} {entity.partition('.')[2].replace('_', ' ')}"
+    if entry.get("platform") in _SOFTWARE or _SETTING.search(name):
+        return 0
+    if _LAMP.search(name):
+        return 2
+    return 0 if attributes.get("device_class") == "outlet" or (device or {}).get("entry_type") == "service" or _DEVICE.search(name) else 1
 
 
 def finder(states, entities, devices, areas):
@@ -34,7 +57,7 @@ def finder(states, entities, devices, areas):
     def area_of(entity):
         if area := assigned(entity):
             return area
-        if entity.startswith("switch."):       # many are settings of a device, not lamps
+        if entity.startswith("switch.") and not lamp_likeness(entity, states.get(entity) or {}, entities.get(entity) or {}, devices.get((entities.get(entity) or {}).get("device_id"))):
             return None
         name = _words(((states.get(entity) or {}).get("attributes") or {}).get("friendly_name"))
         return next((area for words, area in names if words in name), None)
