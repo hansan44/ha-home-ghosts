@@ -97,6 +97,39 @@ class StairsTest(unittest.TestCase):
         self.assertLessEqual({"light.s0", "light.s1"}, {e for _, e, on in lamps.events if on})
 
 
+class NightTest(unittest.TestCase):
+    def burning(self, stray=None, **settings):
+        """Seconds with a light on in an empty room while somebody sleeps, and lights forgotten in that time."""
+        cfg, sums = flat(3, forget_percent=60, night_trip_percent=100, **settings), {"asleep": 0, "forgot": 0, "burning": 0, "trips": 0}
+        before = {}
+
+        def each(e, lamps, now):
+            people = list(e.people.values())
+            if any(p.mode == "sleep" for p in people):
+                if e.log_count != before.get("n") and e.log and e.log[-1]["code"] == "forgot":
+                    sums["forgot"] += 1
+                if all(p.mode == "sleep" for p in people):
+                    sums["asleep"] += 1
+                    sums["burning"] += any(lamps.values())
+                sums["trips"] += any(p.purpose == "night" and p.mode == "stay" for p in people)
+            before["n"] = e.log_count
+            if stray and int(now) % 86400 == stray:
+                lamps["light.office_0"] = True            # something else switches it on
+        run(cfg, days=5, seed=2, each=each)
+        self.assertGreater(sums["asleep"], 50000)
+        self.assertGreater(sums["trips"], 100)
+        return sums
+
+    def test_no_light_is_left_on_while_somebody_sleeps(self):
+        sums = self.burning(night_lights_off=True)
+        self.assertEqual((sums["forgot"], sums["burning"]), (0, 0))
+        self.assertGreater(self.burning(night_lights_off=False)["forgot"], 0)
+
+    def test_somebody_gets_up_for_a_stray_light(self):
+        self.assertLess(self.burning(stray=2 * 3600, night_lights_off=True)["burning"], 5 * 10 * 60)
+        self.assertGreater(self.burning(stray=2 * 3600, night_lights_off=False)["burning"], 3600)
+
+
 class EngineTest(unittest.TestCase):
     def test_only_switches_with_person_present(self):
         for seed in range(4):

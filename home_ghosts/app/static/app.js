@@ -45,6 +45,7 @@ async function api(method, path, body) {
 
 /* ---------- saving ---------- */
 function changed() {
+  recordPlan();
   dirty = true;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, 500);
@@ -71,7 +72,7 @@ async function save() {
 /* ---------- loading and live updates ---------- */
 async function load() {
   D = await api("GET", "bootstrap");
-  C = D.config; live = D.live; dirty = false;
+  C = D.config; lastPlan = planCopy(); live = D.live; dirty = false;
   const lang = I18N[D.language] ? D.language : "en";
   L = I18N[lang];
   document.documentElement.lang = lang;
@@ -879,7 +880,7 @@ function liveModules() {
 }
 function settingsPanel() {
   const s = C.settings, f = (key, min, max) => field(t(key), number(s, key, min, max), t(key + "_h"));
-  return [...moduleSwitches(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), f("sun_elevation", -18, 20),
+  return [...moduleSwitches(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), flag("night_lights_off"), f("sun_elevation", -18, 20),
     ...shutterSettings(), ...musicSettings(), ...lookSettings(), ...entitySettings(), ...automationSettings()];
 }
 
@@ -937,6 +938,7 @@ $("zoom-out").onclick = () => zoom(0.8);
 $("zoom-fit").onclick = fit;
 document.querySelectorAll("nav button").forEach(b => { b.onclick = () => { tab = b.dataset.tab; renderPanel(); $("content").scrollTop = 0; renderLive(); }; });
 document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !gesture && !document.querySelector("dialog[open]") && !e.target.closest?.("input:not([type=checkbox]), select, textarea, .chart")) { e.preventDefault(); undoPlan(); return; }
   if (e.key === "Escape" && connecting) setConnecting(false);
   // Backspace is the delete key of a Mac. A point of a curve handles the key itself.
   if ((e.key !== "Delete" && e.key !== "Backspace") || e.defaultPrevented || e.repeat || gesture) return;

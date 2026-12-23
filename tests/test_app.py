@@ -566,6 +566,15 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([i["name"] for i in top["items"]], ["Playlists", "Radio"])       # no speech, cameras ...
         inside = await (await browse(entity="media_player.wohnzimmer", type="lib", id="playlists")).json()
         self.assertEqual([(i["name"], i["play"]) for i in inside["items"]], [("Abendessen", True), ("Jazz", True)])
+        self.assertEqual([(i["kind"], i["image"]) for i in inside["items"]], [("playlist", "https://example.org/dinner.png"), ("playlist", "/api/brands/integration/jazz/logo.png?authSig=x")])
+        tracks = await (await browse(entity="media_player.wohnzimmer", type="music", id="pl/2")).json()
+        self.assertEqual([i["image"] for i in tracks["items"]], ["/api/media_player_proxy/x?token=1", None])
+        self.assertIsNone((await (await browse(entity="media_player.wohnzimmer", type="lib", id="radio")).json())["items"][0]["image"])       # no other kinds of addresses
+        search = lambda **q: self.http.get("/api/music/search", params=q)
+        self.assertEqual([i["name"] for i in (await (await search(entity="media_player.wohnzimmer", query="jaz")).json())["items"]], ["Jazz"])
+        for bad in ({"entity": "media_player.wohnzimmer", "query": " "}, {"entity": "media_player.kueche", "query": "x"}, {"entity": "light.kueche", "query": "x"}):
+            self.assertEqual((await search(**bad)).status, 400, bad)
+        self.assertEqual((top["search"], (await (await browse(entity="media_player.kueche")).json())["search"]), (True, False))
         receiver = await (await browse(entity="media_player.kueche")).json()
         self.assertEqual(([i["type"] for i in receiver["items"]], receiver["manual"]), (["source", "source"], True))
         self.assertEqual((await browse(entity="light.kueche")).status, 400)

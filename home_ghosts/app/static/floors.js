@@ -175,10 +175,8 @@ function likeBefore(placed) {
   const far = version => { const [mx, my] = middle(version); return version.reduce((sum, p, i) => sum + Math.hypot(p.x + p.w / 2 - mx - old[i].x - old[i].w / 2 + ox, p.y + p.h / 2 - my - old[i].y - old[i].h / 2 + oy), 0); };
   return versions.map(v => [far(v), v]).sort((a, b) => a[0] - b[0])[0][1];
 }
-let beforeArranging = null;
 function arrange() {
   setConnecting(false);
-  const before = C.rooms.map(({ id, x, y, w, h }) => ({ id, x, y, w, h }));
   const several = sketches().length > 0, low = rooms => Math.min(99.5, ...rooms.filter(r => r.floor != null).map(r => r.floor));
   const groups = groupsOfRooms(C.links).map(ids => ids.map(room));
   const connected = groups.filter(g => g.length > 1 || (several && g[0].floor != null)).sort((a, b) => low(a) - low(b) || b.length - a.length);
@@ -199,24 +197,53 @@ function arrange() {
     const columns = Math.ceil(Math.sqrt(single.length)), w = snap(Math.max(...single.map(r => r.w)) + GRID), h = snap(Math.max(...single.map(r => r.h)) + GRID);
     put(single.map((r, i) => ({ id: r.id, w: r.w, h: r.h, x: i % columns * w, y: Math.floor(i / columns) * h })), 0);
   }
-  if (before.some(b => { const r = room(b.id); return r.x !== b.x || r.y !== b.y || r.w !== b.w || r.h !== b.h; })) beforeArranging = before;
-  glide();
+  glide(); fit(); changed();
 }
 /** Rooms move to their new places. */
 function glide() {
   $("world").classList.add("gliding");
   setTimeout(() => $("world").classList.remove("gliding"), 600);
   for (const r of C.rooms) { roomNode(r.id).style.cssText = tileStyle(r); renderTile(r); }
-  $("arrange-undo").hidden = !beforeArranging;
-  renderLinks(); renderNotes(); fit(); changed();
+  renderLinks(); renderNotes();
 }
 $("arrange").onclick = arrange;
-$("arrange-undo").onclick = () => {
-  for (const b of beforeArranging ?? []) if (room(b.id)) Object.assign(room(b.id), b);
-  beforeArranging = null;
-  glide();
-};
 $("add-stairs").onclick = () => {
   const floors = C.rooms.filter(r => r.floor != null);
   addStairs(floors.length ? Math.max(...floors.map(r => r.floor)) + 1 : 0, floors.sort((a, b) => b.floor - a.floor)[0]);
 };
+
+/* ---------- undo ---------- */
+/* Every change of the plan can be undone until the page is reloaded: places, sizes, floors, connections, new and deleted rooms.
+   What was changed in the panel of a room, such as its lamps, stays. */
+const planHistory = [];
+var lastPlan = null;          // the plan after the last change; "var": app.js starts earlier
+const planCopy = () => JSON.parse(JSON.stringify({ rooms: C.rooms, links: C.links, beds: C.persons.map(p => [p.id, p.bedroom]) }));
+const planKey = p => JSON.stringify([p.rooms.map(r => [r.id, r.x, r.y, r.w, r.h, r.floor ?? null]), p.links.map(l => [l.a, l.b])]);
+function recordPlan() {
+  const now = planCopy();
+  if (lastPlan && planKey(now) !== planKey(lastPlan)) { planHistory.push(lastPlan); if (planHistory.length > 200) planHistory.shift(); }
+  lastPlan = now;
+  $("undo").disabled = !planHistory.length;
+}
+function undoPlan() {
+  const before = planHistory.pop();
+  if (!before) return;
+  setConnecting(false);
+  const others = new Map(C.rooms.map(r => [r.id, r])), same = before.rooms.length === C.rooms.length && before.rooms.every(r => others.has(r.id));
+  const taken = key => new Set(C.rooms.flatMap(r => key === "lamps" ? r.lamps.map(l => l.entity_id) : r[key] ?? []));
+  const lamps = taken("lamps"), covers = taken("covers"), speakers = taken("speaker");
+  C.rooms = before.rooms.map(old => {
+    const r = others.get(old.id);
+    if (r) return Object.assign(r, { x: old.x, y: old.y, w: old.w, h: old.h, floor: hasType(r, "stairs") ? old.floor ?? 0 : null });
+    // A deleted room comes back, but not with what is used elsewhere by now.
+    return { ...old, lamps: old.lamps.filter(l => !lamps.has(l.entity_id)), covers: (old.covers ?? []).filter(c => !covers.has(c)), speaker: speakers.has(old.speaker) ? null : old.speaker };
+  });
+  C.links = before.links.filter(l => room(l.a) && room(l.b) && !byStairs(room(l.a), room(l.b)));
+  for (const [id, bed] of before.beds) { const p = C.persons.find(x => x.id === id); if (p && !p.bedroom && bed && !others.has(bed) && room(bed)) p.bedroom = bed; }
+  for (const p of C.persons) if (p.bedroom && !room(p.bedroom)) p.bedroom = null;
+  if (!room(selected)) selected = null;
+  lastPlan = planCopy();
+  changed();
+  if (same) { glide(); if (tab === "room") renderPanel(); } else render();
+}
+$("undo").onclick = undoPlan;

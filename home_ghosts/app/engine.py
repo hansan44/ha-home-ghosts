@@ -52,6 +52,7 @@ class Engine:
         self.seed = self.rng.random()
         self.pending = {}         # entity_id -> (time, on)
         self.forgotten = {}       # room_id -> time from which somebody comes to switch off
+        self.got_up = {}          # room_id -> how often somebody got up tonight because of its light
         self.log = deque(maxlen=200)
         self.log_count = 0
         self.people = {}
@@ -306,8 +307,38 @@ class Engine:
                     p.room == room and p.mode != "sleep" for p in self.people.values()):
                 # Already on at the start, or switched on by someone else.
                 self.forgotten[room] = now + self._forget_time()
+        if self.settings["night_lights_off"]:
+            self._night_lights(now)
         self._flush(now)
         self.music.step(now)
+
+    def _careful(self, p, now):
+        """At night nobody forgets a light: it is this person's bedtime, or somebody is asleep."""
+        return self.settings["night_lights_off"] and (not self._awake(p, now) or any(o.mode == "sleep" for o in self.people.values()))
+
+    def _night_lights(self, now):
+        """While somebody is asleep no light stays on in an empty room. If need be, one of the sleepers gets up."""
+        sleepers = [p for p in self.people.values() if p.mode == "sleep"]
+        if not sleepers:
+            self.got_up.clear()
+            return
+        for room, due in list(self.forgotten.items()):
+            if due > now + 5 * MIN:
+                due = self.forgotten[room] = now + self.rng.uniform(1, 5) * MIN
+            if due > now or not self._lit(room) or self._awake_in(room) \
+                    or any(p.target == room or (room, CLEAN) in p.queue for p in self.people.values() if p.mode != "sleep"):
+                continue
+            up = [p for p in self.people.values() if p.mode not in ("sleep", "out")]
+            free = [p for p in up if p.mode == "stay" and not p.transit and not p.queue and p.purpose == NORMAL and p.until > now]
+            if not up and self.got_up.get(room, 0) < 3:         # it may be switched on again and again by something else
+                free, self.got_up[room] = sleepers, self.got_up.get(room, 0) + 1
+            ways = [(len(way), n) for n, p in enumerate(free) for way in [self._route(p.room, room)] if way is not None]
+            if not ways:
+                continue
+            p = free[min(ways)[1]]
+            p.queue, p.until = [(room, CLEAN), (p.room, NIGHT_RETURN if p.mode == "sleep" else NORMAL)], now
+            if p.mode == "sleep":
+                p.mode = "stay"
 
     def _forgets(self, room):
         own = self.rooms[room]["forget"]
@@ -453,7 +484,9 @@ class Engine:
         room, t = p.room, now
         returning = p.purpose == SHUT and (room, NORMAL) in p.queue      # just seeing to the shutters
         if self._lit(room) and not returning and not self._awake_in(room, but=p):
-            if p.transit and room in self.forgotten:
+            if self._careful(p, now):
+                off = True
+            elif p.transit and room in self.forgotten:
                 off = self.rng.random() < 0.5         # passer-by may notice
             else:
                 off = p.purpose != NORMAL or self.rng.random() * 100 >= self._forgets(room)

@@ -16,7 +16,7 @@ from ha import CommandError
 LOG = logging.getLogger("music")
 FAILURES = (CommandError, ConnectionError, asyncio.TimeoutError)
 # feature flags of Home Assistant
-PAUSE, VOLUME, TURN_ON, TURN_OFF, PLAY_MEDIA, SOURCE, STOP, SHUFFLE, BROWSE = 1, 4, 128, 256, 512, 2048, 4096, 32768, 131072
+PAUSE, VOLUME, TURN_ON, TURN_OFF, PLAY_MEDIA, SOURCE, STOP, SHUFFLE, BROWSE, SEARCH = 1, 4, 128, 256, 512, 2048, 4096, 32768, 131072, 4194304
 BUSY = ("playing", "buffering", "on")
 STARTING = 60                 # seconds a speaker may take until it is heard; longer than that hardly matters
 ABANDONED = 1800              # after that, something paused may be replaced
@@ -211,13 +211,41 @@ class RealSpeakers:
     async def browse(self, entity, kind="", ident=""):
         state, items = self._state(entity), []
         if not ident and not kind:
-            items = [{"name": s, "type": "source", "id": s, "play": True, "open": False} for s in state.get("attributes", {}).get("source_list") or () if isinstance(s, str)]
+            items = [{"name": s, "type": "source", "id": s, "play": True, "open": False, "kind": "source"} for s in state.get("attributes", {}).get("source_list") or () if isinstance(s, str)]
         if not features(state) & BROWSE:
-            return {"title": "", "items": items, "manual": True}
+            return {"items": items, "manual": True, "search": False}
         found = await self.ha.call("media_player/browse_media", entity_id=entity, **({"media_content_type": kind, "media_content_id": ident} if kind or ident else {}))
-        items += [{"name": c.get("title") or "?", "type": c.get("media_content_type") or "music", "id": c.get("media_content_id") or "", "play": bool(c.get("can_play")), "open": bool(c.get("can_expand")),
-                   "kind": c.get("media_class")} for c in found.get("children") or () if not str(c.get("media_content_id")).startswith(NO_MUSIC)]
-        return {"title": found.get("title") or "", "items": items[:500], "manual": False}
+        return {"items": items + await self._listing(found.get("children")), "manual": False, "search": bool(features(state) & SEARCH)}
+
+    async def _listing(self, children):
+        items = [{"name": c.get("title") or "?", "type": c.get("media_content_type") or "music", "id": c.get("media_content_id") or "", "play": bool(c.get("can_play")), "open": bool(c.get("can_expand")),
+                  "kind": c.get("media_class"), "inside": c.get("children_media_class"), "image": c.get("thumbnail")}
+                 for c in children or () if not str(c.get("media_content_id")).startswith(NO_MUSIC)][:2000]
+        await asyncio.gather(*(self._sign(i) for i in items if i["image"]))
+        return items
+
+    async def _sign(self, item):
+        """Pictures of Home Assistant itself are not public: a browser needs a signed address for them."""
+        image = str(item["image"])
+        if image.startswith(("https://", "http://")) or image.startswith("/api/") and ("token=" in image or "authSig=" in image):
+            return
+        item["image"] = None
+        if image.startswith("/api/"):
+            try:
+                item["image"] = (await self.ha.call("auth/sign_path", path=image, expires=3600))["path"]
+            except FAILURES:
+                pass                      # an icon will do
+
+    async def get_search(self, request):
+        """What a speaker finds, for choosing."""
+        entity, query = request.query.get("entity", ""), request.query.get("query", "").strip()
+        if not entity.startswith("media_player.") or not features(self._state(entity)) & SEARCH or not 0 < len(query) <= 200:
+            raise web.HTTPBadRequest(text="unknown speaker or nothing to search")
+        try:
+            found = await self.ha.call("media_player/search_media", entity_id=entity, search_query=query)
+        except FAILURES as err:
+            return web.json_response({"error": str(err) or type(err).__name__}, status=502)
+        return web.json_response({"items": await self._listing(found.get("result") if isinstance(found, dict) else found), "manual": False, "search": True})
 
     async def post_test(self, request):
         """A few seconds of a source, or silence again."""
@@ -248,4 +276,4 @@ class RealSpeakers:
             self.stop(entity)
 
     def routes(self):
-        return [web.get("/api/music/browse", self.get_browse), web.post("/api/music/test", self.post_test)]
+        return [web.get("/api/music/browse", self.get_browse), web.get("/api/music/search", self.get_search), web.post("/api/music/test", self.post_test)]

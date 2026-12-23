@@ -204,6 +204,7 @@ SETTINGS = {  # key: (default, min, max)
 }
 FLAGS = {
     "module_lamps": True,         # the other modules have a switch of their own in Home Assistant
+    "night_lights_off": True,     # nobody leaves a light on while somebody is asleep
     "shutter_light": True,        # no light in rooms that are completely covered
     "shutter_drive": True,        # people move the shutters
     "pause_automations": False,   # automations that switch off the lamps of the simulation

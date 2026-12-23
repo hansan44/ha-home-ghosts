@@ -16,9 +16,12 @@ COVERS = (("wohnzimmer", "Rollladen Wohnzimmer", "shutter"), ("terrasse", "Rolll
           ("arbeitszimmer", "Vorhang Arbeitszimmer", "curtain"), ("garage", "Garagentor", "garage"))
 
 
-SPEAKERS = (("wohnzimmer", "Lautsprecher Wohnzimmer", "wohnzimmer", 4 | 512 | 4096 | 32768 | 131072 | 1), ("kueche", "Radio Küche", "kueche", 1 | 4 | 128 | 256 | 512 | 2048))
+SPEAKERS = (("wohnzimmer", "Lautsprecher Wohnzimmer", "wohnzimmer", 4 | 512 | 4096 | 32768 | 131072 | 4194304 | 1), ("kueche", "Radio Küche", "kueche", 1 | 4 | 128 | 256 | 512 | 2048))
 MEDIA = {"": [("Playlists", "lib", "playlists", 0, 1), ("Radio", "lib", "radio", 0, 1), ("Text-to-speech", "app", "media-source://tts", 0, 1)],
-         "playlists": [("Abendessen", "music", "pl/1", 1, 1), ("Jazz", "music", "pl/2", 1, 1)], "radio": [("NDR 2", "music", "radio/1", 1, 0)]}
+         "playlists": [("Abendessen", "music", "pl/1", 1, 1), ("Jazz", "music", "pl/2", 1, 1)], "radio": [("NDR 2", "music", "radio/1", 1, 0)],
+         "pl/2": [("So What", "music", "track/1", 1, 0), ("Blue in Green", "music", "track/2", 1, 0)]}
+PICTURES = {"pl/1": ("playlist", "https://example.org/dinner.png"), "pl/2": ("playlist", "/api/brands/integration/jazz/logo.png"), "radio/1": ("music", "file:///etc/passwd"), "track/1": ("track", "/api/media_player_proxy/x?token=1"),
+            "track/2": ("track", None)}
 
 
 class FakeHA:
@@ -103,7 +106,12 @@ class FakeHA:
         elif kind == "media_player/browse_media":
             if not self.states[m["entity_id"]]["attributes"]["supported_features"] & 131072:
                 raise KeyError(kind)
-            return {"title": "Musik", "children": [{"title": n, "media_content_type": t, "media_content_id": i, "can_play": bool(p), "can_expand": bool(x)} for n, t, i, p, x in MEDIA[m.get("media_content_id", "")]]}
+            return {"title": "Musik", "children": [{"title": n, "media_content_type": t, "media_content_id": i, "can_play": bool(p), "can_expand": bool(x), "media_class": PICTURES.get(i, ("directory",))[0], "thumbnail": PICTURES.get(i, (0, None))[1]} for n, t, i, p, x in MEDIA[m.get("media_content_id", "")]]}
+        elif kind == "media_player/search_media":
+            return {"result": [{"title": n, "media_content_type": t, "media_content_id": i, "can_play": bool(p), "can_expand": bool(x), "media_class": PICTURES.get(i, ("directory",))[0]}
+                               for some in MEDIA.values() for n, t, i, p, x in some if p and m["search_query"].lower() in n.lower()]}
+        elif kind == "auth/sign_path":
+            return {"path": m["path"] + "?authSig=x"}
         elif kind == "call_service" and m["domain"] == "media_player":
             entity, service, data = m["target"]["entity_id"], m["service"], m.get("service_data", {})
             self.played.append((entity.split(".")[1], service, *data.values()))

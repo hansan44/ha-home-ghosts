@@ -45,49 +45,6 @@ async function tryMusic(r, source) {
   } catch (e) { toast(e.status === 409 ? t("music_busy") : t("failed", { e: e.message })); }
 }
 
-/** Look through what the speaker offers. */
-function browseMusic(r, done) {
-  const box = $("music-dialog"), path = [{ type: "", id: "", name: speakerName(r.speaker) }];
-  let items = [], query = "", state = "load";
-  const list = el("div", { className: "music-list" });
-  const has = s => r.music.some(x => sameSource(x, s));
-  const flip = s => { if (has(s)) r.music = r.music.filter(x => !sameSource(x, s)); else if (r.music.length < 50) r.music.push({ name: s.name, type: s.type, id: s.id }); changed(); fill(); renderLive(); };
-  const fill = () => {
-    const hits = items.filter(i => i.name.toLowerCase().includes(query.toLowerCase()));
-    list.replaceChildren(...(state !== "ready" ? [el("p", { className: "hint", textContent: state === "load" ? t("music_loading") : state })] : hits.slice(0, 200).map(i => el("div", { className: "linked" },
-      i.open ? el("button", { className: "open", textContent: `${i.name} ›`, onclick: () => { path.push(i); load(); } }) : el("span", { textContent: i.name }),
-      i.play ? el("button", { className: has(i) ? "primary" : "", ariaPressed: String(has(i)), textContent: has(i) ? "✓" : "+", "aria-label": `${t("music_add")}: ${i.name}`, onclick: () => flip(i) }) : ""))),
-    state === "ready" && !hits.length && !manual.open ? el("p", { className: "hint", textContent: t("no_match") }) : "", hits.length > 200 ? el("p", { className: "hint", textContent: t("more_lamps", { n: hits.length - 200 }) }) : "");
-  };
-  const load = async () => {
-    const here = path.at(-1);
-    state = "load"; items = []; query = search.value = ""; back.hidden = path.length < 2; title.textContent = path.map(p => p.name).join(" › ");
-    fill();
-    try {
-      const found = await api("GET", "music/browse?" + new URLSearchParams({ entity: r.speaker, type: here.type, id: here.id }));
-      if (path.at(-1) !== here) return;
-      items = found.items; state = "ready";
-      if (found.manual) manual.open = true;
-      search.hidden = items.length < 9;
-    } catch (e) { state = t("failed", { e: e.message }); }
-    fill();
-  };
-  const title = el("p", { className: "hint" }), back = el("button", { textContent: "‹ " + t("back"), hidden: true, onclick: () => { path.pop(); load(); } });
-  const search = el("input", { type: "search", placeholder: t("music_filter"), "aria-label": t("music_filter"), style: "width:100%", oninput: () => { query = search.value; fill(); } });
-  const inputs = { name: el("input", { type: "text", maxLength: 120 }), type: el("input", { type: "text", maxLength: 200, value: "music" }), id: el("input", { type: "text", maxLength: 2000 }) };
-  const manual = el("details", { className: "copy" }, el("summary", { textContent: t("music_manual") }), el("p", { className: "hint", textContent: t("music_manual_h") }), field(t("name"), inputs.name), field(t("music_type"), inputs.type), field(t("music_id"), inputs.id),
-    el("button", { textContent: t("music_add_this"), onclick: () => {
-      const s = { name: inputs.name.value.trim() || inputs.id.value.trim(), type: inputs.type.value.trim(), id: inputs.id.value.trim() };
-      if (!s.type || !s.id) { toast(t("music_incomplete")); return; }
-      if (!has(s)) flip(s);
-      inputs.name.value = inputs.id.value = ""; toast(t("music_added", { source: s.name }));
-    } }));
-  box.replaceChildren(el("div", { className: "learn-head" }, el("h2", { textContent: t("music_add") }), el("button", { textContent: t("done"), onclick: () => box.close() })), title, el("div", { className: "music-bar" }, back, search), list, manual);
-  box.onclose = done;
-  box.showModal();
-  load();
-}
-
 function musicSettings() {
   if (!D.speakers.length && !hasMusic()) return [];
   const s = C.settings, f = (key, min, max) => field(t(key), number(s, key, min, max), t(key + "_h")), time = key => el("input", { type: "time", value: s[key], onchange: e => { if (e.target.value) { s[key] = e.target.value; changed(); } else e.target.value = s[key]; } });

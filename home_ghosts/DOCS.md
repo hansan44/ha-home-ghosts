@@ -15,7 +15,7 @@
 
 Changes are saved automatically.
 
-**Arrange** puts connected rooms next to each other by itself, and hallways become longer if necessary. **Undo** brings back the plan from before.
+**Arrange** puts connected rooms next to each other by itself, and hallways become longer if necessary. **Undo** (or Ctrl+Z) takes back changes of the plan step by step: moved, resized, new and deleted rooms, connections and arranging. It reaches back to the last time the page was loaded. What you changed in the panel of a room, such as its lamps, stays.
 
 ### Several floors
 
@@ -89,7 +89,7 @@ A module of its own. Choose the shutters of a room in its panel, then switch the
 
 A separate module. Choose a **speaker** in the panel of a room and what may be played there; then switch the module on under **Options → Modules**, also available as `input_boolean.home_ghosts_music`. It works while the main switch is on.
 
-- **Choose music** shows the playlists, albums and radio stations your speaker offers. Some, such as Alexa devices, offer no list; for these enter type and name by hand. **Listen** plays 15 seconds as a check, on the real speaker.
+- **Choose music** opens a media browser like that of Home Assistant with everything your speaker offers. Tap a tile to open it and **+** to choose it: a whole playlist, an album, a single track or a radio station. Many speakers also have a search. Some, such as Alexa devices, offer no list; for these enter type and name by hand. **Listen** plays 15 seconds as a check, on the real speaker.
 - When somebody comes in to stay, music starts in some of the visits, with one of the sources at random. It stops when the last person has left the room.
 - **Settings → Music** sets how often that happens, from which length of stay on, the volume, the quiet hours (10 pm to 7 am by default) and in how many rooms at once. Many streaming accounts only play in one place at a time.
 - A speaker that is already playing something else is left alone. If you take over a speaker, change what it plays or stop it, the simulation lets go of it.
@@ -149,7 +149,7 @@ The **window** in a tile shows how far each shutter of the room is down, an arro
 - Whoever goes out walks to the front door and is away until the time to come back; times vary like the others. The last one to leave checks the lights. While everyone is out, no lamp is switched.
 - Lamps are only used when it is dark outside. Rooms marked **No/small windows** use them all day.
 - In hallways and on stairs the light goes on when passing through. Other rooms are crossed in the dark.
-- When the last person leaves a room, the light goes off, unless they forget it. How often is set under **Settings**, or for a single room in its panel. Later somebody comes by to switch it off. The last one to go to bed checks all lights.
+- When the last person leaves a room, the light goes off, unless they forget it. How often is set under **Settings**, or for a single room in its panel. Later somebody comes by to switch it off. The last one to go to bed checks all lights. As long as somebody is asleep, no light is forgotten, unless you switch off **No light left on while sleeping**.
 - A lamp in the setup that is already on, or is switched on by someone else, counts as forgotten and **is switched off** too.
 - If a lamp does not react, the command is repeated twice.
 
@@ -180,7 +180,7 @@ Existing automations (motion sensors, "everything off") keep running unless you 
 
 Änderungen werden automatisch gespeichert.
 
-**Anordnen** legt verbundene Räume von selbst aneinander und macht Flure bei Bedarf länger. **Rückgängig** stellt den vorherigen Plan wieder her.
+**Anordnen** legt verbundene Räume von selbst aneinander und macht Flure bei Bedarf länger. **Rückgängig** (oder Strg+Z) nimmt Änderungen am Grundriss Schritt für Schritt zurück: verschobene, vergrößerte, neue und gelöschte Räume, Verbindungen und das Anordnen. Das reicht zurück bis zum letzten Laden der Seite. Was du im Panel eines Raums geändert hast, etwa seine Lampen, bleibt.
 
 ### Mehrere Stockwerke
 
@@ -236,7 +236,7 @@ Ein eigenes Modul. Wähle im Raum-Panel die Rollläden eines Raums aus und schal
 
 Ein eigenes Modul. Wähle im Raum-Panel einen **Lautsprecher** und was dort laufen darf; schalte das Modul dann unter **Optionen → Module** ein, auch als `input_boolean.home_ghosts_music`. Es arbeitet, solange der Hauptschalter an ist.
 
-- **Musik auswählen** zeigt Playlists, Alben und Radiosender, die dein Lautsprecher anbietet. Manche, etwa Alexa-Geräte, bieten keine Liste; dort Art und Name von Hand eingeben. **Anhören** spielt zur Probe 15 Sekunden auf dem echten Lautsprecher.
+- **Musik auswählen** öffnet einen Medienbrowser wie in Home Assistant mit allem, was dein Lautsprecher anbietet. Ein Tipp auf eine Kachel öffnet sie, **+** wählt sie aus: eine ganze Playlist, ein Album, einen einzelnen Titel oder einen Radiosender. Viele Lautsprecher haben auch eine Suche. Manche, etwa Alexa-Geräte, bieten keine Liste; dort Art und Name von Hand eingeben. **Anhören** spielt zur Probe 15 Sekunden auf dem echten Lautsprecher.
 - Kommt jemand herein, um zu bleiben, läuft bei einem Teil der Besuche Musik, zufällig aus den Quellen gewählt. Sie endet, wenn die letzte Person den Raum verlassen hat.
 - **Optionen → Musik** legt fest, wie oft das passiert, ab welcher Aufenthaltsdauer, wie laut, wann Ruhe ist (standardmäßig 22 bis 7 Uhr) und in wie vielen Räumen gleichzeitig. Viele Streaming-Konten spielen nur an einem Ort zur selben Zeit.
 - Ein Lautsprecher, auf dem schon etwas anderes läuft, bleibt in Ruhe. Übernimmst du einen Lautsprecher, wechselst die Musik oder stoppst sie, lässt die Simulation ihn los.
@@ -296,7 +296,7 @@ Das **Fenster** in einer Kachel zeigt, wie weit jeder Rollladen des Raums unten 
 - Wer rausgeht, läuft zur Haustür und ist bis zur Rückkehr weg; die Zeiten schwanken wie die übrigen. Wer zuletzt geht, kontrolliert die Lichter. Solange alle weg sind, wird keine Lampe geschaltet.
 - Lampen werden nur benutzt, wenn es draußen dunkel ist. Räume mit **Keine/kleine Fenster** nutzen sie ganztags.
 - In Flur und Treppe geht das Licht beim Durchgehen an. Andere Räume werden im Dunkeln durchquert.
-- Verlässt die letzte Person einen Raum, geht das Licht aus, außer sie vergisst es. Wie oft, steht unter **Optionen** oder für einzelne Räume im Raum-Panel. Später kommt jemand vorbei und macht es aus. Wer zuletzt ins Bett geht, kontrolliert alle Lichter.
+- Verlässt die letzte Person einen Raum, geht das Licht aus, außer sie vergisst es. Wie oft, steht unter **Optionen** oder für einzelne Räume im Raum-Panel. Später kommt jemand vorbei und macht es aus. Wer zuletzt ins Bett geht, kontrolliert alle Lichter. Solange jemand schläft, wird kein Licht vergessen, außer du schaltest **Beim Schlafen kein Licht vergessen** aus.
 - Eine ausgewählte Lampe, die schon brennt oder von jemand anderem eingeschaltet wird, gilt als vergessen und **wird ebenfalls ausgeschaltet**.
 - Reagiert eine Lampe nicht, wird der Befehl zweimal wiederholt.
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.0
+
+- **Choosing music works like the media browser of Home Assistant**: tiles with covers, folders to open, a path to go back, and a search in everything the speaker offers
+- **No light left on while sleeping** (*Options → Lamps*, on by default): as long as somebody is asleep, nobody forgets a light, also not on the way to the toilet. If one is on all the same, somebody gets up and switches it off
+- **Undo** takes back every change of the floor plan, step by step, until the page is reloaded; also with Ctrl+Z
+
 ## 0.16.0
 
 - **Live test**: with *Live* ticked, your real devices follow the preview at the chosen speed. Afterwards everything is put back as it was before
