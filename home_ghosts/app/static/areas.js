@@ -45,10 +45,19 @@ async function openAreas() {
   count();
 }
 
+/** Types guessed from a name; several only if the name says so: "Kitchen / dining room", but not "Hallway bedroom". */
+function typesFor(name) {
+  if (/wohnk(ü|ue)che/i.test(name)) return ["living", "kitchen"];
+  if (/essk(ü|ue)che/i.test(name)) return ["kitchen", "dining"];
+  const guess = text => TYPE_HINTS.find(([, re]) => re.test(text))?.[0], some = name.split(/[/&+,]|\bund\b|\band\b/i).map(guess).filter(Boolean);
+  return some.length ? [...new Set(some)] : ["other"];
+}
 function importAreas(areas) {
   const used = new Set(C.rooms.flatMap(r => r.lamps.map(l => l.entity_id)));
-  for (const a of areas) makeRoom(a.name, TYPE_HINTS.find(([, re]) => re.test(a.name))?.[0] ?? "other",
-    { area_id: a.id, lamps: a.lamps.filter(e => !used.has(e.entity_id)).map(e => ({ entity_id: e.entity_id, chance: 80 })) });
+  for (const a of areas) {
+    const [type, ...also] = typesFor(a.name);
+    makeRoom(a.name, type, { also: also.map(k => ({ type: k, days: null })), area_id: a.id, lamps: a.lamps.filter(e => !used.has(e.entity_id)).map(e => ({ entity_id: e.entity_id, chance: 80 })) });
+  }
   toast(t("imported", { n: areas.length }));
   changed(); render(); fit();
 }

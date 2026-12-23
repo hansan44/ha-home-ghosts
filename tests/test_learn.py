@@ -144,6 +144,21 @@ class LearnTest(unittest.TestCase):
                     self.assertNotIn("kids", result["proposal"]["types"])
                     self.assertNotIn("shed", result["proposal"]["rooms"])          # not connected
 
+    def test_room_with_several_types(self):
+        home = {"rooms": rooms([("hall", "hallway", 1), ("all", "living", 3, {"also": [{"type": "kitchen"}, {"type": "dining"}]}), ("bath", "bathroom", 1, {"windowless": True}),
+                                ("bed", "bedroom", 2, {"also": [{"type": "office"}]})]), "links": [{"a": "hall", "b": r} for r in ("all", "bath", "bed")]}
+        base = normalize({**home, "persons": [person("p")]})
+        truth = normalize({**home, "types": {"living": level(35, 40), "kitchen": level(20, 15), "office": level(90, 80)}, "persons": [person("p")]})
+        result = learn(base, *live(truth, 14, (2026, 11, 30)), trackers=False, sweeps=12)
+        self.assertTrue({"living", "kitchen", "dining", "office", "bedroom"} <= set(result["proposal"]["types"]))
+        after = merge(base, result["proposal"], ALL)
+        evening = lambda cfg, kind: curve_at(effective_days(cfg, {"type": kind, "days": None})["curve"][1], 18, 100)
+        self.assertGreater(evening(after, "office") / evening(after, "living"), 1.3 * evening(base, "office") / evening(base, "living"))
+        self.assertGreater(result["compare"]["score"]["after"], result["compare"]["score"]["before"])
+        own = normalize({**base, "rooms": [{**r, "also": [{**a, "days": level(12, 34)} for a in r["also"]]} for r in base["rooms"]]})
+        self.assertEqual(merge(merge(own, {**result["proposal"], "rooms": {"all/kitchen": level(1, 2)}}, ALL), values_of(own), ALL), own)
+        self.assertEqual(merge(own, {**result["proposal"], "rooms": {"all/kitchen": level(1, 2)}}, ALL)["rooms"][1]["also"][0]["days"]["stay"], level(1, 2)["stay"])
+
     def test_clocks_ghosts_and_outages_are_ignored(self):
         cfg = normalize({**FLAT, "persons": [person("p")]})
         history, start, end = live(cfg, 12, (2026, 12, 7))

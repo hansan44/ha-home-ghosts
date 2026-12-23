@@ -147,8 +147,22 @@ def suggested_days(rtype):
             "spread": [_spread(kind["mean"], kind["sd"])] * 7}
 
 
+def parts(room):
+    """A room can be used in several ways, e.g. an open kitchen in the living room. Each way has a type and perhaps
+    values of its own ("days"); the first one is the room itself."""
+    return [room, *room["also"]]
+
+
+def kinds(room):
+    return [p["type"] for p in parts(room)]
+
+
+def part_key(room, part):
+    return room["id"] if part is room else f"{room['id']}/{part['type']}"
+
+
 def effective_days(config, room):
-    """Values that apply to a room: its own, else those of its type, else the suggestion."""
+    """Values that apply to a room (or part of it): its own, else those of its type, else the suggestion."""
     return room["days"] or config["types"].get(room["type"]) or suggested_days(room["type"])
 
 
@@ -182,7 +196,7 @@ COLOR_SOURCES = ("own", "custom", "ha")       # colours of the app: its own, a c
 APP_COLOR = "#5b4bd6"
 
 COLORS = ("#7c6cf0", "#e0719b", "#2fa58c", "#d98a2b", "#3f8fd6", "#a3a02f")
-MAX_ROOMS, MAX_PERSONS, MAX_LINKS = 100, 12, 500
+MAX_ROOMS, MAX_PERSONS, MAX_LINKS, MAX_KINDS = 100, 12, 500, 6
 _ENTITY = re.compile(r"^(light|switch)\.[a-z0-9_]+$")
 _COVER = re.compile(r"^cover\.[a-z0-9_]+$")
 _SPEAKER = re.compile(r"^media_player\.[a-z0-9_]+$")
@@ -366,11 +380,18 @@ def normalize(raw):
             days = None
         else:
             days = _old_days(r, rtype)
+        also = []
+        for extra in r["also"] if isinstance(r.get("also"), list) and not door else ():
+            kind = extra.get("type") if isinstance(extra, dict) else None
+            if isinstance(kind, str) and kind in ROOM_TYPES and kind != "door" and kind not in (rtype, *(a["type"] for a in also)) and len(also) < MAX_KINDS - 1:
+                own = extra.get("days")
+                also.append({"type": kind, "days": _days(own, kind, types.get(kind) or suggested_days(kind)) if isinstance(own, dict) else None})
         rooms.append({
             "id": rid, "name": _text(r.get("name"), "Room"), "type": rtype,
             "x": round(_num(r.get("x"), 0, -20000, 20000)), "y": round(_num(r.get("y"), 0, -20000, 20000)),
             "w": round(_num(r.get("w"), 180, 60 if door else 100, 2000)), "h": round(_num(r.get("h"), 120, 60 if door else 80, 2000)),
             "days": days,          # None: values of the room type
+            "also": also,          # further types of the room
             "windowless": r.get("windowless") is True,
             "forget": None if door or _num(r.get("forget"), None, 0, 100) is None else round(_num(r["forget"], 0, 0, 100)),  # None: general value
             "area_id": r["area_id"] if isinstance(r.get("area_id"), str) else None,

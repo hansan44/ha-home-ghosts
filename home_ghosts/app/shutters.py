@@ -236,6 +236,11 @@ class RealShutters:
         # Anything but "closed" lets light through, whatever the position says.
         return min(CLOSED - 1, max(OPEN, 100 - round(position))) if isinstance(position, (int, float)) else OPEN
 
+    def moving(self):
+        """entity -> 1: going down, -1: going up."""
+        states = ((c, self.ha.states.get(c, {}).get("state")) for r in self.app.config["rooms"] for c in r["covers"])
+        return {c: 1 if s == "closing" else -1 for c, s in states if s in ("closing", "opening")}
+
     def adjustable(self, entity):
         """Whether it can stop anywhere on the way."""
         return bool((self.ha.states.get(entity, {}).get("attributes", {}).get("supported_features") or 0) & SET_POSITION)

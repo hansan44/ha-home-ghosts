@@ -109,6 +109,10 @@ function liveEntities() {
     live.entities.length ? "" : el("p", { className: "hint", textContent: t("entity_none") }));
 }
 
+/** The speaker of a room: grey while silent, otherwise the cone beats and notes rise. */
+const SPEAKER = `<g class="notes">${[[3, 20, 0], [8.5, 15, -0.9]].map(([x, y, s]) => `<path style="animation-delay:${s}s" d="M${x} ${y}v-6l3.5-1v5.5M${x} ${y}a1.5 1.2 0 1 1-.1-.1M${x + 3.5} ${y - 1.5}a1.5 1.2 0 1 1-.1-.1"/>`).join("")}</g>
+  <rect class="case" x="15" y="1" width="14" height="20" rx="2"/><circle class="cone" cx="22" cy="6" r="2.2"/><circle class="cone bass" cx="22" cy="14" r="4.6"/><circle class="core" cx="22" cy="14" r="1.7"/>`;
+
 /** Called with every live message. */
 function liveMusic() {
   const show = hasMusic();
@@ -117,10 +121,16 @@ function liveMusic() {
   $("music").checked = live.music.on;
   $("music").disabled = !live.connected;
   for (const r of C.rooms) {
-    const badge = roomNode(r.id)?.querySelector(".tune"), playing = live.music.playing[r.id] ?? "";
-    if (!badge || badge.title === playing && badge.childNodes.length === +!!playing) continue;
-    badge.title = playing;
-    badge.replaceChildren(...(playing ? [el("span", { textContent: "♪", ariaLabel: `${t("music")}: ${playing}` })] : []));
+    const badge = roomNode(r.id)?.querySelector(".tune"), playing = live.music.playing[r.id], has = !!(r.speaker && r.music?.length);
+    if (!badge) continue;
+    if (has !== !!badge.firstChild) {
+      badge.replaceChildren();
+      if (has) { const picture = svg("svg", { viewBox: "0 0 30 22", role: "img" }); picture.innerHTML = SPEAKER; badge.append(picture); }
+    }
+    if (!has) continue;
+    const about = playing ? `♪ ${playing}` : t("speaker_idle");
+    badge.classList.toggle("playing", !!playing);
+    if (badge.title !== about) { badge.title = about; badge.firstChild.setAttribute("aria-label", about); }
   }
   liveEntities();
 }

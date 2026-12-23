@@ -111,9 +111,9 @@ const acting = new Map();                  // person -> { place, act }, so nobod
 function activity(p, r) {
   if (p.sleep) return "sleep";
   if (p.out) return "away";
-  const place = `${r.id} ${r.type}`;
+  const type = hasType(r, p.kind) ? p.kind : r.type, place = `${r.id} ${type}`;
   if (acting.get(p.id)?.place !== place) {
-    const choice = ACTIVITIES[r.type]?.(hourOf(live.sim.now)) ?? ["idle"];
+    const choice = ACTIVITIES[type]?.(hourOf(live.sim.now)) ?? ["idle"];
     acting.set(p.id, { place, act: choice[Math.floor(Math.random() * choice.length)] });
   }
   // Music makes some of them dance, unless they are busy with something that cannot wait.
@@ -126,7 +126,7 @@ const hourOf = ts => +new Date(ts * 1000).toLocaleTimeString("en-GB", { hour: "2
 const shortName = (c, max) => ([...c.name.trim()][0]?.toUpperCase() ?? "") + (/\d+$/.exec(c.name)?.[0] ?? "").slice(0, max);
 
 /** The people in a room. Existing nodes stay, or their animations would start over with every message. */
-const narrow = (r, people) => r.h < 120 || people * 66 > r.w - 25;
+const narrow = (r, people) => r.h < 120 || people * 66 > r.w - (r.speaker && r.covers?.length ? 40 : 25);
 function drawPeople(box, here, r) {
   box.classList.toggle("tight", narrow(r, here.length) || !!box.crowded);
   const old = new Map([...box.children].map(n => [n.dataset.key, n]));
@@ -171,7 +171,7 @@ function shortLamp(name, roomName) {
 function drawLamps(node, r, burning, people) {
   const box = node.querySelector(".burning"), ghosts = node.querySelector(".people"), full = burning.map(l => lampName(l.entity_id));
   const names = full.map(n => shortLamp(n, r.name));
-  const key = JSON.stringify([names, r.name, r.w, r.h, people, C.settings.ghost_animation, node.querySelector(".forgot").textContent, !!node.querySelector(".tune").textContent]);
+  const key = JSON.stringify([names, r.name, r.w, r.h, people, C.settings.ghost_animation, node.querySelector(".forgot").textContent, r.covers?.length > 0, !!r.speaker]);
   if (box.dataset.key === key) return;
   box.dataset.key = key;
   node.classList.toggle("named", names.length > 0);

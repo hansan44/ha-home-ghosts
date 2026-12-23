@@ -22,8 +22,8 @@ from statistics import mean, median
 from zoneinfo import ZoneInfo
 
 from engine import Engine
-from model import (PROFILE_SCALE, PROFILES, ROOM_TYPES, SPREAD_MAX, STAY_MAX, STAY_MIN, curve_at, effective_days,
-                   normalize)
+from model import (PROFILE_SCALE, PROFILES, ROOM_TYPES, SPREAD_MAX, STAY_MAX, STAY_MIN, curve_at, effective_days, kinds,
+                   normalize, part_key, parts as uses_of)
 from sun import elevation
 
 SWEEPS = 24
@@ -46,8 +46,8 @@ GHOST_REST = 10              # minutes after the simulation until lamps count ag
 def values_of(config):
     """All values that learning may change, in the format of a proposal."""
     return {
-        "types": {t: config["types"].get(t) for t in {r["type"] for r in config["rooms"]} if t != "door"},
-        "rooms": {r["id"]: r["days"] for r in config["rooms"] if r["type"] != "door"},
+        "types": {t: config["types"].get(t) for t in {k for r in config["rooms"] for k in kinds(r)} if t != "door"},
+        "rooms": {part_key(r, u): u["days"] for r in config["rooms"] if r["type"] != "door" for u in uses_of(r)},
         "lamps": {l["entity_id"]: l["chance"] for r in config["rooms"] for l in r["lamps"]},
         "forget": {r["id"]: r["forget"] for r in config["rooms"] if r["type"] != "door"},
         "persons": {p["id"]: {k: p[k] for k in ("wake", "sleep", "jitter", "out", "out_days", "out_from", "out_to", "errand_percent")}
@@ -70,19 +70,22 @@ def merge(config, proposal, parts):
 
     if keys:
         whole = len(keys) == sum(map(len, PARTS.values()))
-        base = {r["id"]: effective_days(config, r) for r in config["rooms"]}
+        base = {part_key(r, u): effective_days(config, u) for r in config["rooms"] for u in uses_of(r)}
         for rtype, days in proposal["types"].items():
             if days:
                 config["types"][rtype] = mixed(effective_days(config, {"type": rtype, "days": None}), days)
             elif whole:
                 config["types"].pop(rtype, None)
         for room in config["rooms"]:
-            if room["id"] in proposal["rooms"] and room["type"] != "door":
-                days = proposal["rooms"][room["id"]]
+            for use in uses_of(room) if room["type"] != "door" else ():
+                key = part_key(room, use)
+                if key not in proposal["rooms"]:
+                    continue
+                days = proposal["rooms"][key]
                 if days:
-                    room["days"] = mixed(base[room["id"]], days)
+                    use["days"] = mixed(base[key], days)
                 elif whole:
-                    room["days"] = None
+                    use["days"] = None
     if "lamps" in parts:
         for room in config["rooms"]:
             for lamp in room["lamps"]:
@@ -154,7 +157,7 @@ class Learner:
                         todo.append(n)
             return prev
 
-        halls = [r for r in rooms if ROOM_TYPES[rooms[r]["type"]].get("corridor")]
+        halls = [r for r in rooms if all(ROOM_TYPES[k].get("corridor") for k in kinds(rooms[r]))]
         places = [r for r in rooms if r not in halls and rooms[r]["type"] != "door"]
         # Only what is connected takes part, like in the simulation.
         self.places = max(([p for p in places if p in search(s)] for s in places), key=len, default=[])
@@ -174,7 +177,7 @@ class Learner:
                         through.add(room)
                 self.hops[self.index[a]][self.index[b]] = steps
                 self.via[self.index[a]][self.index[b]] = frozenset(through)
-        self.beds = [self.index[r] for r in self.places if rooms[r]["type"] == "bedroom"]
+        self.beds = [self.index[r] for r in self.places if "bedroom" in kinds(rooms[r])]
 
     def bed_of(self, person):
         own = person["bedroom"]
@@ -273,7 +276,7 @@ class Learner:
                 if not sure:
                     continue
                 if (lamp, ts) in clocked:
-                    if on and self.rooms[room]["type"] == "bedroom":
+                    if on and "bedroom" in kinds(self.rooms[room]):
                         self.wake_lights.append(ts)
                 elif 0 <= self.minute(ts) < n:
                     events.append((ts, room, on))
@@ -534,19 +537,26 @@ class Learner:
     def _prepare(self):
         """Current values on a grid: weight and stay per room, weekday and half hour."""
         self.prior_weight, self.prior_stay, self.factor = [], [], []
-        self.kind = [self.rooms[r]["type"] for r in self.places]
+        # Rooms with several types are "mixed": the lamps do not tell what somebody does there, only how often and how long.
+        self.uses = [uses_of(self.rooms[r]) for r in self.places]
+        self.kind = [u[0]["type"] if len(u) == 1 else "mixed" for u in self.uses]
+        self.routine = [any(k["type"] in PROFILES for k in u) for u in self.uses]
         self.known = [bool(set(l["entity_id"] for l in self.rooms[r]["lamps"]) - set(self.always_on)) for r in self.places]
-        for i, r in enumerate(self.places):
-            days, kind = effective_days(self.cfg, self.rooms[r]), self.kind[i]
-            if kind in PROFILES:
-                profile = [PROFILES[kind][0 if 10 <= s < 20 else 1 if 20 <= s < 34 else 2 if 34 <= s < 44 else 3] / PROFILE_SCALE for s in range(SLOTS)]
-                self.prior_weight.append([profile for _ in range(7)])
-                self.prior_stay.append([[days["mean"][d]] * SLOTS for d in range(7)])
-                self.factor.append(list(days["usage"]))
+        self.part_values = []        # per room: weight and stay of each of its types
+        for uses in self.uses:
+            tables = [self._grid(u["type"], effective_days(self.cfg, u)) for u in uses]
+            self.part_values.append(tables)
+            if len(tables) == 1:
+                weight, long, factor = tables[0]
             else:
-                self.prior_weight.append([[max(1e-4, (curve_at(days["curve"][d], (s + 0.5) / 2) / 100) ** 2) for s in range(SLOTS)] for d in range(7)])
-                self.prior_stay.append([[curve_at(days["stay"][d], (s + 0.5) / 2, STAY_MAX) for s in range(SLOTS)] for d in range(7)])
-                self.factor.append(None)
+                tables = [(w if f is None else [[v * f[(d - 1) % 7 if s < 10 else d] for s, v in enumerate(w[d])] for d in range(7)], long) for w, long, f in tables]
+                self.part_values[-1] = tables
+                weight = [[max(1e-4, sum(w[d][s] for w, _ in tables)) for s in range(SLOTS)] for d in range(7)]
+                long = [[sum(w[d][s] * x[d][s] for w, x in tables) / weight[d][s] or tables[0][1][d][s] for s in range(SLOTS)] for d in range(7)]
+                factor = None
+            self.prior_weight.append(weight)
+            self.prior_stay.append(long)
+            self.factor.append(factor)
         self.prior_factor = [f and list(f) for f in self.factor]
         self.weights = [[list(d) for d in w] for w in self.prior_weight]
         self.stays = [[list(d) for d in s] for s in self.prior_stay]
@@ -556,6 +566,15 @@ class Learner:
                        else 0 if have[group(d)] >= 2 else 0.3 for e in range(7)] for d in range(7)]
         width = 1.5                  # half hours
         self.kernel = [math.exp(-0.5 * (k / width) ** 2) for k in range(6)]
+
+    @staticmethod
+    def _grid(kind, days):
+        """Weight, stay and factor per weekday (None for curves) of one type."""
+        if kind in PROFILES:
+            profile = [PROFILES[kind][0 if 10 <= s < 20 else 1 if 20 <= s < 34 else 2 if 34 <= s < 44 else 3] / PROFILE_SCALE for s in range(SLOTS)]
+            return [profile for _ in range(7)], [[days["mean"][d]] * SLOTS for d in range(7)], list(days["usage"])
+        return ([[max(1e-4, (curve_at(days["curve"][d], (s + 0.5) / 2) / 100) ** 2) for s in range(SLOTS)] for d in range(7)],
+                [[curve_at(days["stay"][d], (s + 0.5) / 2, STAY_MAX) for s in range(SLOTS)] for d in range(7)], None)
 
     def weight(self, i, d, s):
         # Weekday of a profile: the night until 5 am belongs to the day before.
@@ -693,7 +712,7 @@ class Learner:
                 over = k == len(way) or way[k] == n             # ended by bedtime or leaving home
                 if room < n and clean and start:
                     # Profile rooms: the last stay of the day belongs to the routine, not to a visit.
-                    routine = self.kind[room] in PROFILES and (k == len(way) or (self.kind[room] != "bedroom" and (start < 30 or k > len(way) - 40)))
+                    routine = self.routine[room] and (k == len(way) or (not any(u["type"] == "bedroom" for u in self.uses[room]) and (start < 30 or k > len(way) - 40)))
                     if not routine:
                         spent[room][d][s] += k - start
                         ends[room][d][s] += not over
@@ -830,11 +849,19 @@ class Learner:
 
     def _proposal(self, leaving, exact, rounds):
         types, rooms = {}, {}
-        same_type = Counter(r["type"] for r in self.cfg["rooms"] if r["days"] is None)
+        same_type = Counter(u["type"] for r in self.cfg["rooms"] for u in uses_of(r) if u["days"] is None)
         for i, r in enumerate(self.places):
             if not self.known[i]:
                 continue
             kind, room = self.kind[i], self.rooms[r]
+            if kind == "mixed":
+                for use, (weight, long) in zip(self.uses[i], self.part_values[i]):
+                    days = self._part_of_mix(i, use, weight, long)
+                    if use["days"] is None and same_type[use["type"]] == 1:
+                        types[use["type"]] = days
+                    else:
+                        rooms[part_key(room, use)] = days
+                continue
             current = effective_days(self.cfg, room)
             if kind in PROFILES:
                 mean = [round(self.stays[i][d][0], 1) for d in range(7)]
@@ -882,11 +909,31 @@ class Learner:
                 forget[r["id"]] = round(100 * shrink(leaving["kept", r["id"]] / rounds, leaving["left", r["id"]] / rounds, own, 4))
         if leaving["offs"] >= 4 * rounds:
             settings["forget_minutes"] = round(min(600, max(5, leaving["burning"] / leaving["offs"])))
-        night_lamps = any(r["lamps"] for r in self.cfg["rooms"] if r["type"] in ("hallway", "stairs", "bathroom", "toilet", "bedroom"))
+        night_lamps = any(r["lamps"] for r in self.cfg["rooms"] if any(k in PROFILES for k in kinds(r)))
         if night_lamps and self.nights >= 4:
             settings["night_trip_percent"] = round(100 * min(1, shrink(self.night_trips, self.nights, self.settings["night_trip_percent"] / 100, 4)))
         persons = {p["id"]: {**self.times[p["id"]], **self.away.get(p["id"], {})} for p in self.cfg["persons"]}
         return {"types": types, "rooms": rooms, "lamps": lamps, "persons": persons, "settings": settings, "forget": forget}
+
+    def _part_of_mix(self, i, use, weight, long):
+        """Values for one type of a room with several: the room as a whole changes, their proportions stay."""
+        current = effective_days(self.cfg, use)
+        more = [[self.weights[i][d][s] / self.prior_weight[i][d][s] for s in range(SLOTS)] for d in range(7)]
+        longer = [[self.stays[i][d][s] / self.prior_stay[i][d][s] for s in range(SLOTS)] for d in range(7)]
+        if use["type"] in PROFILES:
+            def average(table, d):
+                total = sum(weight[d])
+                return sum(w * v for w, v in zip(weight[d], table[d])) / total if total else 1
+            stays = [round(min(120, max(1, m * average(longer, d))), 1) for d, m in enumerate(current["mean"])]
+            return {"usage": [round(min(3, u * average(more, d)), 1) for d, u in enumerate(current["usage"])], "mean": stays,
+                    "sd": [round(m * sd / old, 1) for m, sd, old in zip(stays, current["sd"], current["mean"])]}
+        days = {"curve": [], "stay": [], "spread": list(current["spread"])}
+        often = [[min(1, w * f) for w, f in zip(weight[d], more[d])] for d in range(7)]
+        stays = [[min(STAY_MAX, max(STAY_MIN, v * f)) for v, f in zip(long[d], longer[d])] for d in range(7)]
+        for d in range(7):
+            days["curve"].append(simplified([100 * math.sqrt(v) for v in self._curve_values(often, d)], 100, lambda a, b: abs(a - b) / 4))
+            days["stay"].append(simplified(self._curve_values(stays, d), STAY_MAX, lambda a, b: abs(a - b) / (1.5 + 0.08 * a), 10))
+        return days
 
     def _sessions(self, room):
         """Times (seconds) in which there was light in a room."""

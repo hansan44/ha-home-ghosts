@@ -116,6 +116,49 @@ async function loadAutomations() {
   loadingAutomations = false;
 }
 
+/** A window with one pane per shutter that shows how far each is down. Changes of the position glide. */
+const PANES = 6;
+function drawWindow(box, covers) {
+  if (!box) return;
+  const all = covers.map(c => live.closed[c]), shown = all.slice(0, PANES), key = covers.join();
+  if (box.dataset.key !== key) {
+    box.dataset.key = key;
+    box.replaceChildren();
+    if (!covers.length) return;
+    const inner = 26 / shown.length, picture = svg("svg", { viewBox: "0 0 30 25", role: "img" });
+    shown.forEach((_, i) => {
+      const pane = svg("svg", { x: 2 + i * inner, y: 3, width: inner, height: 20, class: "pane" }, svg("rect", { width: "100%", height: "100%", class: "sky" }));
+      const slats = svg("g", { class: "slats" }, svg("rect", { y: -20, width: "100%", height: 20 }));
+      for (let y = 4; y <= 20; y += 4) slats.append(svg("line", { x1: 0, x2: "100%", y1: y - 20.6, y2: y - 20.6 }));
+      pane.append(slats);
+      picture.append(pane);
+      if (i) picture.append(svg("line", { x1: 2 + i * inner, x2: 2 + i * inner, y1: 3, y2: 23, class: "bar" }));
+    });
+    picture.append(svg("rect", { x: 1, y: 2, width: 28, height: 22, rx: 1.5, class: "frame" }), svg("path", { d: "M0 2h30", class: "box" }));
+    box.append(picture, el("i", { className: "way" }));
+  }
+  if (!covers.length) return;
+  const picture = box.firstChild, before = box.positions;
+  picture.classList.toggle("night", !!live.sim?.dark);
+  let way = 0;
+  picture.querySelectorAll(".pane").forEach((pane, i) => {
+    const at = shown[i];
+    pane.classList.toggle("lost", at == null);
+    pane.querySelector(".slats").style.transform = `translateY(${(at ?? 0) / 5}px)`;
+  });
+  if (before?.length === all.length) all.forEach((at, i) => { if (at != null && before[i] != null && at !== before[i]) way = Math.sign(at - before[i]); });
+  box.positions = all;
+  way ||= Math.sign(covers.reduce((sum, c) => sum + (live.moving?.[c] ?? 0), 0));
+  const state = all.every(s => s === 100) ? "closed" : all.every(s => s == null) ? "unknown" : all.some(s => s > 10) ? "partly" : "open";
+  const about = state === "partly" ? `${t("cover_partly")}: ${all.map(s => s == null ? "–" : `${s} %`).join(", ")}` : t("cover_" + state);
+  if (box.title !== about) { box.title = about; picture.setAttribute("aria-label", about); }
+  if (way) {                                  // the arrow stays as long as the picture moves
+    box.dataset.way = way > 0 ? "down" : "up";
+    clearTimeout(box.timer);
+    box.timer = setTimeout(() => { delete box.dataset.way; }, 1900);
+  }
+}
+
 /** Called with every live message. */
 function liveShutters() {
   const show = hasCovers();
@@ -123,17 +166,7 @@ function liveShutters() {
   $("lights-label").textContent = t(show ? "lights" : "simulation");
   $("shutters").checked = live.shutters.on;
   $("shutters").disabled = !live.connected;
-  for (const r of C.rooms) {
-    const badge = roomNode(r.id)?.querySelector(".cover"), states = (r.covers ?? []).map(c => live.closed[c]);
-    if (!badge) continue;
-    const state = !states.length ? "" : states.every(s => s === 100) ? "closed" : states.every(s => s == null) ? "unknown" : states.some(s => s > 10) ? "partly" : "open";
-    const about = state === "partly" ? `${t("cover_partly")}: ${states.map(s => s == null ? "–" : `${s} %`).join(", ")}` : state ? t("cover_" + state) : "";
-    badge.title = about;
-    if (badge.dataset.state === state) continue;
-    badge.dataset.state = state;
-    badge.replaceChildren(...(state ? [svg("svg", { viewBox: "0 0 24 24", role: "img", "aria-label": t("cover_" + state) },
-      svg("rect", { x: 3, y: 3, width: 18, height: 18, rx: 2, class: "frame" }), ...(state === "closed" ? [7, 11, 15, 19] : state === "partly" ? [7, 11] : [7]).map(y => svg("line", { x1: 3, x2: 21, y1: y, y2: y })))] : []));
-  }
+  for (const r of C.rooms) drawWindow(roomNode(r.id)?.querySelector(".cover"), r.covers ?? []);
   const paused = live.paused.length;
   $("paused").textContent = paused ? t("n_paused", { n: paused }) : "";
 }

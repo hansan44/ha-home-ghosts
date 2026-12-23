@@ -61,6 +61,44 @@ class EngineTest(unittest.TestCase):
             self.assertGreater(len(lamps.events), 50)
             self.assertEqual(lamps.alone, [])
 
+    def test_rooms_with_several_types(self):
+        """An open living room with kitchen, a studio with bed, bath and desk, a hallway with a desk."""
+        cfg = flat(1)
+        cfg["rooms"][1]["also"] = [{"type": "kitchen"}, {"type": "kitchen"}, {"type": "living"}, {"type": "door"}, {"type": "nonsense"}, 5]
+        cfg["rooms"][0]["also"] = [{"type": "office", "days": {"curve": [[[0, 50], [24, 50]]] * 7}}]
+        cfg = normalize(cfg)
+        self.assertEqual([a["type"] for a in cfg["rooms"][1]["also"]], ["kitchen"])
+        self.assertEqual(cfg["rooms"][0]["also"][0]["days"]["curve"][3], [[0, 50], [24, 50]])
+        self.assertEqual(cfg["rooms"][0]["also"][0]["days"]["stay"], suggested_days("office")["stay"])
+        self.assertEqual(normalize(cfg), cfg)
+        seen, visits = set(), {"living": [], "kitchen": []}
+
+        def watch(e, lamps, now):
+            p = e.people["p0"]
+            if p.mode == "stay" and not p.transit and p.purpose == "normal" and p.room == "living":
+                key = (p.kind, round(p.until))
+                if watch.last != key and p.until - now > 5:
+                    visits[p.kind].append(p.until - now)
+                watch.last = key
+            seen.add((p.room, p.kind))
+        watch.last = None
+        e, lamps = run(cfg, 5, each=watch)
+        self.assertEqual(lamps.alone, [])
+        self.assertTrue({("living", "living"), ("living", "kitchen"), ("hall", "office"), ("kitchen", "kitchen")} <= seen, seen)
+        self.assertGreater(len(visits["kitchen"]), 8)
+        average = {k: sum(v) / len(v) / 60 for k, v in visits.items()}
+        self.assertGreater(average["living"], average["kitchen"] * 1.5)       # each with its own length of stay
+        self.assertTrue(e._corridor("hall"))
+
+        one = normalize({"rooms": [{"id": "all", "type": "living", "lamps": [{"entity_id": "light.all"}], "also": [{"type": k} for k in ("bedroom", "bathroom", "kitchen")]},
+                                   {"id": "hall", "type": "hallway", "lamps": [{"entity_id": "light.hall"}]}],
+                         "links": [{"a": "all", "b": "hall"}], "persons": [{"id": "a"}]})
+        seen = set()
+        e, lamps = run(one, 3, each=lambda e, lamps, now: seen.update((p.room, p.kind, p.mode) for p in e.people.values()))
+        self.assertEqual(lamps.alone, [])
+        self.assertEqual({k for r, k, m in seen if r == "all" and m == "sleep" and k}, {"bedroom"})
+        self.assertTrue({("all", k, "stay") for k in ("living", "bathroom", "kitchen")} <= seen)
+
     def test_unforgotten_light_goes_off(self):
         unattended = []
 

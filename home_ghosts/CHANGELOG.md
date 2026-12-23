@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0
+
+- **Rooms can have several types**, for example a living room with an open kitchen or a bedroom with a desk. People use the room in each of these ways, each with its own frequency and length of stay, and the ghosts show which one it is. Own values can be set for each type
+- **Shutters and speakers are animated** in the floor plan: a window shows how far each shutter is down and glides to the new position, an arrow shows the direction. Speakers beat and send out notes while music is playing. Also in the preview
+- Learning from everyday life and importing areas know rooms with several types, e.g. *Kitchen / dining room*
+
 ## 0.13.0
 
 - **Import areas** recognises rooms whose lamps are `switch` entities, such as relays behind wall switches. The switches of each area are listed and can be ticked one by one; sockets, appliances and settings are left out

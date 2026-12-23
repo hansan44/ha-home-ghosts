@@ -12,7 +12,7 @@ import random
 from collections import deque
 from datetime import datetime, time, timedelta
 
-from model import ROOM_TYPES, effective_days, stay, weight as room_weight
+from model import ROOM_TYPES, effective_days, kinds, parts, stay, weight as room_weight
 from music import Music, VirtualSpeakers
 from shutters import SHUT, Shutters, VirtualShutters
 from sun import elevation
@@ -20,6 +20,7 @@ from sun import elevation
 MIN = 60.0
 NORMAL, CLEAN, BED, BEDPREP, WAKE, NIGHT, NIGHT_RETURN, OUT = (
     "normal", "clean", "bed", "bedprep", "wake", "night", "night_return", "out")
+BATH = ("bathroom", "toilet")
 
 
 class Person:
@@ -27,6 +28,7 @@ class Person:
         self.cfg = cfg
         self.id = cfg["id"]
         self.room = None
+        self.kind = None          # what the current room is used as: one of its types
         self.mode = "stay"        # stay | leaving | sleep | out
         self.until = 0.0
         self.path = []            # rooms still to walk through
@@ -65,7 +67,8 @@ class Engine:
     def update_config(self, cfg, now):
         self.settings = cfg["settings"]
         self.rooms = {r["id"]: r for r in cfg["rooms"]}
-        self.days = {r["id"]: effective_days(cfg, r) for r in cfg["rooms"]}
+        self.kinds = {r["id"]: kinds(r) for r in cfg["rooms"]}
+        self.days = {r["id"]: {p["type"]: effective_days(cfg, p) for p in parts(r)} for r in cfg["rooms"]}
         self.neighbours = {r: [] for r in self.rooms}
         for link in cfg["links"]:
             self.neighbours[link["a"]].append(link["b"])
@@ -213,7 +216,7 @@ class Engine:
         return next((r for r in order if r in rooms), None)
 
     def _of_type(self, *types):
-        return {i for i, r in self.rooms.items() if r["type"] in types}
+        return {i for i, own in self.kinds.items() if any(k in types for k in own)}
 
     def _bedroom(self, p):
         if p.cfg["bedroom"] in self.rooms:
@@ -225,7 +228,7 @@ class Engine:
         return self._nearest(p, self._of_type("door"))
 
     def _corridor(self, room):
-        return ROOM_TYPES[self.rooms[room]["type"]].get("corridor", False)
+        return any(ROOM_TYPES[k].get("corridor", False) for k in self.kinds[room])
 
     def _awake_in(self, room, but=None):
         """Awake people in the room who are not already on their way out."""
@@ -321,8 +324,9 @@ class Engine:
         elif lit and not needed:
             self._switch_off(p.room, now, p)
 
-    def _dwell(self, room, now):
-        mean, sd = stay(self.rooms[room]["type"], self.days[room], datetime.fromtimestamp(now, self.tz))
+    def _dwell(self, room, now, kind=None):
+        kind = kind if kind in self.kinds[room] else self.kinds[room][0]
+        mean, sd = stay(kind, self.days[room][kind], datetime.fromtimestamp(now, self.tz))
         value = self.rng.gauss(mean, sd)
         return max(mean * 0.1, mean - 2 * sd, min(mean + 2 * sd, value)) * MIN
 
@@ -347,9 +351,9 @@ class Engine:
         path = self._route(p.room, target)
         p.purpose, p.target = purpose, target
         if path is None:          # not reachable: stay a little longer
-            p.until = now + self._dwell(p.room, now)
+            p.until = now + self._dwell(p.room, now, p.kind)
         elif not path:
-            self._arrive(p, now)
+            self._arrive(p, now, stayed=p.kind is not None and len(self.kinds[p.room]) > 1)
         else:
             p.path = path
             self._leave(p, now)
@@ -408,17 +412,41 @@ class Engine:
         local = datetime.fromtimestamp(now, self.tz)
         rooms, weights = [], []
         for room in self._distances(p.room):
-            cfg = self.rooms[room]
-            weight = room_weight(cfg["type"], self.days[room], local)
-            private = cfg["type"] in ("bathroom", "toilet") and any(
-                o is not p and room in (o.room, o.target) for o in self.people.values())
+            # In the current room only a change to another of its types counts.
+            but = () if room != p.room else (p.kind,) if p.kind in self.kinds[room] else self.kinds[room]
+            weight = sum(self._uses(p, room, local, now, but).values())
             sleeper = any(o is not p and o.room == room and o.mode == "sleep" for o in self.people.values())
-            if cfg["type"] in ("bathroom", "toilet") and room in p.visited:
-                weight *= min(1, (now - p.visited[room]) / (120 * MIN))
-            if room != p.room and weight > 0 and not private and not sleeper:
+            if weight > 0 and not sleeper:
                 rooms.append(room)
                 weights.append(weight)
         return self.rng.choices(rooms, weights)[0] if rooms else None
+
+    def _uses(self, p, room, local, now, but=()):
+        """Weight of each type of a room for this person."""
+        result = {}
+        for kind in self.kinds[room]:
+            if kind in but:
+                continue
+            weight = room_weight(kind, self.days[room][kind], local)
+            if kind in BATH:
+                if any(o is not p and room in (o.room, o.target) for o in self.people.values()):
+                    weight = 0
+                elif room in p.visited:
+                    weight *= min(1, (now - p.visited[room]) / (120 * MIN))
+            result[kind] = weight
+        return result
+
+    def _use(self, p, now):
+        """What the person who has just arrived wants to do in the room."""
+        own = self.kinds[p.room]
+        if len(own) == 1:
+            return own[0]
+        wanted = {BED: ("bedroom",), NIGHT_RETURN: ("bedroom",), BEDPREP: BATH, WAKE: BATH, NIGHT: BATH[::-1]}.get(p.purpose, ())
+        for kind in wanted:
+            if kind in own:
+                return kind
+        uses = self._uses(p, p.room, datetime.fromtimestamp(now, self.tz), now, (p.kind,))
+        return self.rng.choices(list(uses), list(uses.values()))[0] if sum(uses.values()) > 0 else p.kind if p.kind in own else own[0]
 
     def _leave(self, p, now):
         """Deal with the light of the current room, then walk on."""
@@ -437,7 +465,7 @@ class Engine:
         p.mode, p.until = "leaving", t + 1
 
     def _enter_next(self, p, now):
-        p.room = p.path.pop(0)
+        p.room, p.kind = p.path.pop(0), None
         p.mode = "stay"
         p.transit = bool(p.path)
         if not p.transit:
@@ -447,7 +475,7 @@ class Engine:
         if self._corridor(p.room) and self._needs_light(p.room) and not self._lit(p.room):
             p.until = max(p.until, self._switch_on(p.room, now, p) + 2)
 
-    def _arrive(self, p, now):
+    def _arrive(self, p, now, stayed=False):
         p.mode, p.transit, p.target = "stay", False, None
         room = p.room
         if p.purpose == CLEAN:
@@ -463,8 +491,11 @@ class Engine:
             self._note(now, "out", p, room)
             p.mode, p.until, p.queue = "out", p.back, []
             return
-        self._note(now, "enter", p, room)
-        p.visited[room] = now
+        p.kind = self._use(p, now)
+        if not stayed:
+            self._note(now, "enter", p, room)
+        if p.kind in BATH or len(self.kinds[room]) == 1:
+            p.visited[room] = now
         self.forgotten.pop(room, None)
         if p.purpose == NIGHT_RETURN:
             p.until = now + self.rng.uniform(5, 20)
@@ -476,7 +507,7 @@ class Engine:
         elif p.purpose == NIGHT:
             p.until = now + self.rng.uniform(2, 5) * MIN
         else:
-            p.until = now + max(10, self._dwell(room, now))
+            p.until = now + max(10, self._dwell(room, now, p.kind))
             change = self._next_change(p, now)
             if change:            # nobody starts a long evening right before bedtime
                 p.until = min(p.until, change + self.rng.uniform(0, 8) * MIN)
@@ -532,7 +563,7 @@ class Engine:
     def snapshot(self):
         return {
             "now": self.now, "dark": self.dark,
-            "people": [{"id": p.id, "room": p.room, "sleep": p.mode == "sleep", "out": p.mode == "out", "until": p.until}
+            "people": [{"id": p.id, "room": p.room, "kind": p.kind, "sleep": p.mode == "sleep", "out": p.mode == "out", "until": p.until}
                        for p in self.people.values()],
             "forgotten": [r for r in self.forgotten if self._lit(r)],
             "log": list(self.log)[-60:],

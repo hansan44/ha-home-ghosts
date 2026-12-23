@@ -3,6 +3,7 @@ const $ = id => document.getElementById(id);
 const GRID = 20, GAP = 5;                  // GAP: tiles are drawn this much smaller, so connections show between them
 let D, C, live, L = I18N.en;                // bootstrap data, config, live state, texts
 let tab = "room", selected = null, selectedLink = null, connecting = false, connectFrom = null;
+let shownUse = null;                        // type whose values the room panel shows
 let view = { x: 40, y: 40, k: 1 }, saveTimer = null, saving = false, dirty = false, lampQuery = "", shownType = null, gesture = null;
 
 const t = (key, vars = {}) => (L[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k]);
@@ -113,8 +114,8 @@ function renderPlan() {
     const isDoor = r.type === "door";
     const node = el("div", { className: isDoor ? "room door" : "room", tabIndex: 0, style: tileStyle(r) },
       isDoor && svg("svg", { viewBox: "0 0 24 24", class: "icon", "aria-hidden": "true" }, svg("path", { d: "M5 21V3h14v18h2v2H3v-2zm10-9a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6z", "fill-rule": "evenodd" })),
-      el("b", { textContent: r.name }), el("small", { textContent: tileInfo(r) }), el("span", { className: "burning" }),
-      el("span", { className: "forgot" }), el("span", { className: "cover" }), el("span", { className: "tune" }), el("div", { className: "people" }), el("div", { className: "grip" }));
+      el("div", { className: "side" }, el("span", { className: "cover" }), el("span", { className: "tune" })), el("b", { textContent: r.name }), el("small", { textContent: tileInfo(r) }), el("span", { className: "burning" }),
+      el("span", { className: "forgot" }), el("div", { className: "people" }), el("div", { className: "grip" }));
     node.dataset.id = r.id;
     node.setAttribute("role", "button");
     node.onkeydown = e => {
@@ -130,7 +131,11 @@ function renderPlan() {
   renderLinks(); renderNotes(); markSelection(); applyView();
 }
 const lampCount = r => r.lamps.length === 0 ? t("n_none") : r.lamps.length === 1 ? t("n_lamp") : t("n_lamps", { n: r.lamps.length });
-const tileInfo = r => r.type === "door" ? "" : L.types[r.type] === r.name ? lampCount(r) : `${L.types[r.type]} · ${lampCount(r)}`;
+/** Every use of a room: the room itself with its first type, then the further types. Each has "type" and "days". */
+const usesOf = r => [r, ...(r.also ?? [])];
+const hasType = (r, type) => usesOf(r).some(u => u.type === type);
+const typeNames = r => usesOf(r).map(u => L.types[u.type]).join(" + ");
+const tileInfo = r => r.type === "door" ? "" : typeNames(r) === r.name ? lampCount(r) : `${typeNames(r)} · ${lampCount(r)}`;
 const tileStyle = r => `left:${r.x + GAP}px;top:${r.y + GAP}px;width:${r.w - 2 * GAP}px;height:${r.h - 2 * GAP}px`;
 const roomNode = id => document.querySelector(`.room[data-id="${id}"]`);
 
@@ -194,6 +199,7 @@ function renderLinks() {
 function tapRoom(id) {
   selectedLink = null;
   if (!connecting) {
+    if (selected !== id) shownUse = null;
     selected = id; tab = "room"; lampQuery = coverQuery = "";
     markSelection(); renderLinks(); renderPanel(); renderLive();
     $("content").scrollTop = 0;
@@ -231,7 +237,7 @@ function renderNotes() {
     if (C.persons.some(p => p.out || p.errand_percent) && !C.rooms.some(r => r.type === "door")) notes.push(t("warn_door"));
     if (!C.persons.length) notes.push(t("warn_person"));
     if (!C.rooms.some(r => r.lamps.length)) notes.push(t("warn_lamps"));
-    if (C.persons.length && !C.rooms.some(r => r.type === "bedroom")) notes.push(t("warn_bed"));
+    if (C.persons.length && !C.rooms.some(r => hasType(r, "bedroom"))) notes.push(t("warn_bed"));
   }
   $("notes").replaceChildren(...notes.map(n => el("p", { textContent: n })));
 }
@@ -384,6 +390,23 @@ function renderPanel() {
   $("content").replaceChildren(...content);
 }
 
+/** One or several types of a room. */
+function typeRows(r, update) {
+  const uses = usesOf(r), taken = uses.map(u => u.type), all = Object.keys(D.types).filter(k => k !== "door"), choices = own => all.filter(k => k === own || !taken.includes(k)).map(k => [k, L.types[k]]);
+  const rows = uses.map((u, i) => el("div", { className: "type-row" },
+    Object.assign(select(choices(u.type), u.type, v => {
+      u.type = v;
+      if (u.days) u.days = { ...copyDays(typeDays(v)), ...copyDays(u.days) };   // the other kind of type needs curve or usage
+      shownUse = v; update();
+    }), { ariaLabel: t("type") }),
+    uses.length > 1 ? el("button", { className: "danger", textContent: "×", title: t("remove"), "aria-label": `${t("remove")}: ${L.types[u.type]}`, onclick: () => {
+      if (i) r.also.splice(i - 1, 1);
+      else { const next = r.also.shift(); r.type = next.type; r.days = next.days; }
+      shownUse = null; update();
+    } }) : ""));
+  const more = uses.length < 6 ? Object.assign(select([["", t("type_add")], ...choices()], "", v => { if (v) { (r.also ??= []).push({ type: v, days: null }); shownUse = v; update(); } }), { ariaLabel: t("type_add") }) : "";
+  return [el("div", { className: "field" }, el("span", { textContent: t("type") }), ...rows, more, el("em", { textContent: t(uses.length > 1 ? "types_several" : "type_add_h") }))];
+}
 function deleteRoom(r) {
   if (!confirm(t("del_room_q", { room: r.name }))) return;
   C.rooms = C.rooms.filter(x => x.id !== r.id);
@@ -409,7 +432,8 @@ function roomPanel() {
   const connections = [el("h3", { textContent: t("connections") }), ...(linked.length ? linked : [el("p", { className: "hint", textContent: t("no_connections") })]),
     el("p", {}, el("button", { className: "danger", textContent: t(r.type === "door" ? "del_door" : "del_room"), title: t("del_room_key"), onclick: () => deleteRoom(r) }))];
   if (r.type === "door") return [field(t("name"), text(r, "name", refreshTile)), el("p", { className: "hint", textContent: t("door_h") }), ...connections];
-  const days = r.days ?? copyDays(typeDays(r.type));
+  const uses = usesOf(r), use = uses.find(u => u.type === shownUse) ?? r, one = uses.length === 1;
+  const days = use.days ?? copyDays(typeDays(use.type));
   const forget = el("input", { type: "number", min: 0, max: 100, inputMode: "numeric", value: r.forget ?? "", placeholder: t("forget_general", { n: C.settings.forget_percent }),
     onchange: e => { const v = e.target.valueAsNumber; r.forget = Number.isFinite(v) ? Math.min(100, Math.max(0, Math.round(v))) : null; e.target.value = r.forget ?? ""; changed(); } });
   const list = el("div");
@@ -419,15 +443,13 @@ function roomPanel() {
   fillLamps();
   return [
     field(t("name"), text(r, "name", refreshTile)),
-    field(t("type"), select(Object.keys(D.types).filter(k => k !== "door").map(k => [k, L.types[k]]), r.type, v => {
-      r.type = v;
-      if (r.days) r.days = { ...copyDays(typeDays(v)), ...copyDays(r.days) };   // the other kind of type needs curve or usage
-      changed(); refreshTile(); renderPanel(); })),
+    ...typeRows(r, () => { changed(); refreshTile(); renderPanel(); }),
     el("h3", { textContent: t("room_use") }),
-    el("label", { className: "check" }, el("input", { type: "checkbox", checked: !!r.days, onchange: e => { r.days = e.target.checked ? copyDays(typeDays(r.type)) : null; changed(); renderPanel(); } }),
-      el("span", {}, t("own_values"), el("span", { className: "hint", textContent: t(r.days ? "own_values_on" : "own_values_off", { type: L.types[r.type] }) }))),
-    ...daysEditor(r.type, days, changed, { disabled: !r.days, counts: x => x === r }),
-    r.days ? null : el("p", {}, el("button", { textContent: t("edit_type", { type: L.types[r.type] }), onclick: () => { shownType = r.type; tab = "types"; renderPanel(); $("content").scrollTop = 0; } })),
+    one ? null : el("div", { className: "chips uses", role: "group", "aria-label": t("type") }, ...uses.map(u => el("button", { textContent: L.types[u.type], "aria-pressed": u === use, onclick: () => { shownUse = u.type; renderPanel(); } }))),
+    el("label", { className: "check" }, el("input", { type: "checkbox", checked: !!use.days, onchange: e => { use.days = e.target.checked ? copyDays(typeDays(use.type)) : null; changed(); renderPanel(); } }),
+      el("span", {}, t("own_values"), el("span", { className: "hint", textContent: t(use.days ? "own_values_on" : "own_values_off", { type: L.types[use.type] }) }))),
+    ...daysEditor(use.type, days, changed, { disabled: !use.days, counts: x => x === use }),
+    use.days ? null : el("p", {}, el("button", { textContent: t("edit_type", { type: L.types[use.type] }), onclick: () => { shownType = use.type; tab = "types"; renderPanel(); $("content").scrollTop = 0; } })),
     el("label", { className: "check" }, el("input", { type: "checkbox", checked: r.windowless, onchange: e => { r.windowless = e.target.checked; changed(); } }),
       el("span", {}, t("windowless"), el("span", { className: "hint", textContent: t("windowless_h") }))),
     field(t("forget_here"), forget, t("forget_here_h")),
@@ -535,13 +557,13 @@ function usageEditor(data, onchange, { disabled = false, counts }) {
 
   function share(hour) {
     let mine = 0, all = 0;
-    for (const r of C.rooms) {
-      if (r.type === "door") continue;
-      const w = roomWeight(r.type, counts(r) ? data : r.days ?? typeDays(r.type), main(), hour);
+    const uses = C.rooms.filter(r => r.type !== "door").flatMap(usesOf);
+    for (const u of uses) {
+      const w = roomWeight(u.type, counts(u) ? data : u.days ?? typeDays(u.type), main(), hour);
       all += w;
-      if (counts(r)) mine += w;
+      if (counts(u)) mine += w;
     }
-    return all && C.rooms.some(counts) ? Math.round(mine / all * 100) : null;
+    return all && uses.some(counts) ? Math.round(mine / all * 100) : null;
   }
   function pick(days) { picked.days = days.sort(); active = hover = null; draw(); }
 
@@ -770,9 +792,9 @@ const copyDays = days => structuredClone(Object.fromEntries(["mean", "sd", "usag
 const typeDays = type => C.types[type] ?? D.types[type];
 
 function typesPanel() {
-  const used = new Set(C.rooms.map(r => r.type)), all = Object.keys(D.types).filter(k => k !== "door");
+  const used = new Set(C.rooms.flatMap(r => usesOf(r).map(u => u.type))), all = Object.keys(D.types).filter(k => k !== "door");
   if (!shownType) shownType = all.find(k => used.has(k)) ?? all[0];
-  const type = shownType, rooms = C.rooms.filter(r => r.type === type), names = list => list.map(r => r.name).join(", ");
+  const type = shownType, rooms = C.rooms.flatMap(r => usesOf(r).filter(u => u.type === type).map(u => ({ name: r.name, days: u.days }))), names = list => list.map(r => r.name).join(", ");
   const follow = rooms.filter(r => !r.days), own = rooms.filter(r => r.days);
   const days = copyDays(typeDays(type));
   const reset = el("button", { textContent: t("reset_type"), disabled: !C.types[type], onclick: () => { delete C.types[type]; changed(); renderPanel(); } });
@@ -780,7 +802,7 @@ function typesPanel() {
     learnButton(),
     el("p", { className: "hint", textContent: t("types_h") }),
     field(t("type"), select([...all.filter(k => used.has(k)), ...all.filter(k => !used.has(k))].map(k => [k, L.types[k]]), type, v => { shownType = v; renderPanel(); })),
-    ...daysEditor(type, days, () => { C.types[type] = days; reset.disabled = false; changed(); }, { counts: r => r.type === type && !r.days }),
+    ...daysEditor(type, days, () => { C.types[type] = days; reset.disabled = false; changed(); }, { counts: u => u.type === type && !u.days }),
     el("p", { className: "hint", textContent: follow.length ? t("applies_to", { rooms: names(follow) }) : t("applies_none") }),
     own.length ? el("p", { className: "hint", textContent: t("own_values_in", { rooms: names(own) }) }) : null,
     el("p", {}, reset),
@@ -844,7 +866,7 @@ function spotBeside(r, w, h) {
 }
 function makeRoom(name, type, extra = {}) {
   const w = 180, h = 120;
-  const r = { id: newId(), name, type, ...freeSpot(w, h), w, h, days: null, windowless: false, area_id: null, lamps: [], ...extra };
+  const r = { id: newId(), name, type, ...freeSpot(w, h), w, h, days: null, windowless: false, area_id: null, lamps: [], also: [], ...extra };
   C.rooms.push(r);
   return r;
 }
@@ -858,7 +880,7 @@ $("add-room").onclick = () => {
 };
 $("add-door").onclick = () => {
   setConnecting(false);
-  const halls = C.rooms.filter(r => r.type === "hallway"), size = { w: 120, h: 80 };
+  const halls = C.rooms.filter(r => hasType(r, "hallway")), size = { w: 120, h: 80 };
   const hall = halls.find(r => /eingang|entr|diele|vestib/i.test(r.name)) ?? halls[0];
   const door = makeRoom(L.types.door, "door", { ...size, ...((hall && spotBeside(hall, size.w, size.h)) || freeSpot(size.w, size.h)) });
   if (hall) C.links.push({ a: door.id, b: hall.id });

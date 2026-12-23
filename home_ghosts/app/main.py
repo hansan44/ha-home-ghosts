@@ -430,6 +430,7 @@ class App:
             "on": [e for e in lamps if on(e)],
             "shutters": {"on": self.shutters.on, "helper": self.shutters.helper},
             "closed": {c: closed(c) for r in self.config["rooms"] for c in r["covers"]},
+            "moving": {} if self.preview else self.covers.moving(),
             "music": {"on": self.music.on, "helper": self.music.helper, "playing": {r: s["name"] for r, s in engine.music.playing.items()} if engine else {}},
             "paused": sorted(self.guard.paused),
             "missing": [e for e in lamps if self.ha.connected and self.ha.on(e) is None],

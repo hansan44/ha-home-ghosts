@@ -8,7 +8,7 @@
 2. **Import areas** lists your Home Assistant areas; those you choose become tiles with their lamps. Switches are listed too, since they often operate the ceiling light; tick only those that switch a lamp. Add more rooms with **+ Room**. The Delete key or the button in its panel deletes the selected room.
 3. Drag the tiles so they resemble your home. The corner at the bottom right changes the size.
 4. **Connect rooms**: tap two neighbouring rooms. People only walk along these connections. To remove one, tap it in the gap between the tiles or use the list in the room panel.
-5. Tap a room to check its type and choose lamps. Ceiling lights behind a wall switch are often `switch` entities; the search finds them.
+5. Tap a room to check its type and choose lamps. An open or shared room can have several types, such as living room and kitchen. Ceiling lights behind a wall switch are often `switch` entities; the search finds them.
 6. Set up **People** with their usual times.
 7. Optional: add the **front door**, place and connect it, and let people go out (work, errands) under **People**.
 8. Start the **preview** to see the result in fast motion. It never switches a real lamp.
@@ -113,11 +113,14 @@ The sensors can be switched off there. They come from the app directly, without 
 
 **Animated ghosts** shows what the people are up to: cooking, reading, watching TV, sleeping. It is only for the eye and has no influence on the simulation.
 
+The **window** in a tile shows how far each shutter of the room is down, an arrow the direction while it moves. The **speaker** beats while music is playing; point at it to see what.
+
 **Show which lamps are on** lists their names in the tile of the room. The name of the room is left out of them. If there are more than fit, a number such as *+2* follows; make the tile larger to see all.
 
 ## How people behave
 
 - They pick rooms by the **frequency curves**. How long they stay follows the curve for the **length of stay** at the time they come in, ± variation. **Types** holds these values for all rooms of a type; a room can have **own values** instead.
+- A room with **several types** is used in each of these ways, as often and as long as its type says. Somebody may change from one to another without leaving the room. Learning cannot tell from the lamps what somebody does there; it adjusts the room as a whole and keeps the proportions.
 - A curve shows, for each weekday, how often a room is used in the course of the day. Only the comparison with other rooms counts: if all curves are high, nothing changes. Twice the height means about four times as many visits. The line below the curve tells which share of moves leads to the room.
 - Bedrooms, bathrooms, toilets, hallways and stairs have no curve. Hallways and stairs are used on the way to other rooms. Sleeping follows the times of the people, and they visit the bathroom after getting up, before bed and sometimes at night. A simple table sets how often they go there in between.
 - **Copy to other days** transfers frequency and stay of one weekday to others.
@@ -150,7 +153,7 @@ Existing automations (motion sensors, "everything off") keep running unless you 
 2. **Bereiche übernehmen** listet deine Home-Assistant-Bereiche auf; aus den gewählten werden Kacheln mit ihren Lampen. Auch Schalter stehen in der Liste, denn oft hängt das Deckenlicht daran; hake nur an, was eine Lampe schaltet. Weitere Räume mit **+ Raum**. Die Entf-Taste oder der Knopf im Raum-Panel löscht den ausgewählten Raum.
 3. Kacheln so ziehen, dass sie deiner Wohnung ähneln. Die Ecke unten rechts ändert die Größe.
 4. **Räume verbinden**: zwei benachbarte Räume antippen. Personen laufen nur entlang dieser Verbindungen. Zum Entfernen die Verbindung im Spalt zwischen den Kacheln antippen oder die Liste im Raum-Panel nutzen.
-5. Raum antippen, Typ prüfen und Lampen auswählen. Deckenlichter hinter einem Wandschalter sind oft `switch`-Entitäten; die Suche findet sie.
+5. Raum antippen, Typ prüfen und Lampen auswählen. Ein offener oder doppelt genutzter Raum kann mehrere Typen haben, etwa Wohnzimmer und Küche. Deckenlichter hinter einem Wandschalter sind oft `switch`-Entitäten; die Suche findet sie.
 6. Unter **Personen** die üblichen Zeiten einstellen.
 7. Optional: die **Haustür** anlegen, platzieren und verbinden und Personen unter **Personen** rausgehen lassen (Arbeit, spontane Wege).
 8. Mit der **Vorschau** das Ergebnis im Zeitraffer ansehen. Sie schaltet nie eine echte Lampe.
@@ -237,11 +240,14 @@ Die Sensoren lassen sich dort abschalten. Sie kommen direkt von der App, ohne In
 
 **Animierte Geister** zeigt, was die Personen gerade tun: kochen, lesen, fernsehen, schlafen. Das ist nur fürs Auge und hat keinen Einfluss auf die Simulation.
 
+Das **Fenster** in einer Kachel zeigt, wie weit jeder Rollladen des Raums unten ist, ein Pfeil die Richtung während der Fahrt. Der **Lautsprecher** wippt, solange Musik läuft; zeig darauf, um zu sehen, welche.
+
 **Brennende Lampen anzeigen** listet ihre Namen in der Kachel des Raums auf. Der Raumname wird dabei weggelassen. Passen nicht alle hinein, folgt eine Zahl wie *+2*; zieh die Kachel größer, um alle zu sehen.
 
 ## So verhalten sich die Personen
 
 - Sie wählen Räume nach den **Häufigkeitskurven**. Wie lange sie bleiben, folgt der Kurve für die **Aufenthaltsdauer** zur Uhrzeit des Hereinkommens, ± Schwankung. Unter **Typen** stehen diese Werte für alle Räume eines Typs; ein Raum kann stattdessen **eigene Werte** haben.
+- Ein Raum mit **mehreren Typen** wird auf jede dieser Arten genutzt, so oft und so lange, wie es der Typ vorgibt. Man kann auch von einer zur anderen wechseln, ohne den Raum zu verlassen. Was jemand dort tut, verraten die Lampen beim Lernen nicht; angepasst wird der Raum als Ganzes, die Anteile bleiben.
 - Eine Kurve zeigt je Wochentag, wie oft ein Raum im Tagesverlauf genutzt wird. Es zählt nur der Vergleich mit anderen Räumen: Sind alle Kurven hoch, ändert sich nichts. Doppelte Höhe heißt etwa viermal so viele Besuche. Die Zeile unter der Kurve nennt den Anteil der Raumwechsel, die hierher führen.
 - Schlafzimmer, Bad, WC, Flure und Treppen haben keine Kurve. Flure und Treppen werden auf dem Weg in andere Räume benutzt. Geschlafen wird nach den Zeiten der Personen; ins Bad geht es nach dem Aufstehen, vor dem Schlafengehen und manchmal nachts. Eine einfache Tabelle legt fest, wie oft sie zwischendurch genutzt werden.
 - **Auf andere Tage kopieren** überträgt Häufigkeit und Aufenthalt eines Wochentags auf andere.
