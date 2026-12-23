@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.1
+
+- The tile of a room lists the lamps that are on, by name. Can be switched off under Settings → Appearance
+
 ## 0.11.0
 
 - **Music**, a new module with its own switch: rooms can have a speaker that plays the playlists or radio stations you chose while somebody is there. Share of visits, volume, quiet hours and more under Settings

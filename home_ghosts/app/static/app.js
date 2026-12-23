@@ -113,7 +113,7 @@ function renderPlan() {
     const isDoor = r.type === "door";
     const node = el("div", { className: isDoor ? "room door" : "room", tabIndex: 0, style: tileStyle(r) },
       isDoor && svg("svg", { viewBox: "0 0 24 24", class: "icon", "aria-hidden": "true" }, svg("path", { d: "M5 21V3h14v18h2v2H3v-2zm10-9a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6z", "fill-rule": "evenodd" })),
-      el("b", { textContent: r.name }), el("small", { textContent: tileInfo(r) }),
+      el("b", { textContent: r.name }), el("small", { textContent: tileInfo(r) }), el("span", { className: "burning" }),
       el("span", { className: "forgot" }), el("span", { className: "cover" }), el("span", { className: "tune" }), el("div", { className: "people" }), el("div", { className: "grip" }));
     node.dataset.id = r.id;
     node.setAttribute("role", "button");
@@ -136,6 +136,7 @@ const roomNode = id => document.querySelector(`.room[data-id="${id}"]`);
 
 function placeRoom(r) {
   roomNode(r.id).style.cssText = tileStyle(r);
+  renderTile(r);
   renderLinks();
 }
 function markSelection() {
@@ -338,15 +339,18 @@ function renderLive() {
   $("pv-hint").textContent = running && sim ? `${weekday(sim.now, "short", D.time_zone)} ${clock(sim.now)} · ${t("preview_on")}` : t("preview_hint");
   $("status").textContent = !live.connected ? t("st_offline") : !live.enabled ? t(live.shutters.on && hasCovers() || live.music.on && hasMusic() ? "st_shutters" : "st_off")
     : running || !sim ? "" : t(sim.dark ? "st_dark" : "st_light");
-  for (const r of C.rooms) {
-    const node = roomNode(r.id);
-    if (!node) continue;
-    node.classList.toggle("lit", r.lamps.some(l => on.has(l.entity_id)));
-    node.querySelector(".forgot").textContent = sim?.forgotten.includes(r.id) ? t("forgotten") : "";
-    const here = (sim?.people ?? []).filter(p => p.room === r.id).map(p => [p, C.persons.find(c => c.id === p.id)]).filter(x => x[1]);
-    drawPeople(node.querySelector(".people"), here, r);
-  }
+  for (const r of C.rooms) renderTile(r, on);
   if (tab === "log") renderLog();
+}
+function renderTile(r, on = new Set(live.on)) {
+  const node = roomNode(r.id), sim = live.sim;
+  if (!node) return;
+  const burning = r.lamps.filter(l => on.has(l.entity_id));
+  node.classList.toggle("lit", burning.length > 0);
+  node.querySelector(".forgot").textContent = sim?.forgotten.includes(r.id) ? t("forgotten") : "";
+  const here = (sim?.people ?? []).filter(p => p.room === r.id).map(p => [p, C.persons.find(c => c.id === p.id)]).filter(x => x[1]);
+  drawPeople(node.querySelector(".people"), here, r);
+  drawLamps(node, r, C.settings.tile_lamps ? burning : [], here.length);
 }
 
 /* ---------- side panel ---------- */

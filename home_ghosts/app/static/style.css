@@ -65,9 +65,12 @@ main { flex: 1; display: flex; min-height: 0; }
 .room.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 .room.target { border-style: dashed; border-color: var(--accent); }
 .connecting .room { cursor: crosshair; }
-.room b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room b { display: block; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .room small { color: var(--muted); display: block; }
 .room.lit small { color: inherit; }
+.room.named small { display: none; }
+.room .burning { display: block; font-size: 12px; line-height: 15px; overflow-wrap: anywhere; }
+.room:has(.tune:not(:empty)) .burning::before { content: ""; float: right; width: 16px; height: 15px; }
 .room .forgot { font-size: 12px; font-weight: 600; }
 .room .people { position: absolute; left: 8px; right: 22px; bottom: 6px; display: flex; flex-wrap: wrap; gap: 3px 8px; }
 .who { display: flex; align-items: center; gap: 4px; }
@@ -210,7 +213,8 @@ progress { width: 100%; height: 12px; accent-color: var(--accent); }
 .who:has(.scene) { flex-direction: column; gap: 0; }
 .who:has(.scene) .left { line-height: 14px; }
 .tight .scene { width: 42px; height: 30px; }
-.room .people.tight { gap: 2px; }
+.room .people.tight { gap: 2px; bottom: 3px; }
+.tight .who:has(.scene) .left { font-size: 11px; line-height: 12px; }
 .scene * { transform-box: fill-box; transform-origin: center; }
 .scene [transform] { transform-box: view-box; transform-origin: 0 0; }
 .g-skin { fill: var(--c); }

@@ -173,6 +173,7 @@ FLAGS = {
     "shutter_drive": True,        # people move the shutters
     "pause_automations": False,   # automations that switch off the lamps of the simulation
     "ghost_animation": True,      # only for the eye
+    "tile_lamps": True,           # names of the lamps that are on in the floor plan
     "music_shuffle": True,
     "publish_entities": True,     # sensors in Home Assistant
 }

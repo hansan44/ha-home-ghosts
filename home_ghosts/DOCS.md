@@ -113,6 +113,8 @@ The sensors can be switched off there. They come from the app directly, without 
 
 **Animated ghosts** shows what the people are up to: cooking, reading, watching TV, sleeping. It is only for the eye and has no influence on the simulation.
 
+**Show which lamps are on** lists their names in the tile of the room. The name of the room is left out of them. If there are more than fit, a number such as *+2* follows; make the tile larger to see all.
+
 ## How people behave
 
 - They pick rooms by the **frequency curves**. How long they stay follows the curve for the **length of stay** at the time they come in, ± variation. **Types** holds these values for all rooms of a type; a room can have **own values** instead.
@@ -233,6 +235,8 @@ Die Sensoren lassen sich dort abschalten. Sie kommen direkt von der App, ohne In
 **Optionen → Darstellung**: das Violett der App, eine eigene Farbe oder **aus Home Assistant**. Letzteres folgt dem Theme im Benutzerprofil dessen, der gerade schaut, auch hell und dunkel. Sehr blasse oder dunkle Farben werden so weit verstärkt, dass alles lesbar bleibt.
 
 **Animierte Geister** zeigt, was die Personen gerade tun: kochen, lesen, fernsehen, schlafen. Das ist nur fürs Auge und hat keinen Einfluss auf die Simulation.
+
+**Brennende Lampen anzeigen** listet ihre Namen in der Kachel des Raums auf. Der Raumname wird dabei weggelassen. Passen nicht alle hinein, folgt eine Zahl wie *+2*; zieh die Kachel größer, um alle zu sehen.
 
 ## So verhalten sich die Personen
 

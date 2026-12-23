@@ -55,7 +55,7 @@ function lookSettings() {
   return [
     el("h3", { textContent: t("look") }),
     field(t("color_source"), select(["own", "custom", "ha"].map(k => [k, t("color_" + k)]), s.color_source, v => { s.color_source = v; applyColors(); changed(); fill(); })), box,
-    flag("ghost_animation", renderLive),
+    flag("ghost_animation", renderLive), flag("tile_lamps", renderLive),
   ];
 }
 
@@ -126,8 +126,9 @@ const hourOf = ts => +new Date(ts * 1000).toLocaleTimeString("en-GB", { hour: "2
 const shortName = (c, max) => ([...c.name.trim()][0]?.toUpperCase() ?? "") + (/\d+$/.exec(c.name)?.[0] ?? "").slice(0, max);
 
 /** The people in a room. Existing nodes stay, or their animations would start over with every message. */
+const narrow = (r, people) => r.h < 120 || people * 66 > r.w - 25;
 function drawPeople(box, here, r) {
-  box.classList.toggle("tight", r.h < 120 || here.length * 66 > r.w - 25);
+  box.classList.toggle("tight", narrow(r, here.length) || !!box.crowded);
   const old = new Map([...box.children].map(n => [n.dataset.key, n]));
   const nodes = here.map(([p, c]) => {
     const act = C.settings.ghost_animation ? activity(p, r) : p.sleep ? "plain sleep" : p.out ? "plain out" : "plain", key = `${p.id} ${act}`, left = countdown(p.until - live.sim.now);
@@ -156,4 +157,35 @@ function drawPeople(box, here, r) {
   // Only touch what has changed: a node that is inserted again starts its animations over.
   for (const n of [...box.children]) if (!nodes.includes(n)) n.remove();
   nodes.forEach((n, i) => { if (box.children[i] !== n) box.insertBefore(n, box.children[i] ?? null); });
+}
+
+/* ---------- lamps that are on ---------- */
+/** "Ceiling light kitchen" in the kitchen is just "Ceiling light", unless next to nothing is left. */
+function shortLamp(name, roomName) {
+  const at = name.toLowerCase().indexOf(roomName.toLowerCase()), letter = /[\p{L}\p{N}]/u;
+  if (at < 0 || !roomName || letter.test(name[at - 1] ?? "") || letter.test(name[at + roomName.length] ?? "")) return name;
+  const rest = `${name.slice(0, at)} ${name.slice(at + roomName.length)}`.replace(/\s+/g, " ").replace(/^[\s\-–:,|/()]+|[\s\-–:,|/()]+$/g, "");
+  return /\p{L}{3}/u.test(rest) ? rest : name;
+}
+/** Takes the place of the line with the number of lamps. If space is short, the ghosts get smaller first, then the list. */
+function drawLamps(node, r, burning, people) {
+  const box = node.querySelector(".burning"), ghosts = node.querySelector(".people"), full = burning.map(l => lampName(l.entity_id));
+  const names = full.map(n => shortLamp(n, r.name));
+  const key = JSON.stringify([names, r.name, r.w, r.h, people, C.settings.ghost_animation, node.querySelector(".forgot").textContent, !!node.querySelector(".tune").textContent]);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  node.classList.toggle("named", names.length > 0);
+  box.title = full.join(", ");
+  ghosts.crowded = false;
+  ghosts.classList.toggle("tight", narrow(r, people));
+  box.textContent = names.join(", ");
+  if (!names.length) return;
+  const last = node.querySelector(".forgot");
+  const fits = () => (last.textContent ? last : box).getBoundingClientRect().bottom <= (people ? ghosts : node).getBoundingClientRect()[people ? "top" : "bottom"] + 1;
+  if (fits()) return;
+  if (people) {
+    ghosts.crowded = true;
+    ghosts.classList.add("tight");
+  }
+  for (let n = names.length - 1; n > 0 && !fits(); n--) box.textContent = `${names.slice(0, n).join(", ")} +${names.length - n}`;
 }
