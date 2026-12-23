@@ -213,11 +213,29 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         boot = await (await self.http.get("/api/bootstrap")).json()
         offered = {c["entity_id"] for c in boot["covers"]}
         self.assertTrue({"cover.living", "cover.kitchen"} <= offered and not offered & {"cover.garage", "cover.car"})
-        self.assertEqual(boot["live"]["closed"], {"cover.living": True, "cover.kitchen": True, "cover.garage": None})
+        self.assertEqual(boot["live"]["closed"], {"cover.living": 100, "cover.kitchen": 100, "cover.garage": None})
         r = await self.http.post("/api/switch", json={"on": False, "part": "shutters"})
         self.assertEqual(r.status, 200)
         await until(lambda: self.app.engine is None)
         self.assertEqual(self.ha.states["cover.living"]["state"], "closed")                           # stays as it is
+
+    async def test_shutters_can_be_closed_partly(self):
+        with mock.patch("shutters.elevation", lambda *a: 0):
+            await self.with_shutters(shutter_partial_percent=100, shutter_partial_from=70, shutter_partial_to=80)
+            self.ha.states["cover.living"]["attributes"]["supported_features"] = 15           # the kitchen cannot stop on the way
+            await self.ha.set("cover.living", "open")
+            self.assertIsNone(self.app.shutters.helper)                    # switched on before there is a helper
+            await self.http.post("/api/switch", json={"on": True, "part": "shutters"})
+            await until(lambda: self.app.shutters.helper)
+            await until(lambda: self.ha.states[self.app.shutters.helper]["state"] == "on")
+            await until(lambda: len(self.moved()) >= 2, 100)
+            await asyncio.sleep(1.5)
+        moved = dict(self.moved())
+        self.assertEqual(len(self.moved()), 2)
+        self.assertTrue(20 <= moved["cover.living"] <= 30, moved)          # Home Assistant: percent open
+        self.assertIs(moved["cover.kitchen"], False)
+        self.assertEqual(self.app.live()["closed"]["cover.living"], 100 - moved["cover.living"])
+        self.assertEqual(self.app.covers.wanted, {})                       # arrived, no second command
 
     async def test_no_light_behind_closed_shutters(self):
         await self.with_shutters(shutter_drive=False)

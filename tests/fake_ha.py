@@ -19,7 +19,7 @@ COVERS = (("wohnzimmer", "Rollladen Wohnzimmer", "shutter"), ("terrasse", "Rolll
 class FakeHA:
     def __init__(self):
         self.states = {e: {"entity_id": e, "state": "off", "attributes": {"friendly_name": n}} for e, (n, _) in LAMPS.items()}
-        self.states.update({f"cover.{e}": {"entity_id": f"cover.{e}", "state": "open", "attributes": {"friendly_name": n, "device_class": k}} for e, n, k in COVERS})
+        self.states.update({f"cover.{e}": {"entity_id": f"cover.{e}", "state": "open", "attributes": {"friendly_name": n, "device_class": k, "supported_features": 15 if k else 11, "current_position": 100}} for e, n, k in COVERS})
         self.helpers, self.clients, self.calls = [], {}, []
         self.ignore = {}          # entity -> number of commands that get lost
         self.helper_ready = True
@@ -85,6 +85,13 @@ class FakeHA:
             return {"automation": self.related[m["item_id"]]} if m["item_id"] in self.related else {}
         elif kind == "call_service":
             entity, on = m["target"]["entity_id"], m["service"] in ("turn_on", "open_cover")
+            if m["service"] == "set_cover_position":
+                self.calls.append((entity, m["service_data"]["position"]))
+                self.states[entity]["attributes"]["current_position"] = m["service_data"]["position"]
+                await self.set(entity, "open")
+                return None
+            if entity.startswith("cover."):
+                self.states[entity]["attributes"]["current_position"] = 100 if on else 0
             self.calls.append((entity, on))
             if self.ignore.get(entity, 0) > 0:
                 self.ignore[entity] -= 1

@@ -160,6 +160,9 @@ SETTINGS = {  # key: (default, min, max)
     "shutter_sun": (-3, -18, 20),
     "shutter_delay": (45, 0, 240),
     "shutter_skip_percent": (10, 0, 100),
+    "shutter_partial_percent": (0, 0, 100),   # how often they are not closed completely ...
+    "shutter_partial_from": (70, 10, 95),     # ... but only this far
+    "shutter_partial_to": (90, 10, 95),
 }
 FLAGS = {
     "shutter_light": True,        # no light in rooms that are completely covered

@@ -45,13 +45,23 @@ function shutterSettings() {
     ...(hasCovers() ? [
       el("p", { className: "hint", textContent: t("shutters_h") }),
       flag("shutter_light"), flag("shutter_drive", renderPanel),
-      ...(s.shutter_drive ? [f("shutter_sun", -18, 20), f("shutter_delay", 0, 240), f("shutter_skip_percent", 0, 100)] : []),
+      ...(s.shutter_drive ? [f("shutter_sun", -18, 20), f("shutter_delay", 0, 240), f("shutter_skip_percent", 0, 100), ...partialSettings()] : []),
       el("div", { className: "field" }, el("span", { textContent: t("entity") }), el("code", { id: "shutter-entity", textContent: live.shutters.helper || t("entity_none") })),
     ] : [el("p", { className: "hint", textContent: t(D.covers.length ? "shutters_choose" : "shutters_none") })]),
     el("h3", { textContent: t("automations") }),
     flag("pause_automations"),
     el("div", { id: "automations" }, automationList()),
   ];
+}
+/** Closing only part of the way, so some light still shows. */
+function partialSettings() {
+  const s = C.settings, box = el("div"), chosen = C.rooms.flatMap(r => r.covers ?? []), fixed = D.covers.filter(c => chosen.includes(c.entity_id) && !c.adjustable).map(c => c.name);
+  const fill = () => box.replaceChildren(...(s.shutter_partial_percent > 0 ? [
+    el("div", { className: "row" }, field(t("shutter_partial_from"), number(s, "shutter_partial_from", 10, 95)), field(t("shutter_partial_to"), number(s, "shutter_partial_to", 10, 95))),
+    el("p", { className: "hint", textContent: t("shutter_partial_range_h") }),
+    fixed.length ? el("p", { className: "hint", textContent: t("shutter_fixed", { covers: fixed.join(", ") }) }) : ""] : []));
+  fill();
+  return [field(t("shutter_partial_percent"), number(s, "shutter_partial_percent", 0, 100, 1, fill), t("shutter_partial_percent_h")), box];
 }
 function automationList() {
   if (!automations) return el("button", { textContent: t("auto_show"), onclick: loadAutomations });
@@ -84,12 +94,13 @@ function liveShutters() {
   for (const r of C.rooms) {
     const badge = roomNode(r.id)?.querySelector(".cover"), states = (r.covers ?? []).map(c => live.closed[c]);
     if (!badge) continue;
-    const state = !states.length ? "" : states.every(s => s === true) ? "closed" : states.every(s => s == null) ? "unknown" : states.some(s => s === true) ? "partly" : "open";
+    const state = !states.length ? "" : states.every(s => s === 100) ? "closed" : states.every(s => s == null) ? "unknown" : states.some(s => s > 10) ? "partly" : "open";
+    const about = state === "partly" ? `${t("cover_partly")}: ${states.map(s => s == null ? "–" : `${s} %`).join(", ")}` : state ? t("cover_" + state) : "";
+    badge.title = about;
     if (badge.dataset.state === state) continue;
     badge.dataset.state = state;
     badge.replaceChildren(...(state ? [svg("svg", { viewBox: "0 0 24 24", role: "img", "aria-label": t("cover_" + state) },
       svg("rect", { x: 3, y: 3, width: 18, height: 18, rx: 2, class: "frame" }), ...(state === "closed" ? [7, 11, 15, 19] : state === "partly" ? [7, 11] : [7]).map(y => svg("line", { x1: 3, x2: 21, y1: y, y2: y })))] : []));
-    badge.title = state ? t("cover_" + state) : "";
   }
   const paused = live.paused.length;
   $("paused").textContent = paused ? t("n_paused", { n: paused }) : "";

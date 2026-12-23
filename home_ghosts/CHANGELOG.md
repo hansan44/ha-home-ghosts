@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- Shutters can sometimes be closed only partly, to a random position in a range you choose, so some light still shows
+- Rooms left open in the evening are no longer closed when the setup is edited
+- Switching on while the switch entity is still being created or Home Assistant is not connected is no longer lost
+
 ## 0.8.0
 
 - **Shutters** as a separate module with a switch of its own, `input_boolean.home_ghosts_shutters`. It works with or without the lamps and is off until you switch it on

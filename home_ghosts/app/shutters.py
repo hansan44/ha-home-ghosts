@@ -19,6 +19,10 @@ SHUT = "shut"                 # purpose of a walk
 # Never garage doors, gates, doors, windows or awnings, even if the setup file says so.
 CLASSES = ("shutter", "blind", "curtain", "shade")
 TRAVEL = 120                  # seconds until a shutter should have arrived
+# Positions are percent closed (Home Assistant counts the other way round).
+OPEN, CLOSED = 0, 100
+CLOSE_ENOUGH = 5              # percent; motors do not stop exactly
+SET_POSITION = 4              # feature flag of Home Assistant
 
 
 def usable(state):
@@ -34,18 +38,20 @@ class Shutters:
         self.evening = None       # None: not known yet
         self.hold = 0.0           # until then it counts as day
         self.due = {}             # room -> time from which somebody takes care of it
-        self.moves = {}           # entity_id -> (time, closed)
+        self.moves = {}           # entity_id -> (time, position)
+        self.rooms = {}
         self.shaded_rooms = set()
 
     def update_config(self):
+        before = {i: r["covers"] for i, r in self.rooms.items()}
         self.rooms = {i: r for i, r in self.engine.rooms.items() if r["covers"]}
         known = {c for r in self.rooms.values() for c in r["covers"]}
         self.due = {r: t for r, t in self.due.items() if r in self.rooms}
         self.moves = {c: m for c, m in self.moves.items() if c in known}
         self.shaded_rooms &= set(self.rooms)
         if self.evening is not None:              # new rooms join in
-            for room in self.rooms:
-                if room not in self.due and self._to_move(room):
+            for room, r in self.rooms.items():
+                if r["covers"] != before.get(room) and room not in self.due and self._to_move(room):
                     self.due[room] = self.engine.now + self._delay()
 
     @property
@@ -64,14 +70,16 @@ class Shutters:
         """No light gets out: all shutters of the room are down and leave no gap."""
         r = self.rooms.get(room)
         return bool(self.active and self.settings["shutter_light"] and r and r["blackout"]
-                    and all(self.covers.get(c) is True for c in r["covers"]))
+                    and all(self.covers.get(c) == CLOSED for c in r["covers"]))
 
     def _target(self, cover):
         return self.moves[cover][1] if cover in self.moves else self.covers.target(cover)
 
     def _to_move(self, room, closed=None):
+        """Shutters of a room that are not yet completely closed, or not yet open."""
         closed = self.evening if closed is None else closed
-        return [c for c in self.rooms[room]["covers"] if self._target(c) not in (None, closed)]
+        targets = [(c, self._target(c)) for c in self.rooms[room]["covers"]]
+        return [c for c, at in targets if at is not None and (at < CLOSED if closed else at > OPEN + CLOSE_ENOUGH)]
 
     def _ready(self, now):
         """Rooms where it is time to do something. Sleeping people are left in peace."""
@@ -101,10 +109,10 @@ class Shutters:
         for room in [r for r, t in self.due.items() if t <= now and not self._to_move(r)]:
             del self.due[room]
         self._send(now)
-        for cover, (t, closed) in sorted(self.moves.items(), key=lambda m: m[1][0]):
+        for cover, (t, position) in sorted(self.moves.items(), key=lambda m: m[1][0]):
             if t <= now:
                 del self.moves[cover]
-                self.covers.set(cover, closed)
+                self.covers.set(cover, position)
 
     def _shade(self, now):
         for room in self.rooms:
@@ -135,16 +143,24 @@ class Shutters:
                 p.queue, p.until = [(room, SHUT), (p.room, "normal")], now
 
     # ------------------------------------------------------------- people
-    def operate(self, person, room, closed, now):
+    def operate(self, person, room, closed, now, partly=True):
         """Moves the shutters of a room one after the other. Returns when the last one starts."""
-        t = now
+        t, position, rng, s = now, CLOSED if closed else OPEN, self.engine.rng, self.settings
         covers = self._to_move(room, closed)
+        if closed and partly and rng.random() * 100 < s["shutter_partial_percent"]:
+            low, high = sorted((s["shutter_partial_from"], s["shutter_partial_to"]))
+            position = round(rng.uniform(low, high))
+        moved = set()
         for cover in covers:
-            t += self.engine.rng.uniform(1, 4)
-            self.moves[cover] = (t, closed)
+            goal = position if position in (OPEN, CLOSED) or self.covers.adjustable(cover) else CLOSED
+            if goal not in (OPEN, CLOSED) and self._target(cover) > goal - CLOSE_ENOUGH:
+                continue          # already down that far
+            t += rng.uniform(1, 4)
+            self.moves[cover] = (t, goal)
+            moved.add(goal)
         self.due.pop(room, None)
-        if covers:
-            self.engine._note(now, "shut" if closed else "unshut", person, room)
+        if moved:
+            self.engine._note(now, "unshut" if OPEN in moved else "shut" if moved == {CLOSED} else "shut_partly", person, room)
         return t
 
     def arrive(self, person, now):
@@ -158,9 +174,9 @@ class Shutters:
         return t + self.engine.rng.uniform(3, 15)
 
     def bedtime(self, person, now):
-        """Whoever goes to bed closes the bedroom, even if the sun is still up."""
+        """Whoever goes to bed closes the bedroom completely, even if the sun is still up."""
         if self.driving and person.room in self.rooms:
-            self.operate(person, person.room, True, now + self.engine.rng.uniform(5, 60))
+            self.operate(person, person.room, True, now + self.engine.rng.uniform(5, 60), partly=False)
 
     def woke(self, person, now):
         if self.driving and person.room in self.rooms and self.evening is False:
@@ -186,17 +202,17 @@ class Shutters:
 
 class VirtualShutters(dict):
     """For the preview."""
-    def __init__(self, closed=False):
+    def __init__(self, closed=False, adjustable=lambda entity: True):
         super().__init__()
-        self.initial = closed
+        self.initial, self.adjustable = CLOSED if closed else OPEN, adjustable
 
     def get(self, entity):
         return dict.get(self, entity, self.initial)
 
     target = get
 
-    def set(self, entity, closed):
-        self[entity] = closed
+    def set(self, entity, position):
+        self[entity] = position
 
 
 class RealShutters:
@@ -204,17 +220,25 @@ class RealShutters:
 
     def __init__(self, app):
         self.app, self.ha = app, app.ha
-        self.wanted = {}          # entity -> [closed, attempts, time of next check]
+        self.wanted = {}          # entity -> [position, attempts, time of next check]
         self.last = {}            # last command, for shutters that do not report their position
 
     def get(self, entity):
-        """True: closed, False: open, None: unavailable or not to be touched."""
+        """Percent closed, None: unavailable or not to be touched."""
         state = self.ha.states.get(entity)
         if not state or not usable(state) or state["state"] == "unavailable":
             return None
         if state["state"] == "unknown":
-            return self.last.get(entity, False)
-        return state["state"] == "closed"
+            return self.last.get(entity, OPEN)
+        position = state.get("attributes", {}).get("current_position")
+        if state["state"] == "closed":
+            return CLOSED
+        # Anything but "closed" lets light through, whatever the position says.
+        return min(CLOSED - 1, max(OPEN, 100 - round(position))) if isinstance(position, (int, float)) else OPEN
+
+    def adjustable(self, entity):
+        """Whether it can stop anywhere on the way."""
+        return bool((self.ha.states.get(entity, {}).get("attributes", {}).get("supported_features") or 0) & SET_POSITION)
 
     def target(self, entity):
         current = self.get(entity)
@@ -222,34 +246,37 @@ class RealShutters:
             return None
         if entity in self.wanted:
             return self.wanted[entity][0]
-        return {"closing": True, "opening": False}.get(self.ha.states[entity]["state"], current)
+        return {"closing": CLOSED, "opening": OPEN}.get(self.ha.states[entity]["state"], current)
 
-    def set(self, entity, closed):
+    def set(self, entity, position):
         if self.get(entity) is None:
             return
-        self.wanted[entity] = [closed, 1, time.time() + TRAVEL]
-        self.last[entity] = closed
-        self._send(entity, closed)
+        self.wanted[entity] = [position, 1, time.time() + TRAVEL]
+        self.last[entity] = position
+        self._send(entity, position)
 
-    def _send(self, entity, closed):
-        self.app.spawn(self._call(entity, closed))
+    def _send(self, entity, position):
+        self.app.spawn(self._call(entity, position))
 
-    async def _call(self, entity, closed):
+    async def _call(self, entity, position):
+        command = {CLOSED: {"service": "close_cover"}, OPEN: {"service": "open_cover"}}.get(
+            position, {"service": "set_cover_position", "service_data": {"position": 100 - position}})
         try:
-            await self.ha.call("call_service", domain="cover", service="close_cover" if closed else "open_cover", target={"entity_id": entity})
+            await self.ha.call("call_service", domain="cover", target={"entity_id": entity}, **command)
         except (self.ha.CommandError, ConnectionError, asyncio.TimeoutError) as err:
             LOG.warning("Moving %s failed: %s", entity, err or type(err).__name__)
 
     def check(self, now):
         for entity, entry in list(self.wanted.items()):
-            closed, attempts, due = entry
-            state = self.ha.states.get(entity, {}).get("state")
-            if state == "unknown" or self.get(entity) == closed and state not in ("opening", "closing"):
+            position, attempts, due = entry
+            state, at = self.ha.states.get(entity, {}).get("state"), self.get(entity)
+            arrived = at is not None and (at == CLOSED if position == CLOSED else abs(at - position) <= CLOSE_ENOUGH)
+            if state == "unknown" or arrived and state not in ("opening", "closing"):
                 del self.wanted[entity]
             elif due <= now:
-                if attempts >= 2 or self.get(entity) is None:
+                if attempts >= 2 or at is None:
                     LOG.warning("%s does not move, giving up", entity)
                     del self.wanted[entity]
                 else:
                     entry[1:] = [attempts + 1, now + TRAVEL]
-                    self._send(entity, closed)
+                    self._send(entity, position)

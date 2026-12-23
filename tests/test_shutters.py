@@ -29,17 +29,18 @@ class Covers(VirtualShutters):
 
     def __init__(self, engine_of, closed=False):
         super().__init__(closed)
-        self.engine_of, self.events, self.alone = engine_of, [], []
+        self.engine_of, self.events, self.alone, self.positions = engine_of, [], [], []
 
     def get(self, entity):
         return None if entity in self.broken else super().get(entity)
 
     target = get
 
-    def set(self, entity, closed):
-        super().set(entity, closed)
+    def set(self, entity, position):
+        super().set(entity, position)
         e = self.engine_of()
-        self.events.append((e.now, entity, closed))
+        self.events.append((e.now, entity, position > 0))
+        self.positions.append((e.now, entity, position))
         if not any(p.room == entity[6:-2] and p.mode not in ("sleep", "out") for p in e.people.values()):
             self.alone.append((e.now, entity))
 
@@ -107,7 +108,7 @@ class ShutterTest(unittest.TestCase):
     def test_shutters_with_gaps_or_without_the_rule_keep_the_light(self):
         for cfg in (home(blackout=False), home(shutter_light=False)):
             count = [0]
-            run(cfg, 1, (2026, 12, 10, 15), each=lambda e, now: count.__setitem__(0, count[0] + (e._lit("living") and e.shutters.covers.get("cover.living_0"))))
+            run(cfg, 1, (2026, 12, 10, 15), each=lambda e, now: count.__setitem__(0, count[0] + (e._lit("living") and e.shutters.covers.get("cover.living_0") == 100)))
             self.assertGreater(count[0], 500)
 
     def test_bedroom_in_summer_and_long_sleep(self):
@@ -147,6 +148,49 @@ class ShutterTest(unittest.TestCase):
         self.assertLess(e.log_count, 1500)
         self.assertTrue(all(p.mode in ("stay", "leaving", "sleep", "out") for p in e.people.values()))
 
+    def test_partly_closed(self):
+        lit, cfg = [0], home(shutter_partial_percent=100, shutter_partial_from=85, shutter_partial_to=60, forget_percent=30)
+
+        def check(e, now):
+            lit[0] += e._lit("living") and 60 <= e.shutters.covers.get("cover.living_0") <= 85
+        _, lamps, covers = run(cfg, 5, (2026, 12, 10, 12), each=check)
+        self.assertEqual((covers.alone, lamps.alone), ([], []))
+        for room in ("living", "kitchen", "office"):
+            moves = [p for _, c, p in covers.positions if c == f"cover.{room}_0"]
+            self.assertEqual([p > 0 for p in moves], [True, False] * 5, room)          # opens again completely
+            self.assertTrue(all(p == 0 or 60 <= p <= 85 for p in moves), moves)
+            self.assertGreater(len(set(moves)), 3)
+            both = {(round(t / 60), p) for t, c, p in covers.positions if c.startswith(f"cover.{room}") and p}
+            self.assertLessEqual(len({p for _, p in both}), 5)                           # one value per room and evening
+        self.assertGreater(lit[0], 1000)                                               # the lamps stay in use
+        self.assertIn(100, [p for _, c, p in covers.positions if c == "cover.bed_0"])  # sleeping in the dark
+
+    def test_partly_closed_sometimes_and_only_where_possible(self):
+        def levels(cfg, adjustable):
+            box = {}
+            covers = Covers(lambda: box["e"])
+            covers.adjustable = lambda c: adjustable
+            now = datetime(2026, 3, 9, 12, tzinfo=TZ).timestamp()
+            lamps = Lamps(cfg)
+            e = box["e"] = lamps.engine = Engine(cfg, lamps, TZ, LAT, LON, now, random.Random(3), covers=covers)
+            e.shutters.active = True
+            for i in range(0, 8 * 86400, 5):
+                e.step(now + i)
+            return [p for _, c, p in covers.positions if p and "living" in c]
+        some = levels(home(shutter_partial_percent=50), True)
+        self.assertTrue(100 in some and any(70 <= p <= 90 for p in some))
+        self.assertEqual(set(levels(home(shutter_partial_percent=100), False)), {100})
+
+    def test_editing_leaves_the_shutters_alone(self):
+        cfg, now, covers = home(shutter_skip_percent=100), datetime(2026, 3, 9, 16, tzinfo=TZ).timestamp(), VirtualShutters()
+        e = Engine(cfg, Lamps(cfg), TZ, LAT, LON, now, random.Random(1), covers=covers)
+        e.lamps.engine, e.shutters.active = e, True
+        for i in range(0, 6 * 3600, 2):
+            if i % 3600 == 0:
+                e.update_config(cfg, now + i)
+            e.step(now + i)
+        self.assertFalse(any(v for c, v in covers.items() if "bed" not in c), dict(covers))
+
     def test_config_change_while_running(self):
         cfg, now = home(), datetime(2026, 3, 9, 20, tzinfo=TZ).timestamp()
         covers = VirtualShutters()
@@ -169,7 +213,7 @@ class ShutterTest(unittest.TestCase):
         for kind in ("garage", "gate", "window", "door", "awning"):
             real.set(f"cover.{kind}", True)
             self.assertIsNone(real.target(f"cover.{kind}"))
-        self.assertEqual((real.get("cover.shutter"), real.target("cover.shutter"), real.get("cover.blind")), (False, True, True))
+        self.assertEqual((real.get("cover.shutter"), real.target("cover.shutter"), real.get("cover.blind")), (0, 100, 100))
 
     def test_clean_setup(self):
         cfg = normalize({"rooms": [{"id": "a", "type": "living", "covers": ["cover.x", "cover.x", "light.y", 7]}, {"id": "b", "type": "door", "covers": ["cover.z"]}, {"id": "c", "covers": ["cover.x"]}],

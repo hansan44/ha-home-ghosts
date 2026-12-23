@@ -104,6 +104,7 @@ class Switch:
         self.key_on, self.key_helper = f"{prefix}enabled", f"{prefix}helper"
         self.on = bool(app.state.get(self.key_on))
         self.helper = None        # entity_id
+        self.wish = None          # switched while there was no helper to pass it on to
         self.needed = lambda: True
 
     async def find(self):
@@ -122,7 +123,10 @@ class Switch:
         self.helper = next((e["entity_id"] for e in registry
                             if e["platform"] == "input_boolean" and e["unique_id"] == item), f"input_boolean.{item}")
         LOG.info("Switch entity: %s", self.helper)
-        self.follow()
+        if self.wish is not None:
+            await self.switch(self.wish)
+        else:
+            self.follow()
 
     def follow(self):
         current = self.app.ha.on(self.helper)
@@ -140,6 +144,9 @@ class Switch:
         if self.helper and self.app.ha.connected:
             await self.app.ha.call("call_service", domain="input_boolean",
                                    service="turn_on" if on else "turn_off", target={"entity_id": self.helper})
+            self.wish = None
+        else:
+            self.wish = on
         self.set(on)
 
 
@@ -294,7 +301,7 @@ class App:
         covers = sorted(({
             "entity_id": eid, "name": state.get("attributes", {}).get("friendly_name") or eid, "kind": state.get("attributes", {}).get("device_class"),
             "area_id": entities.get(eid, {}).get("area_id") or devices.get(entities.get(eid, {}).get("device_id"), {}).get("area_id"),
-            "group": bool(state.get("attributes", {}).get("entity_id"))}
+            "group": bool(state.get("attributes", {}).get("entity_id")), "adjustable": self.covers.adjustable(eid)}
             for eid, state in self.ha.states.items() if eid.startswith("cover.") and usable(state) and not entities.get(eid, {}).get("hidden_by")),
             key=lambda e: e["name"].casefold())
         return result, covers, [{"id": a["area_id"], "name": a["name"]} for a in areas]
@@ -366,7 +373,8 @@ class App:
         self.preview_speed, self.preview_idle = speed, 0
         self.preview = Engine(self.config, PreviewLamps(), self.tz, self.lat, self.lon,
                               now.timestamp(), random.Random(), VirtualShutters(
-                                  now.hour < 12 and elevation(now.timestamp(), self.lat, self.lon) < self.config["settings"]["shutter_sun"]))
+                                  now.hour < 12 and elevation(now.timestamp(), self.lat, self.lon) < self.config["settings"]["shutter_sun"],
+                                  self.covers.adjustable))
         self.preview.shutters.active = True       # shows them before they are switched on
 
     def set_config(self, config):
@@ -387,7 +395,7 @@ class App:
         engine = self.preview or self.engine
         lamps = [l["entity_id"] for r in self.config["rooms"] for l in r["lamps"]]
         on = self.preview.lamps.get if self.preview else self.ha.on
-        closed = self.preview.shutters.covers.get if self.preview else self.covers.get
+        closed = self.preview.shutters.covers.get if self.preview else self.covers.get       # percent
         return {
             "enabled": self.enabled, "connected": self.ha.connected, "helper": self.helper,
             "preview": self.preview_speed if self.preview else None, "rev": self.rev, "learn": self.learn.status(),
