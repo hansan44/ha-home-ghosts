@@ -172,6 +172,99 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.app.config, before)
         self.assertEqual((await self.http.post("/api/learn/restore", json={"rev": self.app.rev})).status, 409)
 
+    async def live(self, **body):
+        r = await self.http.post("/api/preview", json={"action": "start", "start": 18, "speed": 120, "live": True, **body})
+        self.assertEqual(r.status, 200)
+
+    LAMPS = ("light.stehlampe", "light.kueche")
+
+    async def test_live_test_and_everything_as_before(self):
+        await self.configure()
+        await self.ha.set("light.kueche", "on")
+        await self.ha.set("light.vitrine", "on")                      # not part of the setup
+        same = lambda: self.app.preview and all((self.lamp(l) == "on") == self.app.preview.lamps.get(l) for l in self.LAMPS)
+        with mock.patch("livetest.PAUSE", 0.1), mock.patch("livetest.REPEAT", 0.5):
+            await self.live()
+            await until(lambda: self.app.livetest.before.keys() == set(self.LAMPS), 60)
+            for on in (True, False):                                   # both happens, and the real lamps follow
+                await until(lambda: any(self.app.preview.lamps.get(l) is on for l in self.LAMPS) and same(), 30)
+            self.assertTrue(self.app.live()["live"])
+            self.assertIsNone(self.app.engine)
+            await self.http.post("/api/preview", json={"action": "stop"})
+            await until(lambda: not self.app.livetest.busy)
+            await asyncio.sleep(0.5)
+        self.assertEqual([self.lamp(l) for l in (*self.LAMPS, "light.vitrine")], ["off", "on", "on"])
+        self.assertNotIn("live_before", self.app.state)
+        self.assertEqual(self.app.lamps.owned, set())
+        self.assertEqual(len(self.app.state["tests"]), 1)
+        self.assertGreater(self.app.state["tests"][0][1], self.app.state["tests"][0][0])
+
+    async def test_live_test_during_the_simulation_and_after_a_crash(self):
+        await self.configure()
+        await self.light_on()
+        with mock.patch("livetest.PAUSE", 0.1), mock.patch("livetest.REPEAT", 0.5):
+            await self.live(live=False)
+            await asyncio.sleep(0.5)
+            self.assertFalse(self.app.livetest.busy)
+            self.assertIsNotNone(self.app.engine)
+            before = {l: self.lamp(l) for l in self.LAMPS}
+            await self.http.post("/api/preview", json={"action": "speed", "speed": 600, "live": True})     # joins in later
+            await until(lambda: self.app.livetest.before and {l: self.lamp(l) for l in self.LAMPS} != before, 60)
+            self.assertIsNone(self.app.engine)
+            touched = set(self.app.livetest.before)
+            await self.stop()
+            with mock.patch.object(app_module.App, "_drive", lambda self, now: None):
+                await self.launch()
+                await until(lambda: self.app.ha.connected and not self.app.livetest.busy)
+                self.assertEqual({l: self.lamp(l) for l in touched}, {l: before[l] for l in touched})
+
+    async def test_live_test_includes_the_modules_that_are_on(self):
+        with mock.patch("shutters.elevation", lambda *a: 0), mock.patch("main.elevation", lambda *a: 0):
+            await self.with_shutters(module_lamps=False)
+            await until(lambda: self.app.shutters.helper)
+            with mock.patch("livetest.REPEAT", 0.5):
+                await self.live()
+                await until(lambda: self.app.preview and self.app.preview.shutters.covers.get("cover.living") == 100, 30)
+                await asyncio.sleep(0.5)
+                self.assertEqual(self.moved(), [])                     # the module is off
+                await self.http.post("/api/preview", json={"action": "stop"})
+                await self.http.post("/api/switch", json={"on": True, "part": "shutters"})
+                await self.live()
+                await until(lambda: {self.lamp("cover.living"), self.lamp("cover.kitchen")} == {"closed"}, 30)
+                await self.http.post("/api/preview", json={"action": "stop"})
+                await until(lambda: {self.lamp("cover.living"), self.lamp("cover.kitchen")} == {"open"})
+        self.assertEqual(self.lamp("cover.garage"), "open")
+        self.assertEqual({c for c in self.ha.calls if c[0].startswith("light.")}, set())
+
+    async def test_live_music(self):
+        with mock.patch("random.Random.uniform", lambda s, a, b: a), mock.patch("livetest.LISTEN", 0.2), mock.patch("speakers.AGAIN", 0.2):
+            await self.with_music(module_lamps=False)
+            await until(lambda: self.app.music.helper)
+            await self.http.post("/api/switch", json={"on": True, "part": "music"})
+            with mock.patch("livetest.quiet", lambda *a: True):
+                await self.live(speed=30)
+                await until(lambda: self.app.preview and self.app.preview.music.speakers.wanted, 30)
+                await asyncio.sleep(0.5)
+                self.assertEqual(self.ha.played, [])                   # it is night outside of the preview
+            await until(lambda: any(p[1] in ("play_media", "select_source") for p in self.ha.played), 40)
+            await self.http.post("/api/preview", json={"action": "stop"})
+            await until(lambda: not self.app.speakers.owned, 20)
+        self.assertEqual([self.ha.states[f"media_player.{n}"]["state"] for n in ("wohnzimmer", "kueche")], ["idle", "off"])
+
+    async def test_modules_that_ran_alone_go_on(self):
+        await self.with_shutters()
+        await until(lambda: self.app.shutters.helper)
+        await self.ha.set("input_boolean.home_ghosts_shutters", "on")
+        await until(lambda: self.app.shutters.on)
+        await self.stop()
+        state = app_module.json.loads((self.app.data / "state.json").read_text())
+        del state["main_switch"]                                      # as version 0.15 left it
+        (self.app.data / "state.json").write_text(app_module.json.dumps(state))
+        await self.launch()
+        await until(lambda: self.lamp("input_boolean.home_ghosts") == "on" and self.app.helper)
+        self.assertTrue(self.app.moving)
+        self.assertFalse(self.app.enabled)
+
     async def test_learning_can_fail_and_be_cancelled(self):
         await self.configure()
         await self.learned()
@@ -199,12 +292,15 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_shutters_have_their_own_switch(self):
         with mock.patch("shutters.elevation", lambda *a: 0):
-            await self.with_shutters()
+            await self.with_shutters(module_lamps=False)
             await until(lambda: self.app.shutters.helper)
             self.assertEqual({h["name"] for h in self.ha.helpers}, {"Anwesenheitssimulation", "Anwesenheitssimulation Rollläden"})
             await asyncio.sleep(1)
             self.assertEqual(self.ha.calls, [])
             await self.ha.set("input_boolean.home_ghosts_shutters", "on")
+            await asyncio.sleep(1)
+            self.assertEqual(self.ha.calls, [])                       # a module alone does nothing
+            await self.ha.set("input_boolean.home_ghosts", "on")
             await until(lambda: len(self.moved()) >= 2, 100)
             await asyncio.sleep(1)
         self.assertEqual(set(self.moved()), {("cover.living", False), ("cover.kitchen", False)})      # never the garage
@@ -221,11 +317,12 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_shutters_can_be_closed_partly(self):
         with mock.patch("shutters.elevation", lambda *a: 0):
-            await self.with_shutters(shutter_full_percent=0, shutter_partial_from=70, shutter_partial_to=80)
+            await self.with_shutters(module_lamps=False, shutter_full_percent=0, shutter_partial_from=70, shutter_partial_to=80)
             self.ha.states["cover.living"]["attributes"]["supported_features"] = 15           # the kitchen cannot stop on the way
             await self.ha.set("cover.living", "open")
             self.assertIsNone(self.app.shutters.helper)                    # switched on before there is a helper
             await self.http.post("/api/switch", json={"on": True, "part": "shutters"})
+            await self.http.post("/api/switch", json={"on": True})
             await until(lambda: self.app.shutters.helper)
             await until(lambda: self.ha.states[self.app.shutters.helper]["state"] == "on")
             await until(lambda: len(self.moved()) >= 2, 100)
@@ -367,11 +464,12 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_music_has_its_own_switch_and_leaves_no_trace(self):
         with mock.patch("random.Random.uniform", lambda s, a, b: a):
-            await self.with_music()
+            await self.with_music(module_lamps=False)
             await until(lambda: self.app.music.helper)
             await asyncio.sleep(0.5)
             self.assertEqual(self.ha.played, [])
             await self.ha.set("input_boolean.home_ghosts_music", "on")
+            await self.ha.set("input_boolean.home_ghosts", "on")
             await until(lambda: any(p[1] in ("play_media", "select_source") for p in self.ha.played), 40)
         await asyncio.sleep(0.3)
         self.assertEqual([c for c in self.ha.calls if c[0].startswith("light.")], [])

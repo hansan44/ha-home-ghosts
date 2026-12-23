@@ -74,7 +74,7 @@ class LearnJob:
             moment = until
             self.progress = round(0.2 * (moment - begin).total_seconds() / total, 3)
         self.state = "run"
-        job = {"config": app.config, "time_zone": str(app.tz), "latitude": app.lat, "longitude": app.lon, "history": history, "helper": app.helper,
+        job = {"config": app.config, "time_zone": str(app.tz), "latitude": app.lat, "longitude": app.lon, "history": history, "helper": app.helper, "tests": app.state.get("tests", []),
                "people": people, "per_day": per_day, "start": begin.timestamp(), "end": stop.timestamp()}
         process = await asyncio.create_subprocess_exec(
             sys.executable, str(Path(__file__).with_name("learn.py")), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, limit=2 ** 24)

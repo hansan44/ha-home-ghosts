@@ -115,11 +115,6 @@ const SPEAKER = `<g class="notes">${[[3, 20, 0], [8.5, 15, -0.9]].map(([x, y, s]
 
 /** Called with every live message. */
 function liveMusic() {
-  const show = hasMusic();
-  $("music-label").hidden = !show;
-  if (show) $("lights-label").textContent = t("lights");
-  $("music").checked = live.music.on;
-  $("music").disabled = !live.connected;
   for (const r of C.rooms) {
     const badge = roomNode(r.id)?.querySelector(".tune"), playing = live.music.playing[r.id], has = !!(r.speaker && r.music?.length);
     if (!badge) continue;
@@ -134,7 +129,3 @@ function liveMusic() {
   }
   liveEntities();
 }
-$("music").onchange = async e => {
-  try { await save(); await api("POST", "switch", { on: e.target.checked, part: "music" }); }
-  catch (err) { e.target.checked = live.music.on; toast(t("failed", { e: err.message })); }
-};

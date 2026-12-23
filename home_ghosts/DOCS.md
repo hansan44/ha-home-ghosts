@@ -11,7 +11,7 @@
 5. Tap a room to check its type and choose lamps. An open or shared room can have several types, such as living room and kitchen. Ceiling lights behind a wall switch are often `switch` entities; the search finds them.
 6. Set up **People** with their usual times.
 7. Optional: add the **front door**, place and connect it, and let people go out (work, errands) under **People**.
-8. Start the **preview** to see the result in fast motion. It never switches a real lamp.
+8. Start the **preview** to see the result in fast motion. It switches nothing real, unless you tick **Live**.
 
 Changes are saved automatically.
 
@@ -62,9 +62,21 @@ actions:
 
 When you switch it off, all lamps that the simulation had switched on go off. Other lamps are left alone.
 
+This is the main switch for everything. What takes part is chosen under **Options → Modules**: lamps, shutters and music.
+
+## Live test
+
+With **Live** ticked, your real devices follow the preview at its speed. It can also be ticked while the preview is running.
+
+- Only the modules that are switched on take part. If the simulation is running, it pauses in the meantime.
+- Afterwards lamps and shutters are put back the way they were before the test, also after a crash. The test ends with **Stop preview**, or one minute after the page was closed.
+- At high speed a lamp switches every two seconds at most, so that bridges are not overloaded; very short visits may be left out. Shutters need their time, so choose a low speed for them. A speaker starts after three seconds.
+- Music stays silent during the quiet hours, going by the real time and not by that of the preview.
+- *Learn from everyday life* skips the times of live tests.
+
 ## Shutters
 
-A separate module. Choose the shutters of a room in its panel; then a second switch appears at the top, also available as `input_boolean.home_ghosts_shutters`. Lamps and shutters can be switched on separately; add both entities to your automation if you want both.
+A module of its own. Choose the shutters of a room in its panel, then switch the module on under **Options → Modules**; its switch is also available as `input_boolean.home_ghosts_shutters`. It works while the main switch is on, with or without the lamps.
 
 - **Move the shutters**: in the morning people open them once they are up and it is light, in the evening they close them, each room at a random time. Somebody walks there for it. Whoever goes to bed closes the bedroom, even in daylight. Those who leave for work before sunrise open them before they go. Who goes to bed last closes what is still open.
 - **No light behind closed shutters**: if all shutters of a room are down and **No light visible when closed** is set for the room, its lamps go off and stay off. This also works with *Move the shutters* turned off. If every room is covered in the evening, there is hardly any light to be seen; leave some rooms open (**Stays open in the evening**) or use the next option if you want light as well.
@@ -75,7 +87,7 @@ A separate module. Choose the shutters of a room in its panel; then a second swi
 
 ## Music
 
-A separate module. Choose a **speaker** in the panel of a room and what may be played there; then another switch appears at the top, also available as `input_boolean.home_ghosts_music`.
+A separate module. Choose a **speaker** in the panel of a room and what may be played there; then switch the module on under **Options → Modules**, also available as `input_boolean.home_ghosts_music`. It works while the main switch is on.
 
 - **Choose music** shows the playlists, albums and radio stations your speaker offers. Some, such as Alexa devices, offer no list; for these enter type and name by hand. **Listen** plays 15 seconds as a check, on the real speaker.
 - When somebody comes in to stay, music starts in some of the visits, with one of the sources at random. It stops when the last person has left the room.
@@ -83,7 +95,7 @@ A separate module. Choose a **speaker** in the panel of a room and what may be p
 - A speaker that is already playing something else is left alone. If you take over a speaker, change what it plays or stop it, the simulation lets go of it.
 - Afterwards the volume and shuffle from before are restored. Some speakers do not tell their volume while idle; they stay at the volume of the simulation.
 - One speaker per room. For several, choose their group.
-- The preview shows the music but plays nothing.
+- The preview shows the music but plays nothing, except in a live test.
 
 ## Automations that interfere
 
@@ -104,8 +116,8 @@ The app creates everything by itself, you do not need any helpers. **Settings �
 
 | Entity | Meaning |
 | --- | --- |
-| `input_boolean.home_ghosts` | Switch for the lamps |
-| `input_boolean.home_ghosts_shutters`, `input_boolean.home_ghosts_music` | Switches of the other modules, as soon as a room uses them |
+| `input_boolean.home_ghosts` | Main switch |
+| `input_boolean.home_ghosts_shutters`, `input_boolean.home_ghosts_music` | Switches of the shutter and music modules, as soon as a room uses them |
 | `binary_sensor.home_ghosts_running` | On while the simulation is running |
 | `sensor.home_ghosts_status` | Status as text; attribute `code`: `off`, `day` or `dark` |
 | `sensor.home_ghosts_lamps` | Number of lamps of the floor plan that are on; attributes with lamps and rooms |
@@ -164,7 +176,7 @@ Existing automations (motion sensors, "everything off") keep running unless you 
 5. Raum antippen, Typ prüfen und Lampen auswählen. Ein offener oder doppelt genutzter Raum kann mehrere Typen haben, etwa Wohnzimmer und Küche. Deckenlichter hinter einem Wandschalter sind oft `switch`-Entitäten; die Suche findet sie.
 6. Unter **Personen** die üblichen Zeiten einstellen.
 7. Optional: die **Haustür** anlegen, platzieren und verbinden und Personen unter **Personen** rausgehen lassen (Arbeit, spontane Wege).
-8. Mit der **Vorschau** das Ergebnis im Zeitraffer ansehen. Sie schaltet nie eine echte Lampe.
+8. Mit der **Vorschau** das Ergebnis im Zeitraffer ansehen. Sie schaltet nichts Echtes, außer du setzt **Live**.
 
 Änderungen werden automatisch gespeichert.
 
@@ -197,9 +209,21 @@ So funktioniert es: Licht brennt auch in leeren Räumen, und tagsüber braucht e
 Der Schalter oben ist die Entität `input_boolean.home_ghosts`. Die App legt sie beim ersten Start an; ein Automationsbeispiel steht oben im englischen Teil.
 Beim Ausschalten gehen alle Lampen aus, die die Simulation eingeschaltet hatte. Andere Lampen bleiben unberührt.
 
+Das ist der Hauptschalter für alles. Was mitmacht, wählst du unter **Optionen → Module**: Lampen, Rollläden und Musik.
+
+## Live-Test
+
+Ist **Live** gesetzt, folgen deine echten Geräte der Vorschau in ihrem Tempo. Das geht auch, während die Vorschau schon läuft.
+
+- Es machen nur die eingeschalteten Module mit. Läuft die Simulation, pausiert sie so lange.
+- Danach werden Lampen und Rollläden so zurückgestellt, wie sie vor dem Test waren, auch nach einem Absturz. Der Test endet mit **Vorschau beenden** oder eine Minute, nachdem die Seite geschlossen wurde.
+- Bei hohem Tempo schaltet eine Lampe höchstens alle zwei Sekunden, damit Bridges nicht überlastet werden; sehr kurze Besuche können dadurch ausfallen. Rollläden brauchen ihre Zeit, wähle für sie ein niedriges Tempo. Ein Lautsprecher startet nach drei Sekunden.
+- Musik bleibt in der Ruhezeit still. Dafür zählt die echte Uhrzeit, nicht die der Vorschau.
+- *Aus dem Alltag lernen* überspringt die Zeiten von Live-Tests.
+
 ## Rollläden
 
-Ein eigenes Modul. Wähle im Raum-Panel die Rollläden eines Raums aus; dann erscheint oben ein zweiter Schalter, auch als `input_boolean.home_ghosts_shutters`. Lampen und Rollläden lassen sich getrennt einschalten. Willst du beides, nimm beide Entitäten in deine Automation auf.
+Ein eigenes Modul. Wähle im Raum-Panel die Rollläden eines Raums aus und schalte das Modul dann unter **Optionen → Module** ein; sein Schalter ist auch `input_boolean.home_ghosts_shutters`. Es arbeitet, solange der Hauptschalter an ist, mit oder ohne Lampen.
 
 - **Rollläden fahren**: Morgens öffnen Personen sie, sobald sie auf sind und es hell ist, abends schließen sie sie, jeder Raum zu einem zufälligen Zeitpunkt. Dafür läuft jemand hin. Wer ins Bett geht, schließt das Schlafzimmer auch bei Tageslicht. Wer vor Sonnenaufgang zur Arbeit geht, öffnet sie vorher. Wer zuletzt ins Bett geht, schließt, was noch offen ist.
 - **Kein Licht hinter geschlossenen Rollläden**: Sind alle Rollläden eines Raums unten und ist im Raum **Geschlossen dringt kein Licht nach außen** gesetzt, gehen seine Lampen aus und bleiben aus. Das geht auch ohne *Rollläden fahren*. Sind abends alle Räume abgedunkelt, sieht man kaum noch Licht; soll beides zu sehen sein, lass einige Räume offen (**Bleibt abends offen**) oder nutze die nächste Option.
@@ -210,7 +234,7 @@ Ein eigenes Modul. Wähle im Raum-Panel die Rollläden eines Raums aus; dann ers
 
 ## Musik
 
-Ein eigenes Modul. Wähle im Raum-Panel einen **Lautsprecher** und was dort laufen darf; dann erscheint oben ein weiterer Schalter, auch als `input_boolean.home_ghosts_music`.
+Ein eigenes Modul. Wähle im Raum-Panel einen **Lautsprecher** und was dort laufen darf; schalte das Modul dann unter **Optionen → Module** ein, auch als `input_boolean.home_ghosts_music`. Es arbeitet, solange der Hauptschalter an ist.
 
 - **Musik auswählen** zeigt Playlists, Alben und Radiosender, die dein Lautsprecher anbietet. Manche, etwa Alexa-Geräte, bieten keine Liste; dort Art und Name von Hand eingeben. **Anhören** spielt zur Probe 15 Sekunden auf dem echten Lautsprecher.
 - Kommt jemand herein, um zu bleiben, läuft bei einem Teil der Besuche Musik, zufällig aus den Quellen gewählt. Sie endet, wenn die letzte Person den Raum verlassen hat.
@@ -218,7 +242,7 @@ Ein eigenes Modul. Wähle im Raum-Panel einen **Lautsprecher** und was dort lauf
 - Ein Lautsprecher, auf dem schon etwas anderes läuft, bleibt in Ruhe. Übernimmst du einen Lautsprecher, wechselst die Musik oder stoppst sie, lässt die Simulation ihn los.
 - Danach werden Lautstärke und Zufallswiedergabe von vorher wiederhergestellt. Manche Lautsprecher nennen ihre Lautstärke im Ruhezustand nicht; sie bleiben auf der Lautstärke der Simulation.
 - Ein Lautsprecher je Raum. Für mehrere wähle deren Gruppe.
-- Die Vorschau zeigt die Musik, spielt aber nichts ab.
+- Die Vorschau zeigt die Musik, spielt aber nichts ab, außer im Live-Test.
 
 ## Störende Automationen
 
@@ -239,8 +263,8 @@ Die App legt alles selbst an, du brauchst keine Helfer zu erstellen. **Optionen 
 
 | Entität | Bedeutung |
 | --- | --- |
-| `input_boolean.home_ghosts` | Schalter für die Lampen |
-| `input_boolean.home_ghosts_shutters`, `input_boolean.home_ghosts_music` | Schalter der anderen Module, sobald ein Raum sie nutzt |
+| `input_boolean.home_ghosts` | Hauptschalter |
+| `input_boolean.home_ghosts_shutters`, `input_boolean.home_ghosts_music` | Schalter der Module Rollläden und Musik, sobald ein Raum sie nutzt |
 | `binary_sensor.home_ghosts_running` | An, solange die Simulation läuft |
 | `sensor.home_ghosts_status` | Status als Text; Attribut `code`: `off`, `day` oder `dark` |
 | `sensor.home_ghosts_lamps` | Anzahl brennender Lampen aus dem Grundriss; Lampen und Räume als Attribute |

@@ -161,16 +161,7 @@ function drawWindow(box, covers) {
 
 /** Called with every live message. */
 function liveShutters() {
-  const show = hasCovers();
-  $("shutters-label").hidden = !show;
-  $("lights-label").textContent = t(show ? "lights" : "simulation");
-  $("shutters").checked = live.shutters.on;
-  $("shutters").disabled = !live.connected;
   for (const r of C.rooms) drawWindow(roomNode(r.id)?.querySelector(".cover"), r.covers ?? []);
   const paused = live.paused.length;
   $("paused").textContent = paused ? t("n_paused", { n: paused }) : "";
 }
-$("shutters").onchange = async e => {
-  try { await save(); await api("POST", "switch", { on: e.target.checked, part: "shutters" }); }
-  catch (err) { e.target.checked = live.shutters.on; toast(t("failed", { e: err.message })); }
-};

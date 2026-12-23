@@ -12,8 +12,8 @@ Imaginary people walk through your rooms and use the lights the way real people 
 - One or more people with their own daily rhythm
 - A light is only switched while someone is in the room. Sometimes it is forgotten, and somebody has to come back for it
 - Learns from the past: suggests all values from how your lamps were really used in a period you choose
-- Preview that plays a whole day in fast motion without touching a real lamp
-- Optional shutter module with its own switch: opens and closes shutters like residents would, and saves the light behind closed ones
+- Preview that plays a whole day in fast motion without touching a real lamp, or as a live test with your real devices
+- Optional shutter module: opens and closes shutters like residents would, and saves the light behind closed ones
 - Optional music module: speakers play what you chose while somebody is in the room
 - Rates how likely your automations are to interfere, pauses the ones you choose, and starts them again afterwards
 - Little animated ghosts that cook, read, watch TV and sleep

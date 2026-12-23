@@ -203,6 +203,7 @@ SETTINGS = {  # key: (default, min, max)
     "music_max": (12, 1, 12),                 # rooms at the same time, e.g. for streaming accounts
 }
 FLAGS = {
+    "module_lamps": True,         # the other modules have a switch of their own in Home Assistant
     "shutter_light": True,        # no light in rooms that are completely covered
     "shutter_drive": True,        # people move the shutters
     "pause_automations": False,   # automations that switch off the lamps of the simulation

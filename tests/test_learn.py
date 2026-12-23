@@ -171,6 +171,8 @@ class LearnTest(unittest.TestCase):
         history["light.living_0"] += [[end - 86400 + 60 * k, "on" if k % 20 == 0 else "off"] for k in range(0, 1400, 10)]
         result = learn(cfg, history, start, end, sweeps=10)
         self.assertEqual((result["days"], result["skipped"]["ghost"]), (10, 2))
+        tested = learn(cfg, {**history, "input_boolean.home_ghosts": []}, start, end, tests=[[end - 3 * 86400, end]])
+        self.assertEqual(tested["skipped"]["ghost"], 3)
         self.assertIn("light.office_0", result["timed"])
         for key in ("wake", "sleep"):
             self.close(result["proposal"]["persons"]["p"][key][1], clean["proposal"]["persons"]["p"][key][1], 20)

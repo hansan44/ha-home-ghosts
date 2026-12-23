@@ -131,6 +131,7 @@ class Learner:
         self.people = {p: e for p, e in (job.get("people") or {}).items() if e}
         self.history = {e: sorted((float(t), s) for t, s in rows) for e, rows in job["history"].items()}
         self.helper = job.get("helper")
+        self.tests = job.get("tests") or []        # live tests
         self.progress, self.rng = progress, rng or random.Random(1)
         self.sweeps = job.get("sweeps", SWEEPS)
         self.start, self.end = job["start"], job["end"]
@@ -291,6 +292,10 @@ class Learner:
                 a, b = max(0, self.minute(ts)), min(n, self.minute(after[0]) + GHOST_REST)
                 if a < b:
                     self.masked[a:b] = b"\1" * (b - a)
+        for begin, end in self.tests:
+            a, b = max(0, self.minute(begin)), min(n, self.minute(end or begin) + GHOST_REST)
+            if a < b:
+                self.masked[a:b] = b"\1" * (b - a)
         events = [e for e in events if not self.masked[self.minute(e[0])]]
 
         self.activity = [e[0] for e in events]

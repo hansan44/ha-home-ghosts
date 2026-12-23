@@ -15,6 +15,11 @@ def minutes(clock):
     return int(clock[:2]) * 60 + int(clock[3:])
 
 
+def quiet(clock, settings):
+    at, start, end = clock.hour * 60 + clock.minute, minutes(settings["music_quiet_from"]), minutes(settings["music_quiet_to"])
+    return start <= at < end if start <= end else at >= start or at < end
+
+
 class Music:
     def __init__(self, engine, speakers):
         self.engine, self.speakers = engine, speakers
@@ -39,9 +44,7 @@ class Music:
         return self.engine.settings
 
     def _quiet(self, now):
-        t = datetime.fromtimestamp(now, self.engine.tz)
-        at, start, end = t.hour * 60 + t.minute, minutes(self.settings["music_quiet_from"]), minutes(self.settings["music_quiet_to"])
-        return start <= at < end if start <= end else at >= start or at < end
+        return quiet(datetime.fromtimestamp(now, self.engine.tz), self.settings)
 
     def step(self, now):
         if not self.active:
@@ -49,7 +52,7 @@ class Music:
                 self._end(room, now, None)
             self.visits.clear()
             return
-        quiet = self._quiet(now)
+        silent = self._quiet(now)
         for room, r in self.rooms.items():
             here = [p for p in self.engine._awake_in(room) if not p.transit]
             asleep = any(p.room == room and p.mode == "sleep" for p in self.engine.people.values())
@@ -62,9 +65,9 @@ class Music:
                 self._keep_playing(room, r, now)
             if here:
                 visit["left"] = None
-                if (quiet or asleep) and room in self.playing:
+                if (silent or asleep) and room in self.playing:
                     self._end(room, now, here[0])
-                elif not visit["done"] and not quiet and not asleep and visit["at"] <= now:
+                elif not visit["done"] and not silent and not asleep and visit["at"] <= now:
                     visit["done"] = True
                     long = max(p.until for p in here) - now >= self.settings["music_min_stay"] * MIN
                     if long and len(self.playing) < self.settings["music_max"] and self.rng.random() * 100 < self.settings["music_percent"]:

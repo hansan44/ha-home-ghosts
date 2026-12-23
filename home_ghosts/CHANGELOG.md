@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.0
+
+- **Live test**: with *Live* ticked, your real devices follow the preview at the chosen speed. Afterwards everything is put back as it was before
+- **One main switch** at the top. Lamps, shutters and music are switched on and off under *Options → Modules*
+  - The entity `input_boolean.home_ghosts` is the main switch now. Those of the shutters and the music only have an effect while it is on. If only shutters or music were running before the update, they go on
+
 ## 0.15.0
 
 - **Several floors**: stairs have the number of their floor and lead to the next one without a drawn line, so that each floor is a sketch of its own. *+ Stairs* adds the next floor; drag its title to move it as a whole

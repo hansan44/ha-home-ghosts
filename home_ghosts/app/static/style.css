@@ -44,6 +44,15 @@ h3 { font-size: 14px; margin: 20px 0 6px; }
 #preview-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 14px; }
 #preview-bar.active { background: var(--lit); }
 #pv-hint { color: var(--muted); }
+#pv-live-label { margin: 0; align-items: center; font-weight: 600; cursor: pointer; }
+#pv-live-label input { margin: 0; }
+#preview-bar.live { background: var(--bad); color: var(--card); }
+#preview-bar.live select { color: var(--text); }
+.module { border-bottom: 1px solid var(--line); padding: 10px 0; }
+.module .switch { position: relative; }
+.module .switch span { flex: 1; }
+.module .switch input:disabled + i { opacity: .5; }
+.module p { margin: 2px 0 0; }
 #preview-bar.active #pv-hint { color: inherit; }
 main { flex: 1; display: flex; min-height: 0; }
 #stage { flex: 1; min-width: 0; display: flex; flex-direction: column; }

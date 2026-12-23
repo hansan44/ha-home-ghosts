@@ -45,7 +45,7 @@ class Guard:
 
     @property
     def running(self):
-        return self.ha.connected and self.app.running
+        return self.ha.connected and (self.app.running or self.app.livetest.on)
 
     @property
     def catching(self):

@@ -353,9 +353,14 @@ function renderLive() {
   $("preview-bar").classList.toggle("active", running);
   $("pv-toggle").textContent = t(running ? "preview_stop" : "preview_start");
   $("pv-toggle").disabled = !C.rooms.length;
-  $("pv-hint").textContent = running && sim ? `${weekday(sim.now, "short", D.time_zone)} ${clock(sim.now)} · ${t("preview_on")}` : t("preview_hint");
-  $("status").textContent = !live.connected ? t("st_offline") : !live.enabled ? t(live.shutters.on && hasCovers() || live.music.on && hasMusic() ? "st_shutters" : "st_off")
+  if (running) $("pv-live").checked = live.live;
+  $("pv-live").disabled = !live.connected;
+  $("preview-bar").classList.toggle("live", live.live);
+  $("pv-hint").textContent = running && sim ? `${weekday(sim.now, "short", D.time_zone)} ${clock(sim.now)} · ${t(live.live ? "live_on" : "preview_on")}` : t(live.restoring ? "live_end" : $("pv-live").checked ? "live_hint" : "preview_hint");
+  const others = live.shutters.on && hasCovers() || live.music.on && hasMusic(), lamps = C.settings.module_lamps;
+  $("status").textContent = !live.connected ? t("st_offline") : !live.enabled ? t("st_off") : !lamps ? t(others ? "st_shutters" : "st_nothing")
     : running || !sim ? "" : t(sim.dark ? "st_dark" : "st_light");
+  liveModules();
   for (const r of C.rooms) renderTile(r, on);
   if (tab === "log") renderLog();
 }
@@ -851,9 +856,30 @@ function personsPanel() {
   } })];
 }
 
+/** Switches of the modules. The lamps are a setting; the others are entities in Home Assistant. */
+function moduleSwitches() {
+  const row = (key, name, hint, checked, onchange, disabled) => el("div", { className: "module" },
+    el("label", { className: "switch" }, el("span", { textContent: t(name) }), el("input", { type: "checkbox", id: "module-" + key, role: "switch", checked, disabled, onchange }), el("i")),
+    el("p", { className: "hint", textContent: t(hint) }));
+  const other = part => async e => {
+    const on = e.target.checked;        // a live message may reset the box while saving
+    try { await save(); await api("POST", "switch", { on, part }); }
+    catch (err) { e.target.checked = live[part].on; toast(t("failed", { e: err.message })); }
+  };
+  return [el("h3", { textContent: t("modules"), style: "margin-top:0" }), el("p", { className: "hint", textContent: t("modules_h") }),
+    row("lamps", "lights", "module_lamps_h", C.settings.module_lamps, e => { C.settings.module_lamps = e.target.checked; changed(); renderLive(); }),
+    row("shutters", "covers", hasCovers() ? "module_shutters_h" : D.covers.length ? "shutters_choose" : "shutters_none", live.shutters.on, other("shutters"), !hasCovers()),
+    row("music", "music", hasMusic() ? "module_music_h" : "music_choose", live.music.on, other("music"), !hasMusic())];
+}
+function liveModules() {
+  for (const part of ["shutters", "music"]) {
+    const box = $("module-" + part);
+    if (box) { box.checked = live[part].on; box.disabled = !live.connected || !(part === "music" ? hasMusic() : hasCovers()); }
+  }
+}
 function settingsPanel() {
   const s = C.settings, f = (key, min, max) => field(t(key), number(s, key, min, max), t(key + "_h"));
-  return [f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), f("sun_elevation", -18, 20),
+  return [...moduleSwitches(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), f("sun_elevation", -18, 20),
     ...shutterSettings(), ...musicSettings(), ...lookSettings(), ...entitySettings(), ...automationSettings()];
 }
 
@@ -919,15 +945,17 @@ document.addEventListener("keydown", e => {
   if (r) { e.preventDefault(); deleteRoom(r); }
 });
 $("enabled").onchange = async e => {
-  try { await save(); await api("POST", "switch", { on: e.target.checked }); }
+  const on = e.target.checked;          // a live message may reset the box while saving
+  try { await save(); await api("POST", "switch", { on }); }
   catch (err) { e.target.checked = live.enabled; toast(t("failed", { e: err.message })); }
 };
 const preview = async action => {
-  const start = $("pv-start").value, day = $("pv-day").value;
-  try { await save(); await api("POST", "preview", { action, start: start === "" ? null : +start, day: day === "" ? null : +day, speed: +$("pv-speed").value }); }
+  const start = $("pv-start").value, day = $("pv-day").value, speed = +$("pv-speed").value, real = $("pv-live").checked;
+  try { await save(); await api("POST", "preview", { action, start: start === "" ? null : +start, day: day === "" ? null : +day, speed, live: real }); }
   catch (err) { toast(t("failed", { e: err.message })); }
 };
 $("pv-toggle").onclick = () => preview(live.preview ? "stop" : "start");
+$("pv-live").onchange = () => { renderLive(); if (live.preview) preview("speed"); };
 $("pv-speed").onchange = () => { if (live.preview) preview("speed"); };
 window.addEventListener("beforeunload", e => { if (dirty) { save(); e.preventDefault(); } });
 

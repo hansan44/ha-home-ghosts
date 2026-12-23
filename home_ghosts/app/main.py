@@ -21,6 +21,7 @@ from entities import Entities
 from guard import Guard
 from ha import CommandError, HomeAssistant
 from learnjob import LearnJob
+from livetest import LiveSpeakers, LiveTest
 from model import COLORS, PROFILE_SCALE, PROFILES, ROOM_TYPES, ConfigError, default_config, normalize, suggested_days
 from shutters import RealShutters, VirtualShutters, usable
 from speakers import RealSpeakers, playable
@@ -56,9 +57,9 @@ class RealLamps:
         self._send(entity, on)
 
     def _send(self, entity, on):
-        self.app.spawn(self._call(entity, on))
+        self.app.spawn(self.call(entity, on))
 
-    async def _call(self, entity, on):
+    async def call(self, entity, on):
         try:
             await self.ha.call("call_service", domain="homeassistant",
                                service="turn_on" if on else "turn_off", target={"entity_id": entity})
@@ -166,12 +167,18 @@ class App:
         self.data, self.dev = Path(data_dir), dev
         self.config, self.rev = self._load_config(), 1
         self.state = self._load("state.json") or {}
-        self.lights = Switch(self, "", "Home Ghosts", {"de": "Anwesenheitssimulation"})
+        self.main = Switch(self, "", "Home Ghosts", {"de": "Anwesenheitssimulation"})      # everything; below: modules
         self.shutters = Switch(self, "shutters_", "Home Ghosts Shutters", {"de": "Anwesenheitssimulation Rollläden"})
         self.shutters.needed = lambda: any(r["covers"] for r in self.config["rooms"])
         self.music = Switch(self, "music_", "Home Ghosts Music", {"de": "Anwesenheitssimulation Musik"})
         self.music.needed = lambda: any(r["speaker"] and r["music"] for r in self.config["rooms"])
-        self.switches = (self.lights, self.shutters, self.music)
+        self.switches = (self.main, self.shutters, self.music)
+        if not self.state.get("main_switch"):          # before 0.16 every module ran by itself
+            self.state["main_switch"] = True
+            if not self.main.on and any(s.on and s.needed() for s in self.switches):
+                self.config["settings"]["module_lamps"] = False
+                self._store("config.json", self.config)
+                self.main.on = self.main.wish = True
         self.guard = None
         self.ha = HomeAssistant(url, token, self.ha_ready, self.ha_state, lambda *event: self.guard.triggered(*event))
         self.lamps, self.covers, self.speakers = RealLamps(self), RealShutters(self), RealSpeakers(self)
@@ -180,6 +187,7 @@ class App:
         self.lit = False          # the simulation has been in charge of the lamps
         self.engine = self.preview = None
         self.learn = LearnJob(self)
+        self.livetest = LiveTest(self)
         self.preview_speed = 120
         self.preview_idle = 0
         self.tz, self.lat, self.lon, self.language = ZoneInfo("UTC"), 50.0, 10.0, "en"
@@ -220,16 +228,17 @@ class App:
 
     @property
     def enabled(self):
-        return self.lights.on
+        """Whether the simulation is in charge of the lamps."""
+        return self.main.on and self.config["settings"]["module_lamps"]
 
     @property
     def helper(self):
-        return self.lights.helper
+        return self.main.helper
 
     @property
     def moving(self):
         """Whether the shutter module is at work."""
-        return self.shutters.on and self.shutters.needed()
+        return self.main.on and self.shutters.on and self.shutters.needed()
 
     @property
     def running(self):
@@ -238,7 +247,7 @@ class App:
     @property
     def sounding(self):
         """Whether the music module is at work."""
-        return self.music.on and self.music.needed()
+        return self.main.on and self.music.on and self.music.needed()
 
     def save_state(self):
         self.state.update({s.key_on: s.on for s in self.switches}, owned=sorted(self.lamps.owned))
@@ -258,7 +267,7 @@ class App:
             LOG.warning("Unknown time zone %s, using UTC", config.get("time_zone"))
         self.lat, self.lon = config.get("latitude") or 0.0, config.get("longitude") or 0.0
         self.language = (config.get("language") or "en")[:2]
-        self.engine = self.lights.helper = self.shutters.helper = self.music.helper = None
+        self.engine = self.main.helper = self.shutters.helper = self.music.helper = None
         self.speakers.user = self.ha.user
         self.entities.reset()
         try:
@@ -338,7 +347,7 @@ class App:
         last, retry_helper = time.time(), 0
         while True:
             try:
-                await asyncio.wait_for(self.wake.wait(), 0.2 if self.preview else 1)
+                await asyncio.wait_for(self.wake.wait(), 0.2 if self.preview or self.livetest.busy else 1)
             except asyncio.TimeoutError:
                 pass
             self.wake.clear()
@@ -348,6 +357,7 @@ class App:
                 self.entities.check(now)
                 if self.preview:
                     self._drive_preview(min(now - last, 1))
+                self.livetest.check(now)
                 if self.ha.connected and self._missing() and now > retry_helper:
                     retry_helper = now + HELPER_RETRY
                     self.spawn(self._retry_helper())
@@ -370,6 +380,8 @@ class App:
         self.covers.check(now)
         self.speakers.check(now)
         self.guard.check(now)
+        if self.livetest.busy:
+            return
         if not self.enabled and (self.lit or self.lamps.owned - set(self.lamps.wanted)):
             self.lit, self.engine = False, None
             self.lamps.release()
@@ -389,13 +401,29 @@ class App:
     def _drive_preview(self, elapsed):
         self.preview_idle = 0 if self.clients else self.preview_idle + elapsed
         if self.preview_idle > 60:
-            self.preview = None
+            self.stop_preview()
             return
         end = self.preview.now + elapsed * self.preview_speed
         while self.preview.now < end:
             self.preview.step(min(end, self.preview.now + 1))
 
-    def start_preview(self, start, speed, day=None):
+    def pause_simulation(self):
+        """A live test takes over the real devices."""
+        self.engine, self.lit = None, False
+        self.lamps.wanted.clear()
+        self.speakers.release()
+
+    def stop_preview(self):
+        self.preview = None
+        self.livetest.end()
+
+    def set_live(self, on):
+        if on:
+            self.livetest.start()
+        else:
+            self.livetest.end()
+
+    def start_preview(self, start, speed, day=None, live=False):
         now = datetime.now(self.tz)
         if start is not None:
             begin = now.replace(hour=start, minute=0, second=0, microsecond=0)
@@ -406,7 +434,10 @@ class App:
         self.preview = Engine(self.config, PreviewLamps(), self.tz, self.lat, self.lon,
                               now.timestamp(), random.Random(), VirtualShutters(
                                   now.hour < 12 and elevation(now.timestamp(), self.lat, self.lon) < self.config["settings"]["shutter_sun"],
-                                  self.covers.adjustable))
+                                  self.covers.adjustable), LiveSpeakers())
+        if live and self.shutters.on:           # start with the shutters as they really are
+            self.preview.shutters.covers.update({c: at for r in self.config["rooms"] for c in r["covers"] if (at := self.covers.get(c)) is not None})
+        self.set_live(live)
         self.preview.shutters.active = self.preview.music.active = True       # shows them before they are switched on
 
     def set_config(self, config):
@@ -429,8 +460,8 @@ class App:
         on = self.preview.lamps.get if self.preview else self.ha.on
         closed = self.preview.shutters.covers.get if self.preview else self.covers.get       # percent
         return {
-            "enabled": self.enabled, "connected": self.ha.connected, "helper": self.helper,
-            "preview": self.preview_speed if self.preview else None, "rev": self.rev, "learn": self.learn.status(),
+            "enabled": self.main.on, "connected": self.ha.connected, "helper": self.helper,
+            "preview": self.preview_speed if self.preview else None, "live": self.livetest.on, "restoring": self.livetest.ending is not None, "rev": self.rev, "learn": self.learn.status(),
             "on": [e for e in lamps if on(e)],
             "shutters": {"on": self.shutters.on, "helper": self.shutters.helper},
             "closed": {c: closed(c) for r in self.config["rooms"] for c in r["covers"]},
@@ -477,8 +508,8 @@ class App:
 
     async def post_switch(self, request):
         body = await self._json(request)
-        on, part = body.get("on"), body.get("part", "lights")
-        if part not in ("lights", "shutters", "music"):
+        on, part = body.get("on"), body.get("part", "main")
+        if part not in ("main", "shutters", "music"):
             raise web.HTTPBadRequest(text="unknown part")
         if not isinstance(on, bool):
             raise web.HTTPBadRequest(text="on must be true or false")
@@ -491,16 +522,20 @@ class App:
     async def post_preview(self, request):
         body = await self._json(request)
         speed, start = body.get("speed", self.preview_speed), body.get("start")
-        day = body.get("day")
+        day, live = body.get("day"), body.get("live", self.livetest.on)
         if speed not in PREVIEW_SPEEDS or not (start is None or (type(start) is int and 0 <= start <= 23)) \
                 or not (day is None or (type(day) is int and 0 <= day <= 6)):
             raise web.HTTPBadRequest(text="invalid speed, start or day")
+        if live is True and body.get("action") in ("start", "speed") and not self.ha.connected:
+            return web.json_response({"error": "not connected"}, status=409)
         if body.get("action") == "start":
-            self.start_preview(start, speed, day)
+            self.start_preview(start, speed, day, live is True)
         elif body.get("action") == "speed":
             self.preview_speed = speed
+            if self.preview:
+                self.set_live(live is True)
         else:
-            self.preview = None
+            self.stop_preview()
         self.wake.set()
         return web.json_response({})
 
@@ -566,7 +601,7 @@ async def main():
     await asyncio.wait(work, return_when=asyncio.FIRST_COMPLETED)
     work[1].cancel()
     try:
-        await asyncio.wait_for(asyncio.gather(app.guard.stop(), app.speakers.shut_down(), app.entities.shut_down()), 5)
+        await asyncio.wait_for(asyncio.gather(app.livetest.shut_down(), app.guard.stop(), app.speakers.shut_down(), app.entities.shut_down()), 5)
     except asyncio.TimeoutError:
         LOG.warning("Paused automations and speakers will be put back at the next start")
 

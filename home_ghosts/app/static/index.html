@@ -11,15 +11,14 @@
 <header>
   <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a8 8 0 0 0-8 8v12l2.7-2.5L9.3 22l2.7-2.5 2.7 2.5 2.6-2.5L20 22V10a8 8 0 0 0-8-8zM9 8a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg><h1>Home Ghosts</h1></div>
   <p id="status-line"><span id="status" role="status"></span> <span id="paused"></span></p>
-  <label class="switch" id="music-label" hidden><span data-t="music"></span><input type="checkbox" id="music" role="switch"><i></i></label>
-  <label class="switch" id="shutters-label" hidden><span data-t="covers"></span><input type="checkbox" id="shutters" role="switch"><i></i></label>
-  <label class="switch"><span id="lights-label" data-t="simulation"></span><input type="checkbox" id="enabled" role="switch"><i></i></label>
+  <label class="switch"><span data-t="simulation"></span><input type="checkbox" id="enabled" role="switch"><i></i></label>
 </header>
 <div id="preview-bar">
   <strong data-t="preview"></strong>
   <label><span data-t="day"></span> <select id="pv-day"></select></label>
   <label><span data-t="from"></span> <select id="pv-start"></select></label>
   <label><span data-t="speed"></span> <select id="pv-speed"></select></label>
+  <label class="check" id="pv-live-label"><input type="checkbox" id="pv-live"> <span data-t="live"></span></label>
   <button id="pv-toggle" class="primary"></button>
   <span id="pv-hint" data-t="preview_hint"></span>
 </div>
