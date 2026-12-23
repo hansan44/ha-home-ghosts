@@ -17,6 +17,7 @@ Imaginary people walk through your rooms and use the lights the way real people 
 - Optional music module: speakers play what you chose while somebody is in the room
 - Rates how likely your automations are to interfere, pauses the ones you choose, and starts them again afterwards
 - Little animated ghosts that cook, read, watch TV and sleep
+- Can switch itself on and off by conditions you combine, e.g. when everybody is out
 - Creates its switches and sensors by itself for dashboards and automations; no helpers to set up, no MQTT needed
 - English and German
 

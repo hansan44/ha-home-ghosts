@@ -46,7 +46,21 @@ How it works: lights stay on in empty rooms, and by day nobody needs them, so th
 
 ## Switching it on
 
-The switch at the top is the entity `input_boolean.home_ghosts`. The app creates it on its first start. Example:
+The switch at the top is the entity `input_boolean.home_ghosts`. The app creates it on its first start.
+
+### Automatically
+
+Under **Options → Switch Ghost automatically** it follows other entities of Home Assistant. **Everybody is out** enters all your people as a start.
+
+- Each condition compares the state of an entity: *is*, *is not*, *is above* or *is below*, on request only after it has been met for some minutes.
+- A group combines its conditions: **all of them** (AND), **at least one** (OR) or **none of them** (NOT). Groups can contain further groups, for example: everybody is out AND (holiday helper is on OR alarm system is armed).
+- The marks show what is met at the moment. So you can check everything before you tick **Follow these conditions**.
+- Ghost is only switched when the result changes. If you switch by hand in between, that stays until then.
+- If an entity is unavailable and the result depends on it, Ghost stays as it is.
+
+### With an automation
+
+If you prefer an automation of your own:
 
 ```yaml
 triggers:
@@ -150,6 +164,7 @@ The **window** in a tile shows how far each shutter of the room is down, an arro
 - Lamps are only used when it is dark outside. Rooms marked **No/small windows** use them all day.
 - In hallways and on stairs the light goes on when passing through. Other rooms are crossed in the dark.
 - When the last person leaves a room, the light goes off, unless they forget it. How often is set under **Settings**, or for a single room in its panel. Later somebody comes by to switch it off. The last one to go to bed checks all lights. As long as somebody is asleep, no light is forgotten, unless you switch off **No light left on while sleeping**.
+- Each lamp can have a role **while sleeping**, set in the panel of its room. **On as a night light**: it goes on by itself as soon as somebody sleeps and off when nobody sleeps any more or it gets light outside. In a bedroom only those count who sleep there. Otherwise it is used like any other lamp; at 0 % it is only a night light. People still switch on the proper light when they get up at night. **May be left on**: an exception to *No light left on while sleeping*. This lamp can be forgotten all night, as often as light is forgotten in this room, and nobody gets up for it.
 - A lamp in the setup that is already on, or is switched on by someone else, counts as forgotten and **is switched off** too.
 - If a lamp does not react, the command is repeated twice.
 
@@ -206,7 +221,18 @@ So funktioniert es: Licht brennt auch in leeren Räumen, und tagsüber braucht e
 
 ## Einschalten
 
-Der Schalter oben ist die Entität `input_boolean.home_ghosts`. Die App legt sie beim ersten Start an; ein Automationsbeispiel steht oben im englischen Teil.
+Der Schalter oben ist die Entität `input_boolean.home_ghosts`. Die App legt sie beim ersten Start an.
+
+**Von selbst**: Unter **Optionen → Ghost automatisch schalten** folgt der Schalter anderen Entitäten aus Home Assistant. **Alle sind weg** trägt für den Anfang alle deine Personen ein.
+
+- Jede Bedingung vergleicht den Zustand einer Entität: *ist*, *ist nicht*, *ist über* oder *ist unter*, auf Wunsch erst, wenn sie einige Minuten erfüllt ist.
+- Eine Gruppe verknüpft ihre Bedingungen: **alle** (UND), **mindestens eine** (ODER) oder **keine davon** (NICHT). Gruppen können weitere Gruppen enthalten, zum Beispiel: alle sind weg UND (Urlaubs-Helfer ist an ODER Alarmanlage ist scharf).
+- Die Haken zeigen, was gerade erfüllt ist. So kannst du alles prüfen, bevor du **Diesen Bedingungen folgen** ankreuzt.
+- Ghost wird nur geschaltet, wenn sich das Ergebnis ändert. Schaltest du zwischendurch von Hand, gilt das bis dahin.
+- Ist eine Entität nicht verfügbar und das Ergebnis hängt davon ab, bleibt Ghost, wie er ist.
+
+**Mit eigener Automation**: Ein Beispiel steht oben im englischen Teil.
+
 Beim Ausschalten gehen alle Lampen aus, die die Simulation eingeschaltet hatte. Andere Lampen bleiben unberührt.
 
 Das ist der Hauptschalter für alles. Was mitmacht, wählst du unter **Optionen → Module**: Lampen, Rollläden und Musik.
@@ -297,6 +323,7 @@ Das **Fenster** in einer Kachel zeigt, wie weit jeder Rollladen des Raums unten 
 - Lampen werden nur benutzt, wenn es draußen dunkel ist. Räume mit **Keine/kleine Fenster** nutzen sie ganztags.
 - In Flur und Treppe geht das Licht beim Durchgehen an. Andere Räume werden im Dunkeln durchquert.
 - Verlässt die letzte Person einen Raum, geht das Licht aus, außer sie vergisst es. Wie oft, steht unter **Optionen** oder für einzelne Räume im Raum-Panel. Später kommt jemand vorbei und macht es aus. Wer zuletzt ins Bett geht, kontrolliert alle Lichter. Solange jemand schläft, wird kein Licht vergessen, außer du schaltest **Beim Schlafen kein Licht vergessen** aus.
+- Jede Lampe kann **beim Schlafen** eine Aufgabe haben, einstellbar im Raum-Panel. **Als Nachtlicht an**: Sie geht von selbst an, sobald jemand schläft, und aus, wenn niemand mehr schläft oder es draußen hell wird. Im Schlafzimmer zählen nur die Personen, die dort schlafen. Sonst wird sie benutzt wie jede andere Lampe; bei 0 % ist sie nur Nachtlicht. Wer nachts aufsteht, macht trotzdem das normale Licht an. **Darf anbleiben**: eine Ausnahme von *Beim Schlafen kein Licht vergessen*. Diese Lampe kann die ganze Nacht vergessen werden, so oft wie in diesem Raum Licht vergessen wird, und niemand steht dafür auf.
 - Eine ausgewählte Lampe, die schon brennt oder von jemand anderem eingeschaltet wird, gilt als vergessen und **wird ebenfalls ausgeschaltet**.
 - Reagiert eine Lampe nicht, wird der Befehl zweimal wiederholt.
 

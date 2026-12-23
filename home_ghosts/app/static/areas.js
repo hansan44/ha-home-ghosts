@@ -64,7 +64,7 @@ function importAreas(areas) {
   floors.reduce((x, f) => { offsets.set(f, x); return x + Math.max(...place.filter((_, i) => (areas[i].floor ?? null) === f).map(p => p.columns)) * 200 + FLOOR_GAP; }, snap(start));
   for (const [i, a] of areas.entries()) {
     const [type, ...also] = typesFor(a.name), spot = floors.length > 1 ? { x: place[i].x + offsets.get(a.floor ?? null), y: place[i].y } : {};
-    makeRoom(a.name, type, { also: also.map(k => ({ type: k, days: null })), area_id: a.id, floor: a.floor ?? null, ...spot, lamps: a.lamps.filter(e => !used.has(e.entity_id)).map(e => ({ entity_id: e.entity_id, chance: 80 })) });
+    makeRoom(a.name, type, { also: also.map(k => ({ type: k, days: null })), area_id: a.id, floor: a.floor ?? null, ...spot, lamps: a.lamps.filter(e => !used.has(e.entity_id)).map(e => ({ entity_id: e.entity_id, chance: 80, night: null })) });
   }
   toast(t("imported", { n: areas.length }));
   changed(); render(); fit();

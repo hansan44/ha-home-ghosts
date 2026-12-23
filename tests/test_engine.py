@@ -2,7 +2,7 @@ import os
 import random
 import sys
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "home_ghosts", "app"))
@@ -124,6 +124,78 @@ class NightTest(unittest.TestCase):
         sums = self.burning(night_lights_off=True)
         self.assertEqual((sums["forgot"], sums["burning"]), (0, 0))
         self.assertGreater(self.burning(night_lights_off=False)["forgot"], 0)
+
+    def lamp(self, cfg, room, night, chance=80, number=0):
+        next(r for r in cfg["rooms"] if r["id"] == room)["lamps"][number].update(night=night, chance=chance)
+        return f"light.{room}_{number}"
+
+    def test_night_light_is_on_exactly_while_somebody_is_in_bed(self):
+        cfg = flat(2, night_trip_percent=100)
+        hall, bed = self.lamp(cfg, "hall", "on", 0), self.lamp(cfg, "bed", "on", 0)
+        count = {"night": 0, "trips": 0, "wrong": 0, "others": 0}
+
+        def each(e, lamps, now):
+            people = list(e.people.values())
+            wanted = any(p.in_bed for p in people) and e.dark
+            wrong = lamps[hall] != wanted or lamps[bed] != wanted
+            count["night"] += wanted
+            count["wrong"] += wrong
+            count["trips"] += wanted and any(p.mode != "sleep" for p in people) and all(p.in_bed for p in people)
+            count["others"] += all(p.mode == "sleep" for p in people) and any(on for l, on in lamps.items() if l not in (hall, bed))
+        e, lamps = run(cfg, days=4, seed=3, each=each)
+        self.assertGreater(count["night"], 3 * 6 * 3600)
+        self.assertGreater(count["trips"], 100)                 # stays on during a trip to the toilet
+        self.assertLess(count["wrong"], 4 * 2 * 60 + 60)         # only the moment of switching
+        self.assertEqual(count["others"], 0)
+        self.assertLessEqual({l for _, l, _ in lamps.alone}, {hall, bed})
+        self.assertEqual(sum(on for _, l, on in lamps.events if l == hall), 4)       # once per night: the only use of a lamp with 0 %
+
+    def test_night_light_of_a_bedroom_needs_a_sleeper_there(self):
+        cfg = flat(1)
+        guest = normalize({"rooms": [*cfg["rooms"], {"id": "guest", "type": "bedroom", "lamps": [{"entity_id": "light.guest", "night": "on"}]}],
+                           "links": [*cfg["links"], {"a": "hall", "b": "guest"}], "persons": [{**cfg["persons"][0], "bedroom": "bed"}]})
+        self.lamp(guest, "bed", "on")
+        seen = set()
+        run(guest, days=2, each=lambda e, lamps, now: seen.update(l for l in lamps if lamps[l]) if e.people["p0"].mode == "sleep" else None)
+        self.assertEqual(seen - {"light.guest"}, {"light.bed_0"})
+        self.assertNotIn("light.guest", seen)
+
+    def test_night_light_is_an_ordinary_lamp_as_well(self):
+        cfg = flat(2)
+        light = self.lamp(cfg, "living", "on", 100)
+        used = []
+        run(cfg, days=2, each=lambda e, lamps, now: used.append(now) if lamps[light] and not any(p.in_bed for p in e.people.values()) else None)
+        self.assertGreater(len(used), 1800)
+
+    def test_somebody_else_switches_a_night_light_off(self):
+        cfg = flat(1)
+        hall = self.lamp(cfg, "hall", "on")
+
+        def each(e, lamps, now):
+            if int(now) % 86400 == 2 * 3600:
+                lamps[hall] = False
+                e.repair(hall)
+            if int(now) % 86400 == 2 * 3600 + 60:
+                self.assertTrue(lamps[hall])
+        run(cfg, days=1, each=each)
+
+    def test_lamp_that_may_be_left_on_while_sleeping(self):
+        def nights(night):
+            cfg = flat(2, forget_percent=60, night_trip_percent=100, night_lights_off=True)
+            lights = {self.lamp(cfg, room, night, 100) for room in ("bath", "bed", "hall")}
+            seconds = {}
+
+            def each(e, lamps, now):
+                if all(p.mode == "sleep" for p in e.people.values()):
+                    for l in lamps:
+                        seconds[l] = seconds.get(l, 0) + lamps[l]
+            _, lamps = run(cfg, days=6, seed=4, each=each)
+            self.assertEqual(lamps.alone, [])
+            return sum(seconds[l] for l in lights), sum(v for l, v in seconds.items() if l not in lights)
+        allowed, others = nights("may")
+        self.assertGreater(allowed, 3600)
+        self.assertEqual(others, 0)
+        self.assertEqual(nights(None), (0, 0))
 
     def test_somebody_gets_up_for_a_stray_light(self):
         self.assertLess(self.burning(stray=2 * 3600, night_lights_off=True)["burning"], 5 * 10 * 60)
@@ -343,6 +415,15 @@ class EngineTest(unittest.TestCase):
             elif hour in (9, 12):
                 self.assertEqual(mode, "sleep")
         run(cfg, days=3, each=check)
+
+    def test_goes_out_on_some_days_only(self):
+        cfg = self.with_door(persons=1, out=True, out_percent=[100, 0, 50, 100, 100, 100, 100])
+        e, _ = run(cfg, days=0.001)
+        p, monday = e.people["p0"], datetime(2026, 1, 5).date()
+        share = [sum(bool(e._outings(p, monday + timedelta(days=7 * w + d))) for w in range(200)) / 200 for d in range(7)]
+        self.assertEqual([share[d] for d in (0, 1, 3, 4, 5, 6)], [1, 0, 1, 1, 0, 0])
+        self.assertTrue(0.4 < share[2] < 0.6, share)
+        self.assertEqual(normalize({"persons": [{"id": "a", "out_percent": [500, -1, "x", 33.4, None, 7, 8]}]})["persons"][0]["out_percent"], [100, 0, 100, 33, 100, 7, 8])
 
     def test_door_is_no_short_cut_and_no_destination(self):
         cfg = self.with_door(persons=1)

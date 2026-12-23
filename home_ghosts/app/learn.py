@@ -50,14 +50,14 @@ def values_of(config):
         "rooms": {part_key(r, u): u["days"] for r in config["rooms"] if r["type"] != "door" for u in uses_of(r)},
         "lamps": {l["entity_id"]: l["chance"] for r in config["rooms"] for l in r["lamps"]},
         "forget": {r["id"]: r["forget"] for r in config["rooms"] if r["type"] != "door"},
-        "persons": {p["id"]: {k: p[k] for k in ("wake", "sleep", "jitter", "out", "out_days", "out_from", "out_to", "errand_percent")}
+        "persons": {p["id"]: {k: p[k] for k in ("wake", "sleep", "jitter", "out", "out_days", "out_percent", "out_from", "out_to", "errand_percent")}
                     for p in config["persons"]},
         "settings": {k: config["settings"][k] for k in ("forget_percent", "forget_minutes", "night_trip_percent")},
     }
 
 
 PARTS = {"usage": ("curve", "usage"), "stay": ("stay", "spread", "mean", "sd")}
-PERSON_PARTS = {"times": ("wake", "sleep", "jitter"), "out": ("out", "out_days", "out_from", "out_to", "errand_percent")}
+PERSON_PARTS = {"times": ("wake", "sleep", "jitter"), "out": ("out", "out_days", "out_percent", "out_from", "out_to", "errand_percent")}
 
 
 def merge(config, proposal, parts):
@@ -197,6 +197,7 @@ class Learner:
         starts = [rows[0][0] for e, rows in self.history.items() if rows and e in self.room_of]
         if not starts:
             raise LookupError("no_data")
+        night_lights = {l["entity_id"] for r in self.cfg["rooms"] for l in r["lamps"] if l["night"] == "on"}
         first = max(self.start, min(starts))
         self.t0 = math.ceil(first / 1800) * 1800
         self.minutes = max(0, int((self.end - self.t0) // 60))
@@ -218,12 +219,23 @@ class Learner:
                 else:
                     steady.append(change)
             total = sum(b[0] - a[0] for a, b in zip(steady, steady[1:] + [[self.end]]) if a[1])
-            if total > 0.95 * (self.end - self.t0):
+            if total > 0.95 * (self.end - self.t0) or lamp in night_lights and self._all_night(steady):
                 self.always_on.append(lamp)
                 steady = []
             elif not any(c[1] for c in steady):
                 self.never_on.append(lamp)
             self.changes[lamp] = steady
+
+    def _all_night(self, changes):
+        """On between 2 and 4 am in most nights: says nothing about people."""
+        spans = [(a[0], b[0]) for a, b in zip(changes, changes[1:] + [[self.end]]) if a[1]]
+        nights, day, last = [], self.local(self.t0).date(), self.local(self.end).date()
+        while day <= last:
+            a, b = self.at(day, 2), self.at(day, 4)
+            if self.t0 <= a and b <= self.end:
+                nights.append(sum(max(0, min(b, y) - max(a, x)) for x, y in spans) > (b - a) / 2)
+            day += timedelta(days=1)
+        return sum(nights) > len(nights) / 2
 
     def _clocked(self):
         """Changes that happen on many days at the same time of day or relative to the sun: automations."""
@@ -524,13 +536,14 @@ class Learner:
             workdays = [d for d in days if d.weekday() < 5]
             if len(office) >= 2 and len(office) >= 0.4 * len(workdays):
                 hits = Counter(d.weekday() for d in office)
-                chosen = [w for w in range(7) if hits[w] and hits[w] >= 0.5 * seen[w]]
+                chosen = [w for w in range(7) if hits[w] and hits[w] >= (0.25 if hits[w] > 1 else 0.5) * seen[w]]
                 if chosen:
                     text = lambda v: f"{int(v) // 60 % 24:02d}:{int(v) % 60:02d}"
                     start = [clock(main[d][0]) for d in office]
                     length = [main[d][1] - main[d][0] for d in office]
                     begin = round(median(start) / 5) * 5
                     result = {"out": True, "out_days": chosen, "out_from": [text(begin)] * 7,
+                              "out_percent": [round(20 * hits[w] / seen[w]) * 5 if w in chosen else 100 for w in range(7)],
                               "out_to": [text(begin + round(median(length) / 5) * 5)] * 7}
                     errands |= {d for d in main if d not in office}
             else:
@@ -893,7 +906,7 @@ class Learner:
 
         lamps = {}
         for r in self.cfg["rooms"]:
-            mine = [l for l in r["lamps"] if l["entity_id"] not in self.always_on]
+            mine = [l for l in r["lamps"] if l["chance"] and l["entity_id"] not in self.always_on]
             if len(mine) < 2:
                 continue
             total, on = 0, Counter()
@@ -1042,7 +1055,7 @@ class Learner:
                         for r in rooms:
                             if engine.dark or r["windowless"]:
                                 count[r["id"]][s] += 1
-                                on[r["id"]][s] += any(lamps.get(l["entity_id"]) for l in r["lamps"])
+                                on[r["id"]][s] += engine._lit(r["id"])
         return self._shares(on, count)
 
     def _slot_at(self, ts):

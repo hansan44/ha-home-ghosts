@@ -361,7 +361,8 @@ function renderLive() {
   const others = live.shutters.on && hasCovers() || live.music.on && hasMusic(), lamps = C.settings.module_lamps;
   $("status").textContent = !live.connected ? t("st_offline") : !live.enabled ? t("st_off") : !lamps ? t(others ? "st_shutters" : "st_nothing")
     : running || !sim ? "" : t(sim.dark ? "st_dark" : "st_light");
-  liveModules();
+  if (live.connected && C.follow.on) $("status").textContent += ` · ${t("st_follows")}`;
+  liveModules(); liveFollow();
   for (const r of C.rooms) renderTile(r, on);
   if (tab === "log") renderLog();
 }
@@ -475,7 +476,7 @@ function roomPanel() {
     el("label", { className: "check" }, el("input", { type: "checkbox", checked: r.windowless, onchange: e => { r.windowless = e.target.checked; changed(); } }),
       el("span", {}, t("windowless"), el("span", { className: "hint", textContent: t("windowless_h") }))),
     field(t("forget_here"), forget, t("forget_here_h")),
-    el("h3", { textContent: t("lamps") }), search, list, el("p", { className: "hint", textContent: t("lamps_h") }),
+    el("h3", { textContent: t("lamps") }), search, list, el("p", { className: "hint", textContent: t("lamps_h") }), el("p", { className: "hint", textContent: t("night_h") }),
     ...coverPanel(r, refreshTile),
     ...speakerPanel(r),
     ...connections,
@@ -500,15 +501,25 @@ function lampRows(r, update) {
           other.lamps = other.lamps.filter(l => l.entity_id !== e.entity_id);
           roomNode(other.id).querySelector("small").textContent = tileInfo(other);
         }
-        r.lamps.push({ entity_id: e.entity_id, chance: 80 });
+        r.lamps.push({ entity_id: e.entity_id, chance: 80, night: null });
       }
       update();
     } });
     const row = el("div", { className: "lamp" }, el("label", {}, box, el("span", {}, e.name, el("span", { className: "hint", textContent: notes.join(" · ") }))));
     if (lamp) {
-      const out = el("span", { textContent: t("chance", { n: lamp.chance }) });
-      row.append(el("label", { className: "chance" }, el("input", { type: "range", min: 5, max: 100, step: 5, value: lamp.chance,
-        oninput: ev => { lamp.chance = +ev.target.value; out.textContent = t("chance", { n: lamp.chance }); changed(); } }), out));
+      const share = () => t(lamp.chance ? "chance" : "chance_0", { n: lamp.chance });
+      const out = el("span", { textContent: share() });
+      const slider = el("input", { type: "range", min: lamp.night === "on" ? 0 : 5, max: 100, step: 5, value: lamp.chance,
+        oninput: ev => { lamp.chance = +ev.target.value; out.textContent = share(); changed(); } });
+      const night = select(["", "on", "may"].map(k => [k, t("night_" + (k || "no"))]), lamp.night ?? "", v => {
+        lamp.night = v || null;
+        slider.min = v === "on" ? 0 : 5;
+        lamp.chance = +slider.value;            // the slider has corrected it
+        out.textContent = share();
+        changed();
+      });
+      night.setAttribute("aria-label", `${e.name}: ${t("night_use")}`);
+      row.append(el("label", { className: "chance" }, slider, out), el("label", { className: "chance" }, t("night_use"), night));
     }
     return row;
   });
@@ -732,7 +743,7 @@ function usageEditor(data, onchange, { disabled = false, counts }) {
 
 /** Table with one row per weekday and one row to set them all. columns: [label, key, make(value, set)] */
 function dayTable(data, columns, onchange, { disabled = false, check = null } = {}) {
-  const table = el("table", { className: check ? "days wide" : "days" });
+  const table = el("table", { className: `days${check ? " wide" : ""}${columns.length > 2 ? " narrow" : ""}` });
   const fill = () => {
     const focused = table.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
     const row = (label, value, set, off, all) => {
@@ -830,6 +841,13 @@ function typesPanel() {
     el("p", {}, reset),
   ].filter(Boolean);
 }
+/** The variation of the times, explained with the times of this person. */
+function jitterField(p) {
+  const hint = el("em"), day = p.wake[0], at = offset => { const [h, m] = day.split(":").map(Number), v = (h * 60 + m + offset + 1440) % 1440; return `${String(Math.floor(v / 60)).padStart(2, "0")}:${String(v % 60).padStart(2, "0")}`; };
+  const explain = () => { hint.textContent = p.jitter ? t("jitter_h", { n: p.jitter, time: day, from: at(-p.jitter), to: at(p.jitter) }) : t("jitter_0"); };
+  explain();
+  return el("label", { className: "field" }, el("span", { textContent: t("jitter") }), number(p, "jitter", 0, 120, 1, explain), hint);
+}
 function personsPanel() {
   const beds = [["", t("auto")], ...C.rooms.filter(r => r.type !== "door").map(r => [r.id, r.name])];
   return [learnButton(), el("p", { className: "hint", textContent: t("persons_h") }), ...C.persons.map(p => el("div", { className: "person" },
@@ -841,18 +859,18 @@ function personsPanel() {
     el("h3", { textContent: t("away_title") }),
     el("label", { className: "check" }, el("input", { type: "checkbox", checked: p.out, onchange: e => { p.out = e.target.checked; changed(); renderPanel(); renderNotes(); } }),
       el("span", {}, t("out"), el("span", { className: "hint", textContent: t("out_h") }))),
-    ...(p.out ? [dayTable(p, [[t("out_from"), "out_from", timeCell], [t("out_to"), "out_to", timeCell]], changed, { check: {
+    ...(p.out ? [dayTable(p, [[t("out_from"), "out_from", timeCell], [t("out_to"), "out_to", timeCell], [t("out_percent"), "out_percent", numberCell(0, 100)]], changed, { check: {
       get: d => d == null ? p.out_days.length === 7 : p.out_days.includes(d),
       set: (d, on) => { p.out_days = d == null ? (on ? [0, 1, 2, 3, 4, 5, 6] : []) : on ? [...p.out_days, d].sort() : p.out_days.filter(x => x !== d); },
-    } })] : []),
+    } }), el("p", { className: "hint", textContent: t("out_percent_h") })] : []),
     field(t("errand_percent"), number(p, "errand_percent", 0, 100, 1, renderNotes), t("errand_percent_h")),
     el("h3", { textContent: t("more") }),
-    el("div", { className: "row" }, field(t("jitter"), number(p, "jitter", 0, 120)),
-      field(t("bedroom"), select(beds, p.bedroom ?? "", v => { p.bedroom = v || null; changed(); }))))),
+    jitterField(p),
+    field(t("bedroom"), select(beds, p.bedroom ?? "", v => { p.bedroom = v || null; changed(); })))),
   el("button", { textContent: t("add_person"), disabled: C.persons.length >= 12, onclick: () => {
     const n = C.persons.length;
     C.persons.push({ id: newId(), name: `${t("person")} ${n + 1}`, color: D.colors[n % D.colors.length], 
-      wake: week("07:00", "08:30", 5, 6), sleep: week("23:00", "23:45", 4, 5), out: false, out_days: [0, 1, 2, 3, 4], out_from: week("08:00"), out_to: week("17:00"), errand_percent: 0, jitter: 30, bedroom: null });
+      wake: week("07:00", "08:30", 5, 6), sleep: week("23:00", "23:45", 4, 5), out: false, out_days: [0, 1, 2, 3, 4], out_from: week("08:00"), out_to: week("17:00"), out_percent: week(100), errand_percent: 0, jitter: 30, bedroom: null });
     changed(); renderPanel(); renderNotes();
   } })];
 }
@@ -880,7 +898,7 @@ function liveModules() {
 }
 function settingsPanel() {
   const s = C.settings, f = (key, min, max) => field(t(key), number(s, key, min, max), t(key + "_h"));
-  return [...moduleSwitches(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), flag("night_lights_off"), f("sun_elevation", -18, 20),
+  return [...moduleSwitches(), ...followSettings(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), flag("night_lights_off"), f("sun_elevation", -18, 20),
     ...shutterSettings(), ...musicSettings(), ...lookSettings(), ...entitySettings(), ...automationSettings()];
 }
 

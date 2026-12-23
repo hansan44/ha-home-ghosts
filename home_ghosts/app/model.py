@@ -213,6 +213,7 @@ FLAGS = {
     "music_shuffle": True,
     "publish_entities": True,     # sensors in Home Assistant
 }
+NIGHT_USES = ("on", "may")    # while people are asleep a lamp can be on as a night light, or may at least be left on
 CLOCKS = {"music_quiet_from": "22:00", "music_quiet_to": "07:00"}        # no music in between
 COLOR_SOURCES = ("own", "custom", "ha")       # colours of the app: its own, a chosen one, those of the Home Assistant user
 APP_COLOR = "#5b4bd6"
@@ -222,6 +223,7 @@ MAX_ROOMS, MAX_PERSONS, MAX_LINKS, MAX_KINDS = 100, 12, 500, 6
 _ENTITY = re.compile(r"^(light|switch)\.[a-z0-9_]+$")
 _COVER = re.compile(r"^cover\.[a-z0-9_]+$")
 _SPEAKER = re.compile(r"^media_player\.[a-z0-9_]+$")
+_ANY_ENTITY = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]{1,200}$")
 _AUTOMATION = re.compile(r"^automation\.[a-z0-9_]+$")
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -352,6 +354,23 @@ def _unique_id(item, seen, kind):
     return item["id"]
 
 
+def _rule(raw, depth=0):
+    """Conditions the main switch follows: a group {"type": and, or, not; "items"} with conditions and further groups."""
+    raw = raw if isinstance(raw, dict) else {}
+    items = []
+    for item in raw["items"][:30] if isinstance(raw.get("items"), list) else ():
+        if isinstance(item, dict) and "items" in item:
+            if depth < 3:
+                items.append(_rule(item, depth + 1))
+        elif isinstance(item, dict) and _match(_ANY_ENTITY, item.get("entity")):
+            op = item["op"] if item.get("op") in ("is", "not", "above", "below") else "is"
+            value = str(item.get("value", "on") if isinstance(item.get("value"), (str, int, float)) else "on")[:255]
+            if op in ("above", "below"):
+                value = value.strip().replace(",", ".") if re.fullmatch(r"\s*-?\d{1,15}([.,]\d{1,10})?\s*", value) else "0"
+            items.append({"entity": item["entity"], "op": op, "value": value, "minutes": round(_num(item.get("minutes"), 0, 0, 10080))})
+    return {"type": raw["type"] if raw.get("type") in ("and", "or", "not") else "and", "items": items}
+
+
 def default_config():
     return normalize({"persons": [
         {"id": "p1", "name": "Person 1"},
@@ -380,7 +399,9 @@ def normalize(raw):
             eid = lamp.get("entity_id")
             if _match(_ENTITY, eid) and eid not in used and not door:  # a lamp belongs to one room only
                 used.add(eid)
-                lamps.append({"entity_id": eid, "chance": round(_num(lamp.get("chance"), 80, 1, 100))})
+                night = lamp["night"] if lamp.get("night") in NIGHT_USES else None
+                # 0 is for night lights that have no other use.
+                lamps.append({"entity_id": eid, "chance": round(_num(lamp.get("chance"), 80, 0 if night == "on" else 1, 100)), "night": night})
         covers = []
         for eid in r["covers"][:50] if isinstance(r.get("covers"), list) and not door else ():
             if _match(_COVER, eid) and eid not in covered:
@@ -447,6 +468,7 @@ def normalize(raw):
             # Regularly away from home (0 = Monday), plus spontaneous errands.
             "out": p.get("out") is True,
             "out_days": [d for d in range(7) if d in days],
+            "out_percent": [round(v) for v in _numbers(p, "out_percent", [100] * 7, 0, 100)],     # really out on that day
             "out_from": _times(p, "out_from", "08:00"),
             "out_to": _times(p, "out_to", "17:00"),
             "errand_percent": round(_num(p.get("errand_percent"), 0, 0, 100)),
@@ -463,4 +485,6 @@ def normalize(raw):
     settings["color"] = given["color"] if _match(_COLOR, given.get("color")) else APP_COLOR
     given = raw.get("automations") if isinstance(raw.get("automations"), dict) else {}
     automations = {a: mode for a, mode in list(given.items())[:500] if _match(_AUTOMATION, a) and mode in ("never", "always")}
-    return {"types": types, "rooms": rooms, "links": links, "persons": persons, "settings": settings, "automations": automations}
+    follow = raw["follow"] if isinstance(raw.get("follow"), dict) else {}
+    return {"types": types, "rooms": rooms, "links": links, "persons": persons, "settings": settings, "automations": automations,
+            "follow": {"on": follow.get("on") is True, "rule": _rule(follow.get("rule"))}}

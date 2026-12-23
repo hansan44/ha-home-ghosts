@@ -18,6 +18,7 @@ from aiohttp import web
 from areas import finder, lamp_likeness
 from engine import Engine
 from entities import Entities
+from follow import Follow
 from guard import Guard
 from ha import CommandError, HomeAssistant
 from learnjob import LearnJob
@@ -188,6 +189,7 @@ class App:
         self.engine = self.preview = None
         self.learn = LearnJob(self)
         self.livetest = LiveTest(self)
+        self.follow = Follow(self)
         self.preview_speed = 120
         self.preview_idle = 0
         self.tz, self.lat, self.lon, self.language = ZoneInfo("UTC"), 50.0, 10.0, "en"
@@ -353,6 +355,7 @@ class App:
             self.wake.clear()
             now = time.time()
             try:
+                self.follow.check(now)
                 self._drive(now)
                 self.entities.check(now)
                 if self.preview:
@@ -467,7 +470,7 @@ class App:
             "closed": {c: closed(c) for r in self.config["rooms"] for c in r["covers"]},
             "moving": {} if self.preview else self.covers.moving(),
             "music": {"on": self.music.on, "helper": self.music.helper, "playing": {r: s["name"] for r, s in engine.music.playing.items()} if engine else {}},
-            "paused": sorted(self.guard.paused),
+            "paused": sorted(self.guard.paused), "follow": self.follow.live(),
             "missing": [e for e in lamps if self.ha.connected and self.ha.on(e) is None],
             "entities": self.entities.listing(),
             "sim": engine.snapshot() if engine else None,
@@ -582,7 +585,7 @@ class App:
             web.get("/", index), web.get("/health", health), web.get("/api/bootstrap", self.get_bootstrap),
             web.put("/api/config", self.put_config), web.post("/api/switch", self.post_switch),
             web.post("/api/preview", self.post_preview), web.get("/api/live", self.get_live),
-            web.get("/api/automations", self.guard.get), *self.learn.routes(), *self.speakers.routes(), web.static("/static", STATIC)])
+            web.get("/api/automations", self.guard.get), web.get("/api/entities", self.follow.get_entities), *self.learn.routes(), *self.speakers.routes(), web.static("/static", STATIC)])
         return app
 
 

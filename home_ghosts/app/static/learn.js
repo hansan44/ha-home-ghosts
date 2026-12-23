@@ -119,7 +119,7 @@ function learnResult() {
     times: people.map(x => `${x.name}: ${t("wake")} ${span(p.persons[x.id].wake)} · ${t("sleep")} ${span(p.persons[x.id].sleep)}`),
     out: tracked.map(x => {
       const v = p.persons[x.id];
-      return `${x.name}: ${v.out ? `${v.out_days.map(d => dayName(d, "short")).join(", ")} ${v.out_from[v.out_days[0]]}–${v.out_to[v.out_days[0]]}` : t("learn_home")} · ${t("learn_errands", { n: v.errand_percent })}`;
+      return `${x.name}: ${v.out ? `${v.out_days.map(d => dayName(d, "short") + ((v.out_percent?.[d] ?? 100) < 100 ? ` (${v.out_percent[d]} %)` : "")).join(", ")} ${v.out_from[v.out_days[0]]}–${v.out_to[v.out_days[0]]}` : t("learn_home")} · ${t("learn_errands", { n: v.errand_percent })}`;
     }),
     forget: [forget.map(([id, v]) => `${name(id)} ${v} %`).join(", "), p.settings.forget_minutes ? t("learn_minutes", { n: p.settings.forget_minutes }) : null].filter(Boolean),
     lamps: [t("learn_p_lamps")],

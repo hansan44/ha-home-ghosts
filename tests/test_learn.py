@@ -177,6 +177,20 @@ class LearnTest(unittest.TestCase):
         for key in ("wake", "sleep"):
             self.close(result["proposal"]["persons"]["p"][key][1], clean["proposal"]["persons"]["p"][key][1], 20)
 
+    def test_night_lights_say_nothing_about_people(self):
+        setup = {**FLAT, "rooms": [{**r, "lamps": [*r["lamps"], {"entity_id": "light.night", "chance": 0, "night": "on"}]} if r["id"] == "hall" else r for r in FLAT["rooms"]]}
+        cfg = normalize({**setup, "persons": [person("p")]})
+        history, start, end = live(cfg, 12, (2026, 12, 7))
+        result = learn(cfg, history, start, end, sweeps=10)
+        self.assertGreater(sum(on == "on" for _, on in history["light.night"]), 9)
+        self.assertEqual(result["always_on"], ["light.night"])
+        self.assertNotIn("light.night", result["proposal"]["lamps"])
+        for key, value in (("wake", "07:00"), ("sleep", "23:00")):
+            self.close(result["proposal"]["persons"]["p"][key][1], value, 30)
+        # A new night light that has been an ordinary lamp so far still counts.
+        new = normalize({**cfg, "rooms": [{**r, "lamps": [{**l, "night": "on"} for l in r["lamps"]]} if r["id"] == "living" else r for r in cfg["rooms"]]})
+        self.assertEqual(learn(new, history, start, end, sweeps=5)["always_on"], ["light.night"])
+
     def test_holidays_and_useless_data(self):
         cfg = normalize({**FLAT, "persons": [person("p")]})
         history, start, end = live(cfg, 12, (2026, 12, 7))

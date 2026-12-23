@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.0
+
+- **Ghost can follow other entities** of Home Assistant, e.g. people, a group, an alarm system or a helper (*Options → Switch Ghost automatically*). Conditions are combined with AND, OR and NOT, also in groups, and can require a minimum time. An automation of your own is no longer needed
+- **Regularly out**: a chance for each weekday, e.g. 60 % on Fridays. Learning from everyday life suggests it as well
+- **Night lights**: a lamp can be on while people are asleep, in addition to its normal use or only then. Other lamps may be left on while sleeping, as an exception to *No light left on while sleeping*. Set for each lamp in the panel of its room
+- The random shift of the times is explained with the times of the person
+
 ## 0.17.0
 
 - **Choosing music works like the media browser of Home Assistant**: tiles with covers, folders to open, a path to go back, and a search in everything the speaker offers

@@ -48,6 +48,23 @@ h3 { font-size: 14px; margin: 20px 0 6px; }
 #pv-live-label input { margin: 0; }
 #preview-bar.live { background: var(--bad); color: var(--card); }
 #preview-bar.live select { color: var(--text); }
+.rule { border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+.rule .rule { margin: 0 0 4px; }
+.rule-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.rule-head > span:not(.met), .rule-head > select, .rule-head > input { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rule-link { margin: 4px 0; font-size: 13px; font-weight: 700; color: var(--accent); }
+.rule > .chips { margin: 10px 0 0; }
+.condition { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.rule-for { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 14px; }
+.rule-for input { width: 84px; }
+.met { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; font-weight: 700; background: var(--line); color: var(--text); }
+.met.yes { background: #2f7d4f; color: #fff; }
+.picker { margin-top: 10px; }
+.entity-hits { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.entity-hits button { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.entity-hits p { padding: 8px 10px; margin: 0; }
+.follow-result { font-weight: 600; font-size: 14px; }
+.follow-result:empty { display: none; }
 .module { border-bottom: 1px solid var(--line); padding: 10px 0; }
 .module .switch { position: relative; }
 .module .switch span { flex: 1; }
@@ -171,12 +188,17 @@ nav button[aria-selected=true] { border-color: var(--accent); font-weight: 600; 
 .lamp span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .lamp .chance { padding: 4px 0 2px 28px; font-size: 13px; color: var(--muted); }
 .chance input { width: 100px; flex: none; }
+.chance select { flex: 1; min-width: 0; min-height: 32px; padding: 3px 6px; font-size: 13px; }
 .person { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 14px; }
 .days { width: 100%; border-collapse: collapse; margin-bottom: 14px; table-layout: fixed; }
 .days th { font-size: 13px; font-weight: 600; text-align: left; padding: 3px 2px; }
 .days thead th:first-child { width: 42px; }
 .days.wide thead th:first-child { width: 64px; }
 .days td { padding: 2px; }
+.days.narrow thead th:first-child { width: 58px; }
+.days.narrow thead th:last-child { width: 72px; }
+.days.narrow input::-webkit-calendar-picker-indicator { display: none; }
+.days.narrow input:not([type=checkbox]) { padding: 4px; font-size: 13px; }
 .days input:not([type=checkbox]), .days select { width: 100%; min-width: 0; min-height: 34px; padding: 4px 6px; font-size: 14px; }
 .days :disabled { opacity: .55; }
 .days tr.all > * { border-bottom: 1px solid var(--line); padding-bottom: 6px; }

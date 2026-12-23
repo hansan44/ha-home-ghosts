@@ -1,0 +1,89 @@
+"use strict";
+/* The main switch follows other entities of Home Assistant. Shares the helpers of app.js. */
+let allEntities = null, adding = null;       // adding: the group that gets a new condition
+
+const stateName = s => L.states[s] ?? s;
+function followSettings() {
+  const f = C.follow, box = el("div");
+  const redraw = () => {
+    box.replaceChildren(
+      el("label", { className: "check" }, el("input", { type: "checkbox", checked: f.on, onchange: e => { f.on = e.target.checked; changed(); liveFollow(); } }),
+        el("span", {}, t("follow_on"), el("span", { className: "hint", textContent: t("follow_on_h") }))),
+      ruleGroup(f.rule, "", null, redraw), el("p", { className: "follow-result", id: "follow-result" }));
+    liveFollow();
+  };
+  redraw();
+  if (!allEntities) api("GET", "entities").then(list => { allEntities = list; if (box.isConnected) redraw(); }).catch(e => toast(t("failed", { e: e.message })));
+  return [el("h3", { textContent: t("follow") }), el("p", { className: "hint", textContent: t("follow_h") }), box];
+}
+const mark = position => { const m = el("span", { className: "met" }); m.dataset.part = position; return m; };
+
+/** A group of conditions, with groups inside. */
+function ruleGroup(node, position, parent, redraw) {
+  const edit = () => { changed(); redraw(); }, depth = position ? position.split(".").length : 0;
+  const kind = select([["and", t("rule_and")], ["or", t("rule_or")], ["not", t("rule_not")]], node.type, v => { node.type = v; edit(); });
+  kind.setAttribute("aria-label", t("rule_kind"));
+  const people = (allEntities ?? []).filter(e => e.entity_id.startsWith("person."));
+  return el("div", { className: "rule" },
+    el("div", { className: "rule-head" }, parent && mark(position), kind, parent && el("button", { className: "danger", textContent: "×", "aria-label": t("rule_remove_group"), onclick: () => { parent.items.splice(parent.items.indexOf(node), 1); edit(); } })),
+    ...node.items.flatMap((item, i) => {
+      const at = position ? `${position}.${i}` : `${i}`;
+      return [i ? el("div", { className: "rule-link", textContent: t(node.type === "and" ? "rule_word_and" : "rule_word_or") }) : null, item.items ? ruleGroup(item, at, node, redraw) : ruleCondition(item, at, node, redraw)];
+    }).filter(Boolean),
+    adding === node ? entityPicker(e => {
+      adding = null;
+      const value = e.options.includes("home") ? "home" : e.options.includes("on") ? "on" : e.state;
+      node.items.push({ entity: e.entity_id, op: e.unit && Number.isFinite(+e.state) ? "above" : "is", value, minutes: 0 }); edit();
+    }, () => { adding = null; redraw(); }) : el("div", { className: "chips uses" },
+      el("button", { textContent: t("rule_add"), disabled: !allEntities || node.items.length >= 30, onclick: () => { adding = node; redraw(); $("entity-search")?.focus(); } }),
+      depth < 3 ? el("button", { textContent: t("rule_add_group"), onclick: () => { const next = { type: node.type === "and" ? "or" : "and", items: [] }; node.items.push(next); edit(); } }) : null,
+      !parent && !node.items.length && people.length ? el("button", { textContent: t("rule_nobody"), onclick: () => { node.type = "and"; node.items = people.map(p => ({ entity: p.entity_id, op: "not", value: "home", minutes: 10 })); edit(); } }) : null));
+}
+function ruleCondition(c, position, parent, redraw) {
+  const known = allEntities?.find(e => e.entity_id === c.entity), numeric = c.op === "above" || c.op === "below", edit = () => { changed(); redraw(); };
+  const op = select([["is", t("op_is")], ["not", t("op_not")], ["above", t("op_above")], ["below", t("op_below")]], c.op, v => {
+    const number = v === "above" || v === "below";
+    if (number && !Number.isFinite(parseFloat(c.value))) c.value = Number.isFinite(parseFloat(known?.state)) ? known.state : "0";
+    c.op = v; edit();
+  });
+  op.setAttribute("aria-label", t("rule_compare"));
+  const free = () => {
+    const input = el("input", numeric ? { type: "number", step: "any", value: c.value } : { type: "text", maxLength: 255, value: c.value });
+    input.onchange = () => { if (input.value.trim()) { c.value = input.value.trim(); changed(); liveFollow(); } else input.value = c.value; };
+    return input;
+  };
+  const options = known ? [...new Set([...known.options, c.value])] : [c.value];
+  const value = numeric || !known?.options.length ? free() : select([...options.map(o => [o, stateName(o)]), ["\u0000", t("rule_other")]], c.value, v => {
+    if (v === "\u0000") { const input = free(); input.value = ""; value.replaceWith(input); input.focus(); } else { c.value = v; changed(); liveFollow(); }
+  });
+  value.setAttribute("aria-label", t("rule_value"));
+  return el("div", { className: "condition" },
+    el("div", { className: "rule-head" }, mark(position), el("span", {}, known?.name ?? c.entity, el("span", { className: "hint", textContent: known ? `${c.entity} · ${t("rule_now", { state: stateName(known.state) })}${known.unit ? " " + known.unit : ""}` : `${c.entity}${allEntities ? ` (${t("missing")})` : ""}` })),
+      el("button", { className: "danger", textContent: "×", "aria-label": `${t("remove")}: ${known?.name ?? c.entity}`, onclick: () => { parent.items.splice(parent.items.indexOf(c), 1); edit(); } })),
+    el("div", { className: "row" }, op, value),
+    el("label", { className: "rule-for" }, t("rule_for"), number(c, "minutes", 0, 10080), t("rule_minutes")));
+}
+function entityPicker(done, cancel) {
+  const list = el("div", { className: "entity-hits" }), search = el("input", { type: "search", id: "entity-search", placeholder: t("rule_search"), "aria-label": t("rule_search") });
+  const fill = () => {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean), first = ["person", "group", "input_boolean", "alarm_control_panel"];
+    const hits = allEntities.filter(e => words.length ? words.every(w => `${e.name} ${e.entity_id}`.toLowerCase().includes(w)) : first.includes(e.entity_id.split(".")[0]));
+    list.replaceChildren(...hits.slice(0, 40).map(e => el("button", { onclick: () => done(e) }, el("span", {}, e.name, el("span", { className: "hint", textContent: `${e.entity_id} · ${stateName(e.state)}` })))),
+      hits.length ? "" : el("p", { className: "hint", textContent: t("no_match") }), hits.length > 40 ? el("p", { className: "hint", textContent: t("more_lamps", { n: hits.length - 40 }) }) : "");
+  };
+  search.oninput = fill; fill();
+  search.onkeydown = e => { if (e.key === "Escape") cancel(); };
+  return el("div", { className: "picker" }, el("div", { className: "rule-head" }, search, el("button", { textContent: t("learn_cancel"), onclick: cancel })), list);
+}
+/** Called with every live message: what is met at the moment. */
+function liveFollow() {
+  const line = $("follow-result");
+  if (!line) return;
+  document.querySelectorAll(".met").forEach(m => {
+    const met = live.follow.parts[m.dataset.part] ?? null, about = t(met === null ? "met_unknown" : met ? "met_yes" : "met_no");
+    m.className = `met ${met === null ? "unknown" : met ? "yes" : "no"}`; m.textContent = met === null ? "?" : met ? "✓" : "–";
+    if (m.title !== about) { m.title = about; m.setAttribute("aria-label", about); }
+  });
+  const result = live.follow.result;
+  line.textContent = C.follow.rule.items.length ? t(result === null ? "follow_unknown" : C.follow.on ? result ? "follow_yes" : "follow_no" : result ? "follow_would_yes" : "follow_would_no") : "";
+}

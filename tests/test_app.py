@@ -251,6 +251,23 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await until(lambda: not self.app.speakers.owned, 20)
         self.assertEqual([self.ha.states[f"media_player.{n}"]["state"] for n in ("wohnzimmer", "kueche")], ["idle", "off"])
 
+    async def test_main_switch_follows_other_entities(self):
+        await self.ha.set("person.one", "home")
+        await self.ha.set("input_boolean.holiday", "on")
+        await self.configure()
+        found = {e["entity_id"]: e for e in await (await self.http.get("/api/entities")).json()}
+        self.assertEqual((found["person.one"]["options"], found["person.one"]["state"]), (["home", "not_home"], "home"))
+        self.assertNotIn("input_boolean.home_ghosts", found)
+        rule = {"type": "and", "items": [{"entity": "person.one", "op": "not", "value": "home"}, {"type": "or", "items": [{"entity": "input_boolean.holiday", "op": "is", "value": "on"}]}]}
+        with mock.patch("follow.SETTLE", 0.2):
+            await self.http.put("/api/config", json={"rev": self.app.rev, "config": {**self.app.config, "follow": {"on": True, "rule": rule}}})
+            await until(lambda: self.app.state.get("followed") is False)
+            self.assertEqual(self.app.live()["follow"], {"result": False, "parts": {"0": False, "1.0": True, "1": True, "": False}})
+            await self.ha.set("person.one", "not_home")
+            await until(lambda: self.lamp("input_boolean.home_ghosts") == "on" and self.app.enabled)
+            await self.ha.set("input_boolean.holiday", "off")
+            await until(lambda: self.lamp("input_boolean.home_ghosts") == "off" and not self.app.enabled)
+
     async def test_modules_that_ran_alone_go_on(self):
         await self.with_shutters()
         await until(lambda: self.app.shutters.helper)
