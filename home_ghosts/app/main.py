@@ -291,11 +291,13 @@ class App:
         while self.preview.now < end:
             self.preview.step(min(end, self.preview.now + 1))
 
-    def start_preview(self, start, speed):
+    def start_preview(self, start, speed, day=None):
         now = datetime.now(self.tz)
         if start is not None:
             begin = now.replace(hour=start, minute=0, second=0, microsecond=0)
             now = begin if begin >= now else begin + timedelta(days=1)
+        if day is not None:
+            now += timedelta(days=(day - now.weekday()) % 7)
         self.preview_speed, self.preview_idle = speed, 0
         self.preview = Engine(self.config, PreviewLamps(), self.tz, self.lat, self.lon,
                               now.timestamp(), random.Random())
@@ -369,10 +371,12 @@ class App:
     async def post_preview(self, request):
         body = await self._json(request)
         speed, start = body.get("speed", self.preview_speed), body.get("start")
-        if speed not in PREVIEW_SPEEDS or not (start is None or (type(start) is int and 0 <= start <= 23)):
-            raise web.HTTPBadRequest(text="invalid speed or start")
+        day = body.get("day")
+        if speed not in PREVIEW_SPEEDS or not (start is None or (type(start) is int and 0 <= start <= 23)) \
+                or not (day is None or (type(day) is int and 0 <= day <= 6)):
+            raise web.HTTPBadRequest(text="invalid speed, start or day")
         if body.get("action") == "start":
-            self.start_preview(start, speed)
+            self.start_preview(start, speed, day)
         elif body.get("action") == "speed":
             self.preview_speed = speed
         else:

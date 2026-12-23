@@ -17,7 +17,7 @@ PORT = 18123
 ROOMS = {"rooms": [{"id": "a", "type": "living", "windowless": True, "lamps": [{"entity_id": "light.stehlampe", "chance": 100}]},
                    {"id": "b", "type": "kitchen", "windowless": True, "lamps": [{"entity_id": "light.kueche", "chance": 100}]}],
          "links": [{"a": "a", "b": "b"}],
-         "persons": [{"id": "p", "wake": "00:00", "sleep": "23:59", "jitter": 0}]}
+         "persons": [{"id": "p", "wake": "00:00", "sleep": "23:59", "wake_weekend": "00:00", "sleep_weekend": "23:59", "jitter": 0}]}
 
 
 async def until(check, timeout=8):
@@ -129,7 +129,8 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         for method, path, body, status in (
                 ("PUT", "/api/config", {"rev": 0, "config": ROOMS}, 409), ("PUT", "/api/config", {"rev": self.app.rev, "config": []}, 400),
                 ("PUT", "/api/config", [], 400), ("POST", "/api/switch", {"on": "yes"}, 400),
-                ("POST", "/api/preview", {"action": "start", "speed": 7}, 400), ("POST", "/api/preview", {"action": "start", "start": True}, 400)):
+                ("POST", "/api/preview", {"action": "start", "speed": 7}, 400), ("POST", "/api/preview", {"action": "start", "start": True}, 400),
+                ("POST", "/api/preview", {"action": "start", "day": 7}, 400), ("POST", "/api/preview", {"action": "start", "day": 5, "start": 18}, 200)):
             self.assertEqual((await self.http.request(method, path, json=body)).status, status, (path, body))
 
     async def test_only_ingress_may_connect(self):

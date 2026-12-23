@@ -45,14 +45,13 @@ main { flex: 1; display: flex; min-height: 0; }
 #canvas { flex: 1; position: relative; overflow: hidden; touch-action: none; cursor: grab; border-top: 1px solid var(--line);
   background-image: radial-gradient(var(--grid) 1.5px, transparent 1.5px); }
 #world { position: absolute; transform-origin: 0 0; }
-#links { position: absolute; overflow: visible; width: 1px; height: 1px; pointer-events: none; }
-#links line { stroke: var(--door); stroke-width: 6; stroke-linecap: round; }
-#links line.hit { stroke: transparent; stroke-width: 26; pointer-events: stroke; cursor: pointer; }
-#links line.draft { stroke-dasharray: 2 10; }
-#links g.selected line:not(.hit) { stroke: var(--bad); }
-#links .del { pointer-events: all; cursor: pointer; }
-#links .del circle { fill: var(--bad); }
-#links .del path { stroke: var(--card); stroke-width: 2.5; stroke-linecap: round; }
+.links { position: absolute; overflow: visible; width: 1px; height: 1px; pointer-events: none; }
+.links line { stroke: var(--door); stroke-width: 10; stroke-linecap: round; }
+.links line.hit { stroke: transparent; stroke-width: 26; pointer-events: stroke; cursor: pointer; }
+.links g.selected line:not(.hit) { stroke: var(--bad); }
+.links .del { pointer-events: all; cursor: pointer; }
+.links .del circle { fill: var(--bad); }
+.links .del path { stroke: var(--card); stroke-width: 2.5; stroke-linecap: round; }
 .room { position: absolute; background: var(--card); border: 2px solid var(--line); border-radius: 10px; padding: 8px 10px; cursor: move;
   user-select: none; -webkit-user-select: none; touch-action: none; overflow: hidden; transition: background .3s, border-color .3s; }
 .room.lit { background: var(--lit); border-color: var(--lit-line); }
@@ -85,6 +84,7 @@ nav button[aria-selected=true] { border-color: var(--accent); font-weight: 600; 
 .row > * { flex: 1; min-width: 0; }
 .check { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 14px; }
 .check input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; }
+.linked { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); }
 .lamp { padding: 7px 0; border-bottom: 1px solid var(--line); }
 .lamp label { display: flex; gap: 10px; align-items: center; }
 .lamp input[type=checkbox] { width: 18px; height: 18px; flex: none; }

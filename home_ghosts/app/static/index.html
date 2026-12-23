@@ -15,6 +15,7 @@
 </header>
 <div id="preview-bar">
   <strong data-t="preview"></strong>
+  <label><span data-t="day"></span> <select id="pv-day"></select></label>
   <label><span data-t="from"></span> <select id="pv-start"></select></label>
   <label><span data-t="speed"></span> <select id="pv-speed"></select></label>
   <button id="pv-toggle" class="primary"></button>
@@ -31,7 +32,7 @@
       <button id="zoom-fit" data-t="fit"></button>
       <button id="zoom-in" aria-label="+">+</button>
     </div>
-    <div id="canvas"><div id="world"><div id="rooms"></div><svg id="links"></svg></div><div id="empty"></div></div>
+    <div id="canvas"><div id="world"><svg id="links" class="links"></svg><div id="rooms"></div><svg id="link-tools" class="links"></svg></div><div id="empty"></div></div>
     <div id="notes"></div>
   </section>
   <aside id="panel">

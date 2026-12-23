@@ -100,16 +100,24 @@ class Engine:
         return p
 
     # ------------------------------------------------------------- schedule
+    @staticmethod
+    def _time(p, day, key):
+        """Wake: Saturday and Sunday differ. Sleep: the evenings before them do."""
+        free = day.weekday() in ((5, 6) if key == "wake" else (4, 5))
+        return p.cfg[key + "_weekend" if free else key]
+
     def _moment(self, p, day, key):
         rng = random.Random(f"{self.seed}{p.id}{day}{key}")
-        hour, minute = map(int, p.cfg[key].split(":"))
+        hour, minute = map(int, self._time(p, day, key).split(":"))
         base = datetime.combine(day, time(hour, minute), self.tz).timestamp()
         return base + rng.uniform(-1, 1) * p.cfg["jitter"] * MIN
 
     def _window(self, p, day):
         wake = self._moment(p, day, "wake")
-        late = p.cfg["sleep"] <= p.cfg["wake"]
-        return wake, self._moment(p, day + timedelta(days=1 if late else 0), "sleep")
+        sleep = self._moment(p, day, "sleep")
+        if self._time(p, day, "sleep") <= self._time(p, day, "wake"):  # after midnight
+            sleep += 86400
+        return wake, sleep
 
     def _awake(self, p, now):
         """Bedtime if the person should be up now, otherwise None."""
@@ -317,11 +325,15 @@ class Engine:
 
     def _choose(self, p, now):
         hour = datetime.fromtimestamp(now, self.tz).hour
+        weekend = datetime.fromtimestamp(now - 5 * 3600, self.tz).weekday() >= 5  # a day ends at 5 am
         slot = 0 if 5 <= hour < 10 else 1 if 10 <= hour < 17 else 2 if 17 <= hour < 22 else 3
         rooms, weights = [], []
         for room in self._distances(p.room):
             cfg = self.rooms[room]
-            weight = ROOM_TYPES[cfg["type"]]["profile"][slot] * cfg["weight"]
+            kind = ROOM_TYPES[cfg["type"]]
+            weight = kind["profile"][slot] * cfg["weight_weekend" if weekend else "weight"]
+            if weekend and "weekend" in kind:
+                weight *= kind["weekend"][slot]
             private = cfg["type"] in ("bathroom", "toilet") and any(
                 o is not p and room in (o.room, o.target) for o in self.people.values())
             sleeper = any(o is not p and o.room == room and o.mode == "sleep" for o in self.people.values())

@@ -1,6 +1,6 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const GRID = 20;
+const GRID = 20, GAP = 5;                  // GAP: tiles are drawn this much smaller, so connections show between them
 let D, C, live, L = I18N.en;                // bootstrap data, config, live state, texts
 let tab = "room", selected = null, selectedLink = null, connecting = false, connectFrom = null;
 let view = { x: 40, y: 40, k: 1 }, saveTimer = null, saving = false, dirty = false, lampQuery = "", gesture = null;
@@ -76,6 +76,10 @@ async function load() {
   document.documentElement.lang = lang;
   document.querySelectorAll("[data-t]").forEach(n => { n.textContent = t(n.dataset.t); });
   if (!room(selected)) selected = null;
+  const day = $("pv-day").value;
+  $("pv-day").replaceChildren(el("option", { value: "", textContent: t("today") }),
+    ...Array.from({ length: 7 }, (_, d) => el("option", { value: d, textContent: weekday(Date.UTC(2024, 0, 1 + d) / 1000, "long", "UTC") })));
+  $("pv-day").value = day;
   const start = $("pv-start").value, speed = $("pv-speed").value;
   $("pv-start").replaceChildren(el("option", { value: "", textContent: t("now") }),
     ...Array.from({ length: 24 }, (_, h) => el("option", { value: h, textContent: `${h}:00` })));
@@ -106,7 +110,7 @@ function render() { renderPlan(); renderPanel(); renderLive(); }
 
 function renderPlan() {
   $("rooms").replaceChildren(...C.rooms.map(r => {
-    const node = el("div", { className: "room", tabIndex: 0, style: `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px` },
+    const node = el("div", { className: "room", tabIndex: 0, style: tileStyle(r) },
       el("b", { textContent: r.name }), el("small", { textContent: tileInfo(r) }),
       el("span", { className: "forgot" }), el("div", { className: "people" }), el("div", { className: "grip" }));
     node.dataset.id = r.id;
@@ -124,10 +128,11 @@ function renderPlan() {
 }
 const lampCount = r => r.lamps.length === 0 ? t("n_none") : r.lamps.length === 1 ? t("n_lamp") : t("n_lamps", { n: r.lamps.length });
 const tileInfo = r => L.types[r.type] === r.name ? lampCount(r) : `${L.types[r.type]} · ${lampCount(r)}`;
+const tileStyle = r => `left:${r.x + GAP}px;top:${r.y + GAP}px;width:${r.w - 2 * GAP}px;height:${r.h - 2 * GAP}px`;
 const roomNode = id => document.querySelector(`.room[data-id="${id}"]`);
 
 function placeRoom(r) {
-  Object.assign(roomNode(r.id).style, { left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px" });
+  roomNode(r.id).style.cssText = tileStyle(r);
   renderLinks();
 }
 function markSelection() {
@@ -145,8 +150,8 @@ function door(a, b) {
     return a[p] + a[s] <= b[p] ? [a[p] + a[s], b[p]] : [a[p], b[p] + b[s]];
   };
   let [x1, x2] = axis("x", "w"), [y1, y2] = axis("y", "h");
-  const R = 13;
-  if (x1 !== x2 && y1 !== y2) {   // diagonal: use the middle of the sides, corners hold the resize grip
+  const R = 20;
+  if (x1 !== x2 && y1 !== y2) {   // diagonal: use the middle of the sides, looks tidier than corners
     if (Math.abs(x2 - x1) > Math.abs(y2 - y1)) { y1 = a.y + a.h / 2; y2 = b.y + b.h / 2; }
     else { x1 = a.x + a.w / 2; x2 = b.x + b.w / 2; }
   }
@@ -159,26 +164,35 @@ function door(a, b) {
   dx = dx / n * R; dy = dy / n * R;
   return { x1: x1 - dx, y1: y1 - dy, x2: x2 + dx, y2: y2 + dy };
 }
+function removeLink(link) {
+  C.links = C.links.filter(l => l !== link);
+  selectedLink = null;
+  renderLinks(); renderNotes(); changed();
+  if (tab === "room") renderPanel();
+}
 function renderLinks() {
+  const tools = [];
   $("links").replaceChildren(...C.links.map(link => {
     const p = door(room(link.a), room(link.b));
     const g = svg("g", {}, svg("line", p), svg("line", { ...p, class: "hit" }));
     g.lastChild.onclick = () => { selectedLink = selectedLink === link ? null : link; renderLinks(); };
     if (link === selectedLink) {
       g.classList.add("selected");
-      const del = svg("g", { class: "del", role: "button", tabindex: 0, "aria-label": t("del_link"), transform: `translate(${(p.x1 + p.x2) / 2} ${(p.y1 + p.y2) / 2})` },
+      const del = svg("g", { class: "del", role: "button", "aria-label": t("del_link"), transform: `translate(${(p.x1 + p.x2) / 2} ${(p.y1 + p.y2) / 2})` },
         svg("circle", { r: 15 }), svg("path", { d: "M-5 -5L5 5M5 -5L-5 5" }));
-      del.onclick = () => { C.links = C.links.filter(l => l !== link); selectedLink = null; renderLinks(); renderNotes(); changed(); };
-      g.append(del);
+      del.onclick = () => removeLink(link);
+      tools.push(del);
     }
     return g;
   }));
+  $("link-tools").replaceChildren(...tools);   // above the tiles
 }
 function tapRoom(id) {
   selectedLink = null;
   if (!connecting) {
     selected = id; tab = "room"; lampQuery = "";
     markSelection(); renderLinks(); renderPanel(); renderLive();
+    $("content").scrollTop = 0;
     return;
   }
   if (!connectFrom || connectFrom === id) {
@@ -243,7 +257,7 @@ function local(e) { const b = $("canvas").getBoundingClientRect(); return { x: e
 const snap = v => Math.round(v / GRID) * GRID;
 
 $("canvas").addEventListener("pointerdown", e => {
-  if (e.button || e.target.closest("#links")) return;
+  if (e.button || e.target.closest(".links")) return;
   pointers.set(e.pointerId, local(e));
   $("canvas").setPointerCapture(e.pointerId);
   if (pointers.size === 2) { settle(); gesture = { kind: "pinch" }; return; }
@@ -294,6 +308,7 @@ $("canvas").addEventListener("pointercancel", release);
 $("canvas").addEventListener("wheel", e => { e.preventDefault(); const p = local(e); zoom(Math.exp(-e.deltaY / 500), p.x, p.y); }, { passive: false });
 
 /* ---------- live state ---------- */
+const weekday = (ts, style, zone) => new Date(ts * 1000).toLocaleDateString(document.documentElement.lang, { weekday: style, timeZone: zone });
 const clock = (ts, seconds) => new Date(ts * 1000).toLocaleTimeString(document.documentElement.lang,
   { hour: "2-digit", minute: "2-digit", second: seconds ? "2-digit" : undefined, timeZone: D.time_zone });
 
@@ -304,7 +319,7 @@ function renderLive() {
   $("preview-bar").classList.toggle("active", running);
   $("pv-toggle").textContent = t(running ? "preview_stop" : "preview_start");
   $("pv-toggle").disabled = !C.rooms.length;
-  $("pv-hint").textContent = running && sim ? `${clock(sim.now)} · ${t("preview_on")}` : t("preview_hint");
+  $("pv-hint").textContent = running && sim ? `${weekday(sim.now, "short", D.time_zone)} ${clock(sim.now)} · ${t("preview_on")}` : t("preview_hint");
   $("status").textContent = !live.connected ? t("st_offline") : !live.enabled ? t("st_off")
     : running || !sim ? "" : t(sim.dark ? "st_dark" : "st_light");
   for (const r of C.rooms) {
@@ -368,7 +383,13 @@ function roomPanel() {
   const suggestion = el("p", { className: "hint", textContent: t("suggested", type) + " " });
   if (!isSuggested) suggestion.append(el("button", { textContent: t("use_suggested"), onclick: () => { useSuggested(); changed(); renderPanel(); } }));
   const weights = [[0, "w0"], [0.5, "w05"], [1, "w1"], [2, "w2"], [3, "w3"]];
-  const nearest = weights.reduce((a, b) => Math.abs(b[0] - r.weight) < Math.abs(a[0] - r.weight) ? b : a)[0];
+  const usage = key => select(weights.map(([v, k]) => [v, t(k)]),
+    weights.reduce((a, b) => Math.abs(b[0] - r[key]) < Math.abs(a[0] - r[key]) ? b : a)[0], v => { r[key] = +v; changed(); });
+  const linked = C.links.filter(l => l.a === r.id || l.b === r.id).map(l => {
+    const other = room(l.a === r.id ? l.b : l.a).name;
+    return el("div", { className: "linked" }, el("span", { textContent: other }),
+      el("button", { className: "danger", textContent: t("remove"), "aria-label": `${t("del_link")}: ${other}`, onclick: () => removeLink(l) }));
+  });
   const list = el("div");
   const search = el("input", { type: "search", placeholder: t("lamp_search"), value: lampQuery, "aria-label": t("lamp_search"), style: "width:100%" });
   search.oninput = () => { lampQuery = search.value; fillLamps(); };
@@ -384,10 +405,12 @@ function roomPanel() {
     })),
     el("div", { className: "row" }, field(t("mean"), number(r, "mean", 0.2, 600, "any", renderPanel)), field(t("sd"), number(r, "sd", 0, 300, "any", renderPanel))),
     suggestion,
-    field(t("weight"), select(weights.map(([v, k]) => [v, t(k)]), nearest, v => { r.weight = +v; changed(); })),
+    el("div", { className: "row" }, field(t("weight"), usage("weight")), field(t("weight_weekend"), usage("weight_weekend"))),
+    el("p", { className: "hint", textContent: t("weight_h") }),
     el("label", { className: "check" }, el("input", { type: "checkbox", checked: r.windowless, onchange: e => { r.windowless = e.target.checked; changed(); } }),
       el("span", {}, t("windowless"), el("span", { className: "hint", textContent: t("windowless_h") }))),
     el("h3", { textContent: t("lamps") }), search, list, el("p", { className: "hint", textContent: t("lamps_h") }),
+    el("h3", { textContent: t("connections") }), ...(linked.length ? linked : [el("p", { className: "hint", textContent: t("no_connections") })]),
     el("p", {}, el("button", { className: "danger", textContent: t("del_room"), onclick: () => {
       if (!confirm(t("del_room_q", { room: r.name }))) return;
       C.rooms = C.rooms.filter(x => x !== r);
@@ -436,17 +459,20 @@ function lampRows(r, update) {
 function personsPanel() {
   const beds = [["", t("auto")], ...C.rooms.map(r => [r.id, r.name])];
   const time = (p, key) => el("input", { type: "time", value: p[key], onchange: e => { if (e.target.value) { p[key] = e.target.value; changed(); } else e.target.value = p[key]; } });
-  return [...C.persons.map(p => el("div", { className: "person" },
+  return [el("p", { className: "hint", textContent: t("weekend_h") }), ...C.persons.map(p => el("div", { className: "person" },
     el("div", { className: "head" },
       el("input", { type: "color", value: p.color, "aria-label": t("person"), oninput: e => { p.color = e.target.value; changed(); renderLive(); } }),
       Object.assign(text(p, "name", renderLive), { ariaLabel: t("name") }),
       el("button", { className: "danger", textContent: t("remove"), onclick: () => { C.persons = C.persons.filter(x => x !== p); changed(); renderPanel(); renderNotes(); renderLive(); } })),
+    el("h3", { textContent: t("weekdays") }),
     el("div", { className: "row" }, field(t("wake"), time(p, "wake")), field(t("sleep"), time(p, "sleep"))),
+    el("h3", { textContent: t("weekend") }),
+    el("div", { className: "row" }, field(t("wake"), time(p, "wake_weekend")), field(t("sleep"), time(p, "sleep_weekend"))),
     el("div", { className: "row" }, field(t("jitter"), number(p, "jitter", 0, 120)),
       field(t("bedroom"), select(beds, p.bedroom ?? "", v => { p.bedroom = v || null; changed(); }))))),
   el("button", { textContent: t("add_person"), disabled: C.persons.length >= 12, onclick: () => {
     const n = C.persons.length;
-    C.persons.push({ id: newId(), name: `${t("person")} ${n + 1}`, color: D.colors[n % D.colors.length], wake: "07:00", sleep: "23:00", jitter: 30, bedroom: null });
+    C.persons.push({ id: newId(), name: `${t("person")} ${n + 1}`, color: D.colors[n % D.colors.length], wake: "07:00", sleep: "23:00", wake_weekend: "08:30", sleep_weekend: "23:45", jitter: 30, bedroom: null });
     changed(); renderPanel(); renderNotes();
   } })];
 }
@@ -474,7 +500,7 @@ function freeSpot(w, h) {
 }
 function makeRoom(name, type, extra = {}) {
   const w = 180, h = 120, { mean, sd } = D.types[type];
-  const r = { id: newId(), name, type, ...freeSpot(w, h), w, h, mean, sd, weight: 1, windowless: false, area_id: null, lamps: [], ...extra };
+  const r = { id: newId(), name, type, ...freeSpot(w, h), w, h, mean, sd, weight: 1, weight_weekend: 1, windowless: false, area_id: null, lamps: [], ...extra };
   C.rooms.push(r);
   return r;
 }
@@ -505,15 +531,15 @@ $("connect").onclick = () => setConnecting(!connecting);
 $("zoom-in").onclick = () => zoom(1.25);
 $("zoom-out").onclick = () => zoom(0.8);
 $("zoom-fit").onclick = fit;
-document.querySelectorAll("nav button").forEach(b => { b.onclick = () => { tab = b.dataset.tab; renderPanel(); renderLive(); }; });
+document.querySelectorAll("nav button").forEach(b => { b.onclick = () => { tab = b.dataset.tab; renderPanel(); $("content").scrollTop = 0; renderLive(); }; });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && connecting) setConnecting(false); });
 $("enabled").onchange = async e => {
   try { await save(); await api("POST", "switch", { on: e.target.checked }); }
   catch (err) { e.target.checked = live.enabled; toast(t("failed", { e: err.message })); }
 };
 const preview = async action => {
-  const start = $("pv-start").value;
-  try { await save(); await api("POST", "preview", { action, start: start === "" ? null : +start, speed: +$("pv-speed").value }); }
+  const start = $("pv-start").value, day = $("pv-day").value;
+  try { await save(); await api("POST", "preview", { action, start: start === "" ? null : +start, day: day === "" ? null : +day, speed: +$("pv-speed").value }); }
   catch (err) { toast(t("failed", { e: err.message })); }
 };
 $("pv-toggle").onclick = () => preview(live.preview ? "stop" : "start");

@@ -113,6 +113,34 @@ class EngineTest(unittest.TestCase):
         _, lamps = run(cfg, days=2)
         self.assertFalse([e for e in lamps.events if "office" in e[1]])
 
+    def test_weekend_times(self):
+        cfg = flat(persons=1)
+        cfg["persons"][0].update(jitter=0, wake="06:00", sleep="22:00", wake_weekend="09:00", sleep_weekend="00:30")
+        e = Engine(cfg, Lamps(cfg), TZ, 51.5, 10.0, 0, random.Random(1))
+        p = e.people["p0"]
+
+        def awake(day, hour, minute=0):   # 2026-12-07 is a Monday
+            return bool(e._awake(p, datetime(2026, 12, day, hour, minute, tzinfo=TZ).timestamp()))
+        self.assertTrue(awake(7, 7) and awake(11, 7))                          # Mon, Fri morning
+        self.assertFalse(awake(12, 7) or awake(13, 7))                         # Sat, Sun morning
+        self.assertTrue(awake(11, 23) and awake(12, 0, 15) and awake(12, 23))  # Fri and Sat night
+        self.assertFalse(awake(10, 23) or awake(13, 23) or awake(14, 0, 15))   # Thu and Sun night
+        self.assertFalse(awake(12, 1))
+        self.assertTrue(awake(14, 7))
+
+    def test_rooms_differ_at_the_weekend(self):
+        def share(day, **office):
+            cfg = flat(persons=1)
+            next(r for r in cfg["rooms"] if r["id"] == "office").update(office)
+            e = Engine(cfg, Lamps(cfg), TZ, 51.5, 10.0, 0, random.Random(1))
+            p = e.people["p0"]
+            p.room = "hall"
+            now = datetime(2026, 12, day, 14, tzinfo=TZ).timestamp()
+            return sum(e._choose(p, now) == "office" for _ in range(2000)) / 2000
+        self.assertGreater(share(11), 2 * share(12))
+        self.assertEqual(share(12, weight_weekend=0), 0)
+        self.assertGreater(share(11, weight_weekend=0), 0)
+
     def test_degenerate_configs(self):
         only = {"rooms": [{"id": "a", "type": "living", "lamps": [{"entity_id": "light.a"}]}],
                 "persons": [{"id": "p"}]}
@@ -151,6 +179,11 @@ class ModelTest(unittest.TestCase):
         self.assertEqual(c["rooms"][1]["mean"], 10)
         self.assertEqual(len(c["links"]), 1)
         self.assertEqual(normalize(c), c)
+
+    def test_old_config_gets_weekend_values(self):
+        c = normalize({"rooms": [{"id": "a", "weight": 2}], "persons": [{"id": "p", "wake": "07:00", "sleep": "23:30"}]})
+        self.assertEqual((c["persons"][0]["wake_weekend"], c["persons"][0]["sleep_weekend"]), ("08:30", "00:15"))
+        self.assertEqual(c["rooms"][0]["weight_weekend"], 2)
 
     def test_rejects_broken_structure(self):
         for bad in ([], {"rooms": 1}, {"rooms": [{"id": "a b"}]}, {"rooms": [{"id": "a"}, {"id": "a"}]}, {"persons": [1]}):
