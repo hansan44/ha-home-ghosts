@@ -24,6 +24,7 @@ class FakeHA:
         self.ignore = {}          # entity -> number of commands that get lost
         self.helper_ready = True
         self.related = {}         # entity -> automations
+        self.configs = {}         # automation or script -> what is stored for it
         self.history = {}         # entity -> [[time, state], ...]
 
     async def trigger(self, automation, source, context):
@@ -81,6 +82,8 @@ class FakeHA:
             return item
         elif kind == "input_boolean/update":
             next(h for h in self.helpers if h["id"] == m["input_boolean_id"])["name"] = m["name"]
+        elif kind in ("automation/config", "script/config"):
+            return {"config": self.configs[m["entity_id"]]}
         elif kind == "search/related":
             return {"automation": self.related[m["item_id"]]} if m["item_id"] in self.related else {}
         elif kind == "call_service":

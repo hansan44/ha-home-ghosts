@@ -284,6 +284,41 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await self.http.post("/api/switch", json={"on": False})
             await until(lambda: state("always") == "on" and not self.app.guard.paused)
 
+    async def test_chosen_automations_are_off_during_the_simulation(self):
+        off = {"action": "light.turn_off", "target": {"entity_id": ["light.stehlampe", "light.kueche"]}}
+        self.ha.configs = {
+            "automation.timer": {"triggers": [{"trigger": "time", "at": "22:00"}], "actions": [{"action": "script.dark"}]}, "script.dark": {"sequence": [off]},
+            "automation.wall": {"triggers": [{"trigger": "event", "event_type": "zha_event"}], "actions": [off]},
+            "automation.vacation": {"triggers": [{"trigger": "time", "at": "18:00"}], "actions": [off, {"action": "input_boolean.turn_on", "target": {"entity_id": "input_boolean.home_ghosts"}}]},
+            "automation.mail": {"triggers": [{"trigger": "time", "at": "18:00"}], "actions": [{"action": "notify.phone"}]}}
+        for a in self.ha.configs:
+            await self.ha.set(a, "on")
+        await self.configure()
+        found = await (await self.http.get("/api/automations")).json()
+        items = {a["entity_id"]: a for a in found["automations"]}
+        self.assertEqual(len(items), 4)
+        self.assertGreaterEqual(items["automation.timer"]["score"], found["recommended"])
+        self.assertEqual(items["automation.timer"]["entities"], ["light.kueche", "light.stehlampe"])
+        self.assertLess(items["automation.wall"]["score"], 30)
+        self.assertEqual((items["automation.mail"]["score"], items["automation.vacation"]["locked"]), (0, True))
+        state = lambda a: self.ha.states[f"automation.{a}"]["state"]
+        chosen = {f"automation.{a}": "always" for a in ("timer", "vacation", "mail")}
+        await self.http.put("/api/config", json={"rev": self.app.rev, "config": {**self.app.config, "automations": chosen}})      # without catching others
+        await self.light_on()
+        await until(lambda: state("timer") == "off" and state("mail") == "off")
+        lamp = next(l for l in ("light.stehlampe", "light.kueche") if self.lamp(l) == "on")
+        await self.ha.trigger("automation.wall", "time", "c9")
+        await self.ha.set(lamp, "off", "c9")
+        await asyncio.sleep(1.2)
+        self.assertEqual((state("wall"), state("vacation")), ("on", "on"))       # not chosen; and the one that ends the simulation
+        with mock.patch("guard.SETTLE", 0.1):
+            del chosen["automation.mail"]
+            await self.http.put("/api/config", json={"rev": self.app.rev, "config": {**self.app.config, "automations": chosen}})
+            await until(lambda: state("mail") == "on")                             # at once, not only at the end
+            self.assertEqual(state("timer"), "off")
+            await self.http.post("/api/switch", json={"on": False})
+            await until(lambda: state("timer") == "on" and not self.app.guard.paused)
+
     async def test_lamp_that_does_not_say_who_switched_it(self):
         await self.ha.set("automation.zone", "on")
         await self.ha.set("automation.other", "on")

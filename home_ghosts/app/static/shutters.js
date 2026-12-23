@@ -48,9 +48,6 @@ function shutterSettings() {
       ...(s.shutter_drive ? [f("shutter_sun", -18, 20), f("shutter_delay", 0, 240), f("shutter_skip_percent", 0, 100), ...partialSettings()] : []),
       el("div", { className: "field" }, el("span", { textContent: t("entity") }), el("code", { id: "shutter-entity", textContent: live.shutters.helper || t("entity_none") })),
     ] : [el("p", { className: "hint", textContent: t(D.covers.length ? "shutters_choose" : "shutters_none") })]),
-    el("h3", { textContent: t("automations") }),
-    flag("pause_automations"),
-    el("div", { id: "automations" }, automationList()),
   ];
 }
 /** Closing only part of the way, so some light still shows. */
@@ -63,23 +60,61 @@ function partialSettings() {
   fill();
   return [field(t("shutter_full_percent"), number(s, "shutter_full_percent", 0, 100, 1, fill), t("shutter_full_percent_h")), box];
 }
+
+/* ---------- automations ---------- */
+const lampName = e => [...D.entities, ...D.covers].find(x => x.entity_id === e)?.name ?? e;
+const reason = r => t(r.n === 1 && L["a_" + r.code + "_1"] ? `a_${r.code}_1` : r.code === "ago" && r.n === 0 ? "a_today" : "a_" + r.code, r);
+/** Off while the simulation is running, or back to normal. */
+function setMode(a, mode) {
+  C.automations ??= {};
+  if (mode) C.automations[a.entity_id] = mode; else delete C.automations[a.entity_id];
+  changed();
+}
+function automationSettings() {
+  if (!automations && live.connected) loadAutomations();
+  return [
+    el("h3", { textContent: t("automations") }),
+    el("p", { className: "hint", textContent: t("auto_h") }),
+    flag("pause_automations", () => $("automations")?.replaceChildren(automationList())),
+    el("div", { id: "automations" }, automationList()),
+  ];
+}
+function automationRow(a) {
+  const mode = C.automations?.[a.entity_id], level = a.score >= advised ? "high" : a.score >= 30 ? "mid" : "low", again = () => $("automations")?.replaceChildren(automationList());
+  const now = a.paused ? t("auto_paused") : a.seen && a.seen !== "off" ? t("auto_" + a.seen) : "", why = [now, ...a.reasons.map(reason)].filter(Boolean).join(" · ");
+  const input = el("input", { type: "checkbox", role: "switch", checked: mode === "always" && !a.locked, disabled: a.locked, onchange: e => { setMode(a, e.target.checked && "always"); again(); } });
+  return el("div", { className: "automation" },
+    el("label", { className: "switch" }, el("span", { textContent: a.name }), input, el("i")),
+    a.entities.length || a.score ? el("div", { className: "score " + level, title: t("score_h") }, el("span", { className: "bar", "aria-hidden": "true" }, el("i", { style: `width:${a.score}%` })), el("strong", { textContent: a.score, "aria-label": `${t("score")} ${a.score}` }), el("span", { textContent: t("score_" + level) })) : "",
+    why && el("p", { className: "hint", textContent: why }),
+    a.entities.length ? el("p", { className: "hint", textContent: t("auto_lamps", { lamps: a.entities.slice(0, 5).map(lampName).join(", ") + (a.entities.length > 5 ? ` +${a.entities.length - 5}` : "") }) }) : "",
+    C.settings.pause_automations && mode !== "always" && !a.locked && (a.entities.length || a.seen) ? el("label", { className: "check" }, el("input", { type: "checkbox", checked: mode === "never", onchange: e => setMode(a, e.target.checked && "never") }), el("span", { textContent: t("auto_m_never") })) : "");
+}
 function automationList() {
-  if (!automations) return el("button", { textContent: t("auto_show"), onclick: loadAutomations });
-  const box = el("div");
-  box.append(el("p", { className: "hint", textContent: t("auto_h") }), ...automations.map(a => {
-    const names = a.entities.map(e => [...D.entities, ...D.covers].find(x => x.entity_id === e)?.name ?? e).join(", ");
-    const state = a.paused ? t("auto_paused") : a.seen ? t("auto_" + a.seen) : a.on === false ? t("auto_disabled") : "";
-    return el("div", { className: "automation" }, field(a.name, select(["auto", "never", "always"].map(m => [m, t("auto_m_" + m)]), C.automations?.[a.entity_id] ?? "auto", v => {
-      C.automations ??= {};
-      if (v === "auto") delete C.automations[a.entity_id]; else C.automations[a.entity_id] = v;
-      changed();
-    }), [state, names].filter(Boolean).join(" · ")));
-  }), automations.length ? "" : el("p", { className: "hint", textContent: t("auto_none") }), el("button", { textContent: t("auto_refresh"), onclick: loadAutomations }));
+  if (!automations) return el("p", { className: "hint", textContent: t("auto_load") });
+  const chosen = a => C.automations?.[a.entity_id] === "always", box = el("div");
+  const main = automations.filter(a => a.entities.length || a.seen || a.paused || a.locked || a.score || C.automations?.[a.entity_id]), rest = automations.filter(a => !main.includes(a));
+  const open = main.filter(a => a.score >= advised && !chosen(a) && !a.locked && a.on !== false && C.automations?.[a.entity_id] !== "never");
+  if (open.length) box.append(el("button", { className: "primary", textContent: t(open.length === 1 ? "auto_take_1" : "auto_take", { n: open.length }), onclick: () => { open.forEach(a => setMode(a, "always")); $("automations").replaceChildren(automationList()); } }));
+  box.append(...main.map(automationRow), main.length ? "" : el("p", { className: "hint", textContent: t("auto_none") }));
+  if (rest.length) {
+    const more = el("details", { className: "copy", open: restOpen, ontoggle: e => { restOpen = e.target.open; } }, el("summary", { textContent: t("auto_rest", { n: rest.length }) }), ...rest.map(automationRow));
+    box.append(more);
+  }
+  box.append(el("button", { textContent: t("auto_refresh"), onclick: loadAutomations }));
   return box;
 }
+let loadingAutomations = false, advised = 60, restOpen = false;
 async function loadAutomations() {
-  try { await save(); automations = (await api("GET", "automations")).automations; $("automations")?.replaceChildren(automationList()); }
-  catch (e) { toast(t("failed", { e: e.message })); }
+  if (loadingAutomations) return;
+  loadingAutomations = true;
+  try {
+    await save();
+    const found = await api("GET", "automations");
+    automations = found.automations; advised = found.recommended;
+    $("automations")?.replaceChildren(automationList());
+  } catch (e) { toast(t("failed", { e: e.message })); }
+  loadingAutomations = false;
 }
 
 /** Called with every live message. */

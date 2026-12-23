@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.0
+
+- **The ghosts have come to life**: they float, blink, cook, watch TV, read, work, shower, do the laundry or sleep, depending on the room and time of day. Can be switched off; if your device is set to reduce motion, they hold still
+- **Colours**: choose your own, or take over the theme from your Home Assistant user profile, including light and dark
+- **Automations**: the app analyses all automations and gives each a score that shows how likely it is to interfere with the simulation, with reasons. You decide with a switch which ones are off while the simulation is running; afterwards they run again by themselves
+  - It follows groups, areas, labels, scenes, scripts, templates and blueprints
+  - An automation that switches the simulation itself is never paused
+  - Those you chose are now paused even if automations caught interfering are not
+
 ## 0.9.1
 
 - You now set how often a shutter closes completely. Otherwise it stops at a random position in the range you choose. This is decided for each shutter on its own, no longer once per room. Your setting is converted

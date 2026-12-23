@@ -106,7 +106,7 @@ function listen() {
 }
 
 /* ---------- floor plan ---------- */
-function render() { renderPlan(); renderPanel(); renderLive(); }
+function render() { applyColors(); renderPlan(); renderPanel(); renderLive(); }
 
 function renderPlan() {
   $("rooms").replaceChildren(...C.rooms.map(r => {
@@ -329,6 +329,7 @@ function renderLive() {
   liveShutters();
   const on = new Set(live.on), sim = live.sim, running = !!live.preview;
   $("enabled").checked = live.enabled;
+  document.querySelector(".brand svg").classList.toggle("alive", live.enabled && C.settings.ghost_animation);
   $("enabled").disabled = !live.connected;
   $("preview-bar").classList.toggle("active", running);
   $("pv-toggle").textContent = t(running ? "preview_stop" : "preview_start");
@@ -342,9 +343,7 @@ function renderLive() {
     node.classList.toggle("lit", r.lamps.some(l => on.has(l.entity_id)));
     node.querySelector(".forgot").textContent = sim?.forgotten.includes(r.id) ? t("forgotten") : "";
     const here = (sim?.people ?? []).filter(p => p.room === r.id).map(p => [p, C.persons.find(c => c.id === p.id)]).filter(x => x[1]);
-    node.querySelector(".people").replaceChildren(...here.map(([p, c]) => el("span", { className: "who", title: t(p.sleep ? "left_sleep" : p.out ? "left_out" : "left_stay", { person: c.name, time: countdown(p.until - sim.now) }) }, el("span", {
-      className: "ghost" + (p.sleep ? " sleep" : p.out ? " out" : ""), style: `background:${c.color}`,
-      textContent: p.sleep ? "z" : [...c.name.trim()][0].toUpperCase() + (/\d+$/.exec(c.name)?.[0] ?? "") }), el("span", { className: "left", textContent: countdown(p.until - sim.now) }))));
+    drawPeople(node.querySelector(".people"), here, r);
   }
   if (tab === "log") renderLog();
   const entity = $("entity");
@@ -812,7 +811,7 @@ function settingsPanel() {
   const s = C.settings, f = (key, min, max) => field(t(key), number(s, key, min, max), t(key + "_h"));
   return [f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), f("sun_elevation", -18, 20),
     el("div", { className: "field" }, el("span", { textContent: t("entity") }), el("code", { id: "entity", textContent: live.helper || t("entity_none") }), el("em", { textContent: t("entity_h") })),
-    ...shutterSettings()];
+    ...shutterSettings(), ...lookSettings(), ...automationSettings()];
 }
 
 function renderLog() {

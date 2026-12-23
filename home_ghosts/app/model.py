@@ -168,7 +168,10 @@ FLAGS = {
     "shutter_light": True,        # no light in rooms that are completely covered
     "shutter_drive": True,        # people move the shutters
     "pause_automations": False,   # automations that switch off the lamps of the simulation
+    "ghost_animation": True,      # only for the eye
 }
+COLOR_SOURCES = ("own", "custom", "ha")       # colours of the app: its own, a chosen one, those of the Home Assistant user
+APP_COLOR = "#5b4bd6"
 
 COLORS = ("#7c6cf0", "#e0719b", "#2fa58c", "#d98a2b", "#3f8fd6", "#a3a02f")
 MAX_ROOMS, MAX_PERSONS, MAX_LINKS = 100, 12, 500
@@ -390,6 +393,8 @@ def normalize(raw):
         given = {**given, "shutter_full_percent": 100 - _num(given["shutter_partial_percent"], 0, 0, 100)}
     settings = {k: _num(given.get(k), *v) for k, v in SETTINGS.items()}
     settings.update({k: given[k] if isinstance(given.get(k), bool) else v for k, v in FLAGS.items()})
+    settings["color_source"] = given["color_source"] if given.get("color_source") in COLOR_SOURCES else "own"
+    settings["color"] = given["color"] if _match(_COLOR, given.get("color")) else APP_COLOR
     given = raw.get("automations") if isinstance(raw.get("automations"), dict) else {}
     automations = {a: mode for a, mode in list(given.items())[:500] if _match(_AUTOMATION, a) and mode in ("never", "always")}
     return {"types": types, "rooms": rooms, "links": links, "persons": persons, "settings": settings, "automations": automations}

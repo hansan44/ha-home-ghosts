@@ -1,4 +1,7 @@
-"""Pauses automations that switch off the lamps of the simulation, and starts them again afterwards."""
+"""Pauses automations while the simulation is running, and starts them again afterwards.
+
+Those the user chose, and on request those that are caught switching off a lamp of the simulation.
+"""
 from __future__ import annotations
 
 import asyncio
@@ -8,6 +11,7 @@ from collections import deque
 
 from aiohttp import web
 
+from analyze import RECOMMENDED, Home, analyse
 from ha import CommandError
 
 LOG = logging.getLogger("guard")
@@ -32,13 +36,24 @@ class Guard:
         self.exempt = set()       # switched on again by hand: left alone until the next start
         self.seen = {}            # automation -> {"entities", "kind", "time"}
         self.related = {}         # automation -> entities it refers to
+        self.findings = {}        # automation -> score and reasons
         self.looked = (None, 0)   # setup and time of the last look-up
+        self.ready = False        # a look-up has been made: it is known what must not be paused
+        self.modes = {}
         self.runs = deque(maxlen=300)
         self.sent = {}            # automation -> (on, time) of the last command
 
     @property
     def running(self):
-        return self.ha.connected and self.app.running and self.app.config["settings"]["pause_automations"]
+        return self.ha.connected and self.app.running
+
+    @property
+    def catching(self):
+        return self.app.config["settings"]["pause_automations"]
+
+    def _locked(self, automation):
+        """It switches the simulation itself: without it, the simulation might never end."""
+        return self.findings.get(automation, {}).get("locked", False)
 
     def _save(self):
         self.app.state["paused"] = sorted(self.paused)
@@ -77,7 +92,7 @@ class Guard:
         mode = self.app.config["automations"].get(automation)
         hand = by_hand(source) and mode != "always"
         self._remember(automation, entity, "hand" if hand else "off")
-        if hand or mode == "never" or not self.running or automation in self.exempt:
+        if hand or mode == "never" or not self.running or not (self.catching or mode == "always") or automation in self.exempt or self._locked(automation):
             return False
         LOG.info("%s switched off %s, pausing it while the simulation is running", automation, entity)
         self._pause(automation)
@@ -128,17 +143,23 @@ class Guard:
         if not self.ha.connected:
             return
         modes, running = self.app.config["automations"], self.running
-        if running and (self.looked[0] != self.app.rev or now - self.looked[1] > 3600):
+        for automation in self.exempt.copy():
+            if modes.get(automation) != self.modes.get(automation):
+                self.exempt.discard(automation)          # the user has changed their mind
+        self.modes = dict(modes)
+        if running and (self.catching or "always" in modes.values()) and (self.looked[0] != self.app.rev or now - self.looked[1] > 3600):
             self.looked = self.app.rev, now
             self.app.spawn(self._look_up_quietly())
-        if running:
+        if running and self.ready:
             for automation, mode in modes.items():
-                if mode == "always" and automation not in self.paused | self.exempt and self.ha.on(automation):
+                if mode == "always" and not self._locked(automation) and automation not in self.paused | self.exempt and self.ha.on(automation):
                     self._pause(automation)
-        else:
+        if not running:
             self.exempt.clear()
         for automation in sorted(self.paused):
-            resume = not running or modes.get(automation) == "never"
+            mode = modes.get(automation)
+            caught = self.catching and mode != "never" and self.seen.get(automation, {}).get("kind") == "off"
+            resume = not running or self._locked(automation) or not (mode == "always" or caught)
             on, (command, sent) = self.ha.on(automation), self.sent.get(automation, (None, 0))
             if on is None:
                 continue          # Home Assistant is still starting, or the automation is gone
@@ -157,19 +178,48 @@ class Guard:
 
     # ------------------------------------------------------------- web
     async def look_up(self):
-        """Automations that refer to lamps or shutters of the setup."""
+        """Automations that refer to lamps or shutters of the setup, and how much each is likely to interfere."""
         related = {}
         for entity in [e for r in self.app.config["rooms"] for e in [*(l["entity_id"] for l in r["lamps"]), *r["covers"]]]:
             found = await self.ha.call("search/related", item_type="entity", item_id=entity)
             for automation in found.get("automation", []):
                 related.setdefault(automation, set()).add(entity)
-        self.related = related
+        findings = await self._analyse()
+        for automation, finding in findings.items():
+            if finding["entities"]:
+                related.setdefault(automation, set()).update(finding["entities"])
+        self.related, self.findings = related, findings
+
+    async def _config(self, entity, limit):
+        """What is stored for an automation or script; blueprints are filled in."""
+        domain = entity.split(".")[0]
+        async with limit:
+            try:
+                config = (await self.ha.call(f"{domain}/config", entity_id=entity)).get("config") or {}
+                blueprint = config.get("use_blueprint")
+                if isinstance(blueprint, dict):
+                    filled = await self.ha.call("blueprint/substitute", domain=domain, path=blueprint.get("path"), input=blueprint.get("input") or {})
+                    config = {**config, **(filled.get("substituted_config") or {})}
+                return entity, config
+            except CommandError:      # not readable, e.g. broken or no longer there
+                return entity, {}
+
+    async def _analyse(self):
+        entities, devices, areas = [await self.ha.call(f"config/{k}_registry/list") for k in ("entity", "device", "area")]
+        limit, states = asyncio.Semaphore(8), dict(self.ha.states)
+        found = dict(await asyncio.gather(*(self._config(e, limit) for e in states if e.startswith(("automation.", "script.")))))
+        rooms = self.app.config["rooms"]
+        home = Home(states, entities, devices, areas, {e: c for e, c in found.items() if e.startswith("script.")})
+        return analyse(home, {e: c for e, c in found.items() if e.startswith("automation.")}, [l["entity_id"] for r in rooms for l in r["lamps"]],
+                       [c for r in rooms for c in r["covers"]], {h for h in (self.app.lights.helper, self.app.shutters.helper) if h},
+                       {a: s["kind"] for a, s in self.seen.items()})
 
     async def _look_up_quietly(self):
         try:
             await self.look_up()
         except FAILURES as err:
             LOG.warning("Looking up automations failed: %s", err or type(err).__name__)
+        self.ready = True
 
     async def get(self, _request):
         try:
@@ -177,12 +227,13 @@ class Guard:
         except FAILURES as err:
             return web.json_response({"error": str(err) or type(err).__name__}, status=502)
         result = []
-        for a in {*self.related, *self.seen, *self.paused, *self.app.config["automations"]}:
+        for a in {*self.findings, *self.related, *self.seen, *self.paused, *self.app.config["automations"]}:
             state = self.ha.states.get(a)
             if state is None and a not in self.paused:
                 continue
-            seen = self.seen.get(a)
+            seen, finding = self.seen.get(a), self.findings.get(a, {})
             result.append({"entity_id": a, "name": (state or {}).get("attributes", {}).get("friendly_name") or a, "on": self.ha.on(a), "paused": a in self.paused,
-                           "entities": sorted(self.related.get(a, set()) | (seen["entities"] if seen else set())), "seen": seen and seen["kind"]})
-        result.sort(key=lambda a: (not a["paused"], not a["seen"], a["name"].casefold()))
-        return web.json_response({"automations": result})
+                           "entities": sorted(self.related.get(a, set()) | (seen["entities"] if seen else set())), "seen": seen and seen["kind"],
+                           "score": finding.get("score", 0), "reasons": finding.get("reasons", []), "locked": self._locked(a)})
+        result.sort(key=lambda a: (-a["score"], not a["entities"], a["name"].casefold()))
+        return web.json_response({"automations": result, "recommended": RECOMMENDED})

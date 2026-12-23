@@ -67,12 +67,22 @@ A separate module. Choose the shutters of a room in its panel; then a second swi
 
 ## Automations that interfere
 
-**Settings → Stop automations that interfere** helps if, for example, "everything off at 11 pm" ends the simulation early. As soon as an automation switches off a lamp the simulation needs, it is paused and somebody switches the lamp on again. When the simulation ends or the app stops, the automation is switched on again.
+**Settings → Automations** lists your automations with a score from 0 to 100: how likely each one is to spoil the simulation, for example "everything off at 11 pm". The reasons are shown below it.
 
-- The list below shows the automations concerned. **Never pause** excludes one, **always pause** pauses it from the start, for example if it moves the same shutters.
-- Left alone unless you choose *always*: automations triggered by a wall switch or remote, since somebody is really there, and those that move shutters, since they may protect against storm.
+- **Raises the score**: it switches lamps of your floor plan off, over or on, sets a scene or moves shutters you chose, starts by time or sun or by a lamp of the simulation, or was already seen interfering.
+- **Lowers it**: it is started by a wall switch, by motion or by somebody coming home, only runs while somebody is there, has not run for a long time, or also operates a lock, alarm or the heating, which you would miss.
+- From 60 on it should be off during the simulation. Nothing happens until you **switch it on in the list**, one by one or all recommended ones at once. While the simulation is running, these automations are switched off; when it ends or the app stops, they are switched on again. An automation that you had switched off yourself stays off.
+- An automation that switches the simulation itself always stays on.
+- **Also stop automations caught interfering** adds those that switch off a lamp the simulation needs, as soon as it happens. **Never pause this one** excludes one. Left alone are automations triggered by a wall switch or remote, since somebody is really there, and those that move shutters, since they may protect against storm.
 - An automation that you switch on again yourself is left alone until the next start.
+- The score is an estimate. It is read from what is stored for the automation, including groups, areas, labels, scenes, scripts and blueprints. With templates it can only guess, and automations outside of Home Assistant, for example in a Hue bridge or Node-RED, are unknown to it.
 - Some lamps do not report who switched them. Then the app goes by the automation that ran a few seconds earlier and refers to this lamp.
+
+## Appearance
+
+**Settings → Appearance**: the app's own violet, a colour of your choice, or **from Home Assistant**. The latter follows the theme in the user profile of whoever is looking, including light and dark. Very pale or dark colours are strengthened as far as needed to stay readable.
+
+**Animated ghosts** shows what the people are up to: cooking, reading, watching TV, sleeping. It is only for the eye and has no influence on the simulation.
 
 ## How people behave
 
@@ -90,7 +100,7 @@ A separate module. Choose the shutters of a room in its panel; then a second swi
 - If a lamp does not react, the command is repeated twice.
 
 Lamps come on with the brightness and colour they had last.
-Existing automations (motion sensors, "everything off") keep running and may interfere.
+Existing automations (motion sensors, "everything off") keep running unless you switch them off for the simulation, see above.
 
 ## Troubleshooting
 
@@ -149,12 +159,22 @@ Ein eigenes Modul. Wähle im Raum-Panel die Rollläden eines Raums aus; dann ers
 
 ## Störende Automationen
 
-**Optionen → Störende Automationen unterbinden** hilft, wenn zum Beispiel „Alles aus um 23 Uhr“ die Simulation vorzeitig beendet. Schaltet eine Automation eine Lampe aus, die die Simulation braucht, wird sie pausiert, und jemand macht die Lampe wieder an. Endet die Simulation oder stoppt die App, wird die Automation wieder eingeschaltet.
+**Optionen → Automationen** zeigt deine Automationen mit einem Score von 0 bis 100: wie wahrscheinlich jede die Simulation stört, zum Beispiel „Alles aus um 23 Uhr“. Darunter stehen die Gründe.
 
-- Die Liste darunter zeigt die betroffenen Automationen. **Nie pausieren** nimmt eine aus, **immer pausieren** hält sie von Anfang an an, zum Beispiel wenn sie dieselben Rollläden fährt.
-- In Ruhe bleiben, außer du wählst *immer*: vom Wandschalter oder einer Fernbedienung ausgelöste, denn dann ist wirklich jemand da, und solche, die Rollläden fahren, denn sie könnten vor Sturm schützen.
+- **Erhöht den Score**: Sie schaltet Lampen deines Grundrisses aus, um oder ein, stellt eine Szene, fährt ausgewählte Rollläden, startet nach Uhrzeit, Sonne oder durch eine Lampe der Simulation, oder sie hat schon einmal gestört.
+- **Senkt ihn**: Sie wird per Wandschalter, durch Bewegung oder Ankunft ausgelöst, läuft nur, wenn jemand da ist, lief lange nicht oder bedient auch Schloss, Alarm oder Heizung, was dir dann fehlen würde.
+- Ab 60 sollte sie während der Simulation aus sein. Es passiert nichts, bis du sie **in der Liste einschaltest**, einzeln oder alle empfohlenen auf einmal. Während die Simulation läuft, sind diese Automationen ausgeschaltet; endet sie oder stoppt die App, werden sie wieder eingeschaltet. Was du selbst ausgeschaltet hattest, bleibt aus.
+- Eine Automation, die die Simulation selbst schaltet, bleibt immer an.
+- **Auch auf frischer Tat ertappte unterbinden** nimmt solche dazu, die eine benötigte Lampe ausschalten, sobald das passiert. **Diese nie pausieren** nimmt eine aus. In Ruhe bleiben vom Wandschalter oder einer Fernbedienung ausgelöste, denn dann ist wirklich jemand da, und solche, die Rollläden fahren, denn sie könnten vor Sturm schützen.
 - Schaltest du eine pausierte Automation selbst wieder ein, bleibt sie bis zum nächsten Start in Ruhe.
+- Der Score ist eine Schätzung. Er stammt aus dem, was für die Automation gespeichert ist, einschließlich Gruppen, Bereichen, Labels, Szenen, Skripten und Blueprints. Bei Templates kann er nur raten, und Automationen außerhalb von Home Assistant, etwa in der Hue-Bridge oder Node-RED, kennt er nicht.
 - Manche Lampen melden nicht, wer sie geschaltet hat. Dann richtet sich die App nach der Automation, die wenige Sekunden vorher lief und diese Lampe benutzt.
+
+## Darstellung
+
+**Optionen → Darstellung**: das Violett der App, eine eigene Farbe oder **aus Home Assistant**. Letzteres folgt dem Theme im Benutzerprofil dessen, der gerade schaut, auch hell und dunkel. Sehr blasse oder dunkle Farben werden so weit verstärkt, dass alles lesbar bleibt.
+
+**Animierte Geister** zeigt, was die Personen gerade tun: kochen, lesen, fernsehen, schlafen. Das ist nur fürs Auge und hat keinen Einfluss auf die Simulation.
 
 ## So verhalten sich die Personen
 
@@ -172,7 +192,7 @@ Ein eigenes Modul. Wähle im Raum-Panel die Rollläden eines Raums aus; dann ers
 - Reagiert eine Lampe nicht, wird der Befehl zweimal wiederholt.
 
 Lampen gehen mit der zuletzt benutzten Helligkeit und Farbe an.
-Vorhandene Automationen (Bewegungsmelder, „Alles aus“) laufen weiter und können dazwischenfunken.
+Vorhandene Automationen (Bewegungsmelder, „Alles aus“) laufen weiter, außer du schaltest sie für die Simulation aus, siehe oben.
 
 ## Wenn etwas nicht klappt
 
