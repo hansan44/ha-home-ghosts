@@ -1,0 +1,36 @@
+# Home Ghosts
+
+A Home Assistant app (add-on) that makes your home look lived in while you are away.
+Imaginary people walk through your rooms and use the lights the way real people do.
+
+*Deutsche Anleitung: [DOCS.md](home_ghosts/DOCS.md#deutsch)*
+
+- Floor plan with freely arranged room tiles; pick the lamps and switches for each room
+- Room types with suggested average stay and variation
+- Connections between rooms define the possible walking routes
+- One or more people with their own daily rhythm
+- A light is only switched while someone is in the room. Sometimes it is forgotten, and somebody has to come back for it
+- Preview that plays a whole day in fast motion without touching a real lamp
+- `input_boolean.home_ghosts` to switch the simulation from dashboards and automations; no MQTT needed
+- English and German
+
+## Installation
+
+1. In Home Assistant open **Settings → Apps → Install app → ⋮ → Repositories** (older versions: Add-ons → Add-on store).
+2. Add `https://github.com/hansan44/ha-home-ghosts`.
+3. Install **Home Ghosts**, start it and open it from the sidebar.
+
+Requires Home Assistant OS or a supervised installation (amd64 or aarch64).
+
+## Development
+
+```sh
+python3 tests/test_engine.py            # simulation, standard library only
+pip install aiohttp
+python3 tests/test_app.py               # server against a fake Home Assistant
+
+# try the interface without a real Home Assistant:
+python3 tests/fake_ha.py 8123 &
+DEV=1 DATA_DIR=/tmp HA_WS_URL=http://127.0.0.1:8123/api/websocket python3 home_ghosts/app/main.py
+# → http://127.0.0.1:8099
+```

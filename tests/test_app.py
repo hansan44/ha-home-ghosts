@@ -1,0 +1,142 @@
+"""Server against a fake Home Assistant (needs aiohttp)."""
+import asyncio
+import os
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, "..", "home_ghosts", "app")]
+import main as app_module  # noqa: E402
+from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
+from fake_ha import FakeHA  # noqa: E402
+
+PORT = 18123
+ROOMS = {"rooms": [{"id": "a", "type": "living", "windowless": True, "lamps": [{"entity_id": "light.stehlampe", "chance": 100}]},
+                   {"id": "b", "type": "kitchen", "windowless": True, "lamps": [{"entity_id": "light.kueche", "chance": 100}]}],
+         "links": [{"a": "a", "b": "b"}],
+         "persons": [{"id": "p", "wake": "00:00", "sleep": "23:59", "jitter": 0}]}
+
+
+async def until(check, timeout=8):
+    end = time.time() + timeout
+    while not check():
+        if time.time() > end:
+            raise AssertionError("timeout")
+        await asyncio.sleep(0.05)
+
+
+class AppTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.ha = FakeHA()
+        self.runner = await self.ha.start(PORT)
+        self.tasks = []
+        for patch in (mock.patch.object(app_module, "RETRY_DELAYS", (0.5, 0.5, 0.5)),
+                      mock.patch("engine.Engine._awake", lambda s, p, now: now + 9e6)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        await self.launch()
+
+    async def launch(self):
+        self.app = app_module.App(self.dir.name, f"http://127.0.0.1:{PORT}/api/websocket", "x", dev=True)
+        self.tasks = [asyncio.create_task(self.app.ha.run()), asyncio.create_task(self.app.loop())]
+        self.http = TestClient(TestServer(self.app.web_app()))
+        await self.http.start_server()
+
+    async def stop(self):
+        for task in self.tasks:
+            task.cancel()
+        await asyncio.gather(*self.tasks, return_exceptions=True)
+        await self.http.close()
+
+    async def asyncTearDown(self):
+        await self.stop()
+        await self.runner.cleanup()
+
+    def lamp(self, name):
+        return self.ha.states[name]["state"]
+
+    async def configure(self):
+        await until(lambda: self.app.helper)
+        r = await self.http.put("/api/config", json={"rev": self.app.rev, "config": ROOMS})
+        self.assertEqual(r.status, 200)
+
+    async def light_on(self):
+        with mock.patch("random.Random.uniform", lambda s, a, b: a):
+            await self.ha.set("input_boolean.home_ghosts", "on")
+            await until(lambda: "on" in (self.lamp("light.stehlampe"), self.lamp("light.kueche")))
+
+    async def test_helper_switches_simulation_and_cleans_up(self):
+        await self.configure()
+        self.assertEqual(self.ha.helpers[0]["name"], "Anwesenheitssimulation")
+        await self.ha.set("light.vitrine", "on")            # not part of the setup
+        await self.light_on()
+        r = await self.http.post("/api/switch", json={"on": False})
+        self.assertEqual(r.status, 200)
+        await until(lambda: not self.app.lamps.owned)
+        self.assertEqual({self.lamp("light.stehlampe"), self.lamp("light.kueche")}, {"off"})
+        self.assertEqual(self.lamp("light.vitrine"), "on")
+        self.assertEqual(self.ha.states["input_boolean.home_ghosts"]["state"], "off")
+
+    async def test_lost_command_is_repeated(self):
+        await self.configure()
+        self.ha.ignore = {"light.stehlampe": 1, "light.kueche": 1}
+        await self.light_on()
+        self.assertGreaterEqual(len([c for c in self.ha.calls if c[1] and c[0].startswith("light.")]), 2)
+
+    async def test_restart_keeps_state_and_helper(self):
+        await self.configure()
+        await self.light_on()
+        await self.stop()
+        await self.ha.set("input_boolean.home_ghosts", "off")  # switched off while the app was down
+        await self.launch()
+        await until(lambda: self.app.helper and not self.app.lamps.owned)
+        self.assertEqual({self.lamp("light.stehlampe"), self.lamp("light.kueche")}, {"off"})
+        self.assertEqual(len(self.ha.helpers), 1)
+        self.assertEqual(len(self.app.config["rooms"]), 2)
+
+    async def test_home_assistant_still_starting(self):
+        await self.stop()
+        self.ha.helper_ready = False
+        with mock.patch.object(app_module, "HELPER_RETRY", 0.3):
+            await self.launch()
+            await until(lambda: self.app.ha.connected)
+            await asyncio.sleep(1)
+            self.assertIsNone(self.app.helper)
+            self.ha.helper_ready = True
+            await until(lambda: self.app.helper)
+        self.assertEqual(len(self.ha.helpers), 1)
+
+    async def test_removed_lamp_is_switched_off(self):
+        await self.configure()
+        await self.light_on()
+        await self.http.put("/api/config", json={"rev": self.app.rev, "config": {**ROOMS, "rooms": []}})
+        await until(lambda: {self.lamp("light.stehlampe"), self.lamp("light.kueche")} == {"off"})
+
+    async def test_preview_never_switches(self):
+        await self.configure()
+        self.ha.calls.clear()
+        await self.http.post("/api/preview", json={"action": "start", "start": 18, "speed": 600})
+        await until(lambda: self.app.preview and self.app.preview.log_count > 5)
+        self.assertEqual(self.ha.calls, [])
+
+    async def test_bad_requests(self):
+        await self.configure()
+        for method, path, body, status in (
+                ("PUT", "/api/config", {"rev": 0, "config": ROOMS}, 409), ("PUT", "/api/config", {"rev": self.app.rev, "config": []}, 400),
+                ("PUT", "/api/config", [], 400), ("POST", "/api/switch", {"on": "yes"}, 400),
+                ("POST", "/api/preview", {"action": "start", "speed": 7}, 400), ("POST", "/api/preview", {"action": "start", "start": True}, 400)):
+            self.assertEqual((await self.http.request(method, path, json=body)).status, status, (path, body))
+
+    async def test_only_ingress_may_connect(self):
+        self.app.dev = False
+        self.assertEqual((await self.http.get("/")).status, 403)
+        self.assertEqual((await self.http.get("/health")).status, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

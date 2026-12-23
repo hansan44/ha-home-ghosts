@@ -1,0 +1,435 @@
+"""The simulation: imaginary people walking through rooms and using light switches.
+
+Pure logic without I/O. The caller provides the time via step(now) and a lamp
+backend with get(entity_id) -> True/False/None (None = unavailable) and
+set(entity_id, on). The same engine drives the real lamps and the preview.
+
+Rule kept throughout: a lamp is only switched while an awake person is in its room.
+"""
+from __future__ import annotations
+
+import random
+from collections import deque
+from datetime import datetime, time, timedelta
+
+from model import ROOM_TYPES
+from sun import elevation
+
+MIN = 60.0
+NORMAL, CLEAN, BED, BEDPREP, WAKE, NIGHT, NIGHT_RETURN = (
+    "normal", "clean", "bed", "bedprep", "wake", "night", "night_return")
+
+
+class Person:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.id = cfg["id"]
+        self.room = None
+        self.mode = "stay"        # stay | leaving | sleep
+        self.until = 0.0
+        self.path = []            # rooms still to walk through
+        self.target = None
+        self.queue = []           # planned (room, purpose) after the current one
+        self.purpose = NORMAL
+        self.transit = False      # only passing through the current room
+        self.recheck = None       # when to react to dusk or dawn
+        self.bed_done = False
+        self.tripped = False
+        self.trip_at = None
+        self.visited = {}         # room -> last arrival
+
+
+class Engine:
+    def __init__(self, cfg, lamps, tz, lat, lon, now, rng=None):
+        self.lamps, self.tz, self.lat, self.lon = lamps, tz, lat, lon
+        self.rng = rng or random.Random()
+        self.seed = self.rng.random()
+        self.pending = {}         # entity_id -> (time, on)
+        self.forgotten = {}       # room_id -> time from which somebody comes to switch off
+        self.log = deque(maxlen=200)
+        self.log_count = 0
+        self.people = {}
+        self.now = now
+        self._dark_at = None
+        self.dark = False
+        self.update_config(cfg, now)
+        self.dark = self._is_dark(now)
+
+    # ---------------------------------------------------------------- setup
+    def update_config(self, cfg, now):
+        self.settings = cfg["settings"]
+        self.rooms = {r["id"]: r for r in cfg["rooms"]}
+        self.neighbours = {r: [] for r in self.rooms}
+        for link in cfg["links"]:
+            self.neighbours[link["a"]].append(link["b"])
+            self.neighbours[link["b"]].append(link["a"])
+        self._dark_at = None
+        self.forgotten = {r: t for r, t in self.forgotten.items() if r in self.rooms}
+        known = {lamp["entity_id"] for r in self.rooms.values() for lamp in r["lamps"]}
+        self.pending = {e: v for e, v in self.pending.items() if e in known}
+        old, self.people = self.people, {}
+        for c in cfg["persons"]:
+            p = old.get(c["id"])
+            if p and p.room in self.rooms:
+                p.cfg = c
+                p.queue = [q for q in p.queue if q[0] in self.rooms]
+                if p.path and not self._path_valid(p):
+                    p.path, p.target, p.mode, p.until = [], None, "stay", now + 1
+                    p.transit = False
+                if p.mode == "sleep":
+                    p.until = now
+                self.people[p.id] = p
+            elif self.rooms:
+                self.people[c["id"]] = self._place(Person(c), now)
+
+    def _path_valid(self, p):
+        chain = [p.room, *p.path]
+        return all(b in self.neighbours.get(a, ()) for a, b in zip(chain, chain[1:]))
+
+    def _place(self, p, now):
+        """Put a person somewhere sensible when the simulation starts."""
+        p.room = self._bedroom(p) or max(self.rooms, key=lambda r: len(self._distances(r)))
+        if self._awake(p, now):
+            target = self._choose(p, now)
+            p.room = target or p.room
+            p.purpose = NORMAL
+            p.until = now + self.rng.uniform(1, 45)
+            p.queue = [(p.room, NORMAL)]  # "arrives" in this room, light included
+        else:
+            p.mode, p.bed_done, p.until = "sleep", True, now
+        return p
+
+    # ------------------------------------------------------------- schedule
+    def _moment(self, p, day, key):
+        rng = random.Random(f"{self.seed}{p.id}{day}{key}")
+        hour, minute = map(int, p.cfg[key].split(":"))
+        base = datetime.combine(day, time(hour, minute), self.tz).timestamp()
+        return base + rng.uniform(-1, 1) * p.cfg["jitter"] * MIN
+
+    def _window(self, p, day):
+        wake = self._moment(p, day, "wake")
+        late = p.cfg["sleep"] <= p.cfg["wake"]
+        return wake, self._moment(p, day + timedelta(days=1 if late else 0), "sleep")
+
+    def _awake(self, p, now):
+        """Bedtime if the person should be up now, otherwise None."""
+        today = datetime.fromtimestamp(now, self.tz).date()
+        windows = (self._window(p, today + timedelta(days=d)) for d in (-1, 0))
+        return max((s for w, s in windows if w <= now < s), default=None)
+
+    def _next_wake(self, p, now):
+        today = datetime.fromtimestamp(now, self.tz).date()
+        wakes = (self._moment(p, today + timedelta(days=d), "wake") for d in range(-1, 3))
+        return min(w for w in wakes if w > now)
+
+    def _is_dark(self, now):
+        if self._dark_at is None or abs(now - self._dark_at) >= MIN:
+            self._dark_at = now
+            self._dark = elevation(now, self.lat, self.lon) < self.settings["sun_elevation"]
+        return self._dark
+
+    # ---------------------------------------------------------------- rooms
+    def _distances(self, start):
+        """Breadth-first search: room -> predecessor for everything reachable."""
+        prev, todo = {start: None}, deque([start])
+        while todo:
+            room = todo.popleft()
+            for n in self.neighbours[room]:
+                if n not in prev:
+                    prev[n] = room
+                    todo.append(n)
+        return prev
+
+    def _route(self, start, goal):
+        prev = self._distances(start)
+        if goal not in prev:
+            return None
+        path = []
+        while goal != start:
+            path.append(goal)
+            goal = prev[goal]
+        return path[::-1]
+
+    def _nearest(self, p, rooms):
+        order = list(self._distances(p.room))  # BFS order = by distance
+        return next((r for r in order if r in rooms), None)
+
+    def _of_type(self, *types):
+        return {i for i, r in self.rooms.items() if r["type"] in types}
+
+    def _bedroom(self, p):
+        if p.cfg["bedroom"] in self.rooms:
+            return p.cfg["bedroom"]
+        beds = self._of_type("bedroom")
+        return self._nearest(p, beds) if p.room else next((r for r in self.rooms if r in beds), None)
+
+    def _corridor(self, room):
+        return ROOM_TYPES[self.rooms[room]["type"]].get("corridor", False)
+
+    def _awake_in(self, room, but=None):
+        """Awake people in the room who are not already on their way out."""
+        return [p for p in self.people.values()
+                if p is not but and p.room == room and p.mode == "stay"]
+
+    # ---------------------------------------------------------------- lamps
+    def is_on(self, entity):
+        """State as it will be once queued switching is done."""
+        return self.pending[entity][1] if entity in self.pending else self.lamps.get(entity)
+
+    def _lit(self, room):
+        return any(self.is_on(lamp["entity_id"]) for lamp in self.rooms[room]["lamps"])
+
+    def _needs_light(self, room):
+        return self.dark or self.rooms[room]["windowless"]
+
+    def _switch_on(self, room, now, person):
+        lamps = [l for l in self.rooms[room]["lamps"] if self.lamps.get(l["entity_id"]) is not None]
+        if not lamps:
+            return now
+        chosen = [l for l in lamps if self.rng.random() * 100 < l["chance"]]
+        chosen = chosen or self.rng.choices(lamps, [l["chance"] for l in lamps])
+        t = now
+        for lamp in chosen:
+            t += self.rng.uniform(0.3, 2.5)
+            self.pending[lamp["entity_id"]] = (t, True)
+        self._note(now, "on", person, room)
+        return t
+
+    def _switch_off(self, room, now, person):
+        t = now
+        for lamp in self.rooms[room]["lamps"]:
+            if self.is_on(lamp["entity_id"]):
+                t += self.rng.uniform(0.3, 1.5)
+                self.pending[lamp["entity_id"]] = (t, False)
+        was_forgotten = self.forgotten.pop(room, None) is not None
+        self._note(now, "off_forgotten" if was_forgotten else "off", person, room)
+        return t
+
+    def _flush(self, now):
+        for entity, (t, on) in sorted(self.pending.items(), key=lambda i: i[1][0]):
+            if t <= now:
+                del self.pending[entity]
+                self.lamps.set(entity, on)
+
+    def _note(self, now, code, person, room):
+        self.log_count += 1
+        self.log.append({"n": self.log_count, "t": now, "code": code,
+                         "person": person.cfg["name"], "room": self.rooms[room]["name"]})
+
+    # ----------------------------------------------------------- behaviour
+    def step(self, now):
+        self.now = now
+        dark = self._is_dark(now)
+        if dark != self.dark:
+            self.dark = dark
+            for p in self.people.values():
+                p.recheck = now + self.rng.uniform(0, 15 * MIN)
+        self._flush(now)
+        for p in self.people.values():
+            if p.recheck is not None and p.recheck <= now:
+                p.recheck = None
+                if p.mode == "stay" and not p.transit:
+                    self._adjust_light(p, now)
+            for _ in range(20):
+                if p.until > now:
+                    break
+                self._advance(p, now)
+        for room in self.rooms:
+            if not self._lit(room):
+                self.forgotten.pop(room, None)
+            elif room not in self.forgotten and not any(
+                    p.room == room and p.mode != "sleep" for p in self.people.values()):
+                # Already on at the start, or switched on by someone else.
+                self.forgotten[room] = now + self._forget_time()
+        self._flush(now)
+
+    def _forget_time(self):
+        mean = self.settings["forget_minutes"] * MIN
+        return min(self.rng.expovariate(1 / mean), 4 * mean)
+
+    def _adjust_light(self, p, now):
+        lit, needed = self._lit(p.room), self._needs_light(p.room)
+        if needed and not lit:
+            self._switch_on(p.room, now, p)
+        elif lit and not needed:
+            self._switch_off(p.room, now, p)
+
+    def _dwell(self, room):
+        mean, sd = self.rooms[room]["mean"], self.rooms[room]["sd"]
+        value = self.rng.gauss(mean, sd)
+        return max(mean * 0.1, mean - 2 * sd, min(mean + 2 * sd, value)) * MIN
+
+    def _advance(self, p, now):
+        if p.mode == "sleep":
+            self._sleep_over(p, now)
+        elif p.mode == "leaving":
+            self._enter_next(p, now)
+        elif p.path:              # was passing through
+            self._leave(p, now)
+        else:
+            step = self._decide(p, now)
+            if step is None:
+                self._fall_asleep(p, now)
+            else:
+                self._go(p, now, *step)
+
+    def _go(self, p, now, target, purpose):
+        path = self._route(p.room, target)
+        p.purpose, p.target = purpose, target
+        if path is None:          # not reachable: stay a little longer
+            p.until = now + self._dwell(p.room)
+        elif not path:
+            self._arrive(p, now)
+        else:
+            p.path = path
+            self._leave(p, now)
+
+    def _decide(self, p, now):
+        """Next (room, purpose), or None to fall asleep here."""
+        if p.queue:
+            return p.queue.pop(0)
+        awake = self._awake(p, now)
+        dirty = {r for r, due in self.forgotten.items()
+                 if (due <= now or not awake) and self._lit(r) and not self._awake_in(r)
+                 and not any(o is not p and o.target == r for o in self.people.values() if o.mode != "sleep")}
+        if awake:
+            p.bed_done = False
+            goal = self._nearest(p, dirty)
+            if goal and goal != p.room:
+                return goal, CLEAN
+            goal = self._choose(p, now)
+            return (goal, NORMAL) if goal else (p.room, NORMAL)
+        if not any(o is not p and o.mode != "sleep" for o in self.people.values()):
+            goal = self._nearest(p, dirty - {p.room})   # last one up checks the lights
+            if goal:
+                return goal, CLEAN
+        bed = self._bedroom(p)
+        if bed is None or self._route(p.room, bed) is None:
+            bed = p.room
+        if not p.bed_done:
+            p.bed_done = True
+            bath = self._nearest(p, self._of_type("bathroom") or self._of_type("toilet"))
+            if bath and bath != p.room and self.rng.random() < 0.7:
+                p.queue = [(bed, BED)]
+                return bath, BEDPREP
+            return bed, BED
+        return None if p.room == bed else (bed, BED)
+
+    def _choose(self, p, now):
+        hour = datetime.fromtimestamp(now, self.tz).hour
+        slot = 0 if 5 <= hour < 10 else 1 if 10 <= hour < 17 else 2 if 17 <= hour < 22 else 3
+        rooms, weights = [], []
+        for room in self._distances(p.room):
+            cfg = self.rooms[room]
+            weight = ROOM_TYPES[cfg["type"]]["profile"][slot] * cfg["weight"]
+            private = cfg["type"] in ("bathroom", "toilet") and any(
+                o is not p and room in (o.room, o.target) for o in self.people.values())
+            sleeper = any(o is not p and o.room == room and o.mode == "sleep" for o in self.people.values())
+            if cfg["type"] in ("bathroom", "toilet") and room in p.visited:
+                weight *= min(1, (now - p.visited[room]) / (120 * MIN))
+            if room != p.room and weight > 0 and not private and not sleeper:
+                rooms.append(room)
+                weights.append(weight)
+        return self.rng.choices(rooms, weights)[0] if rooms else None
+
+    def _leave(self, p, now):
+        """Deal with the light of the current room, then walk on."""
+        room, t = p.room, now
+        if self._lit(room) and not self._awake_in(room, but=p):
+            if p.transit and room in self.forgotten:
+                off = self.rng.random() < 0.5         # passer-by may notice
+            else:
+                off = p.purpose != NORMAL or self.rng.random() * 100 >= self.settings["forget_percent"]
+            if off:
+                t = self._switch_off(room, now, p)
+            elif room not in self.forgotten:
+                self.forgotten[room] = now + self._forget_time()
+                self._note(now, "forgot", p, room)
+        p.mode, p.until = "leaving", t + 1
+
+    def _enter_next(self, p, now):
+        p.room = p.path.pop(0)
+        p.mode = "stay"
+        p.transit = bool(p.path)
+        if not p.transit:
+            self._arrive(p, now)
+            return
+        p.until = now + self.rng.uniform(5, 15)
+        if self._corridor(p.room) and self._needs_light(p.room) and not self._lit(p.room):
+            p.until = max(p.until, self._switch_on(p.room, now, p) + 2)
+
+    def _arrive(self, p, now):
+        p.mode, p.transit, p.target = "stay", False, None
+        room = p.room
+        if p.purpose == CLEAN:
+            # Keeps the "forgotten" mark, so the log shows why the light goes off.
+            p.until = now + self.rng.uniform(5, 20)
+            if self._lit(room):
+                p.until = self._switch_off(room, now + self.rng.uniform(2, 8), p) + 2
+            return
+        self._note(now, "enter", p, room)
+        p.visited[room] = now
+        self.forgotten.pop(room, None)
+        if p.purpose == NIGHT_RETURN:
+            p.until = now + self.rng.uniform(5, 20)
+            return
+        self._adjust_light(p, now)
+        if p.purpose == BED:
+            p.until = now + self.rng.uniform(4, 15) * MIN
+        elif p.purpose == NIGHT:
+            p.until = now + self.rng.uniform(2, 5) * MIN
+        else:
+            p.until = now + max(10, self._dwell(room))
+            bedtime = self._awake(p, now)
+            if bedtime:           # nobody starts a long evening right before bedtime
+                p.until = min(p.until, bedtime + self.rng.uniform(0, 10) * MIN)
+
+    def _fall_asleep(self, p, now):
+        if self._lit(p.room) and not self._awake_in(p.room, but=p):
+            self._switch_off(p.room, now, p)
+            # Awake until the last lamp is off.
+            p.until = max(self.pending[l["entity_id"]][0] for l in self.rooms[p.room]["lamps"]
+                          if l["entity_id"] in self.pending) + 1
+            return
+        self._note(now, "sleep", p, p.room)
+        p.mode = "sleep"
+        wake = self._next_wake(p, now)
+        p.trip_at = None
+        if not p.tripped and self.rng.random() * 100 < self.settings["night_trip_percent"] and wake - now > 3 * 3600:
+            p.trip_at = self.rng.uniform(now + 3600, wake - 3600)
+        p.tripped = True
+        p.until = p.trip_at or wake
+
+    def _sleep_over(self, p, now):
+        if self._awake(p, now):
+            p.mode, p.purpose, p.transit = "stay", WAKE, False
+            p.bed_done = p.tripped = False
+            p.trip_at = None
+            self._note(now, "wake", p, p.room)
+            self.forgotten.pop(p.room, None)
+            if not any(o.room == p.room and o.mode == "sleep" for o in self.people.values()):
+                self._adjust_light(p, now)
+            p.until = now + self.rng.uniform(3, 10) * MIN
+            bath = self._nearest(p, self._of_type("bathroom") or self._of_type("toilet"))
+            p.queue = [(bath, WAKE)] if bath and bath != p.room and self.rng.random() < 0.8 else []
+        elif p.trip_at and p.trip_at <= now:
+            p.trip_at = None
+            bath = self._nearest(p, self._of_type("toilet", "bathroom"))
+            if bath and bath != p.room:
+                p.mode = "stay"
+                p.queue = [(p.room, NIGHT_RETURN)]
+                self._go(p, now, bath, NIGHT)
+            else:
+                p.until = self._next_wake(p, now)
+        else:
+            p.until = min(p.trip_at or float("inf"), self._next_wake(p, now))
+
+    # -------------------------------------------------------------- output
+    def snapshot(self):
+        return {
+            "now": self.now, "dark": self.dark,
+            "people": [{"id": p.id, "room": p.room, "sleep": p.mode == "sleep", "until": p.until}
+                       for p in self.people.values()],
+            "forgotten": [r for r in self.forgotten if self._lit(r)],
+            "log": list(self.log)[-60:],
+        }

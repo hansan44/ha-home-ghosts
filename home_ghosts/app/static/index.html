@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home Ghosts</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a8 8 0 0 0-8 8v12l2.7-2.5L9.3 22l2.7-2.5 2.7 2.5 2.6-2.5L20 22V10a8 8 0 0 0-8-8zM9 8a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg><h1>Home Ghosts</h1></div>
+  <p id="status" role="status"></p>
+  <label class="switch"><span data-t="simulation"></span><input type="checkbox" id="enabled" role="switch"><i></i></label>
+</header>
+<div id="preview-bar">
+  <strong data-t="preview"></strong>
+  <label><span data-t="from"></span> <select id="pv-start"></select></label>
+  <label><span data-t="speed"></span> <select id="pv-speed"></select></label>
+  <button id="pv-toggle" class="primary"></button>
+  <span id="pv-hint" data-t="preview_hint"></span>
+</div>
+<main>
+  <section id="stage">
+    <div id="toolbar">
+      <button id="add-room" data-t="add_room"></button>
+      <button id="import" data-t="import_areas"></button>
+      <button id="connect" aria-pressed="false" data-t="connect"></button>
+      <span class="gap"></span>
+      <button id="zoom-out" aria-label="−">−</button>
+      <button id="zoom-fit" data-t="fit"></button>
+      <button id="zoom-in" aria-label="+">+</button>
+    </div>
+    <div id="canvas"><div id="world"><div id="rooms"></div><svg id="links"></svg></div><div id="empty"></div></div>
+    <div id="notes"></div>
+  </section>
+  <aside id="panel">
+    <nav role="tablist">
+      <button role="tab" data-tab="room" data-t="tab_room"></button>
+      <button role="tab" data-tab="persons" data-t="tab_persons"></button>
+      <button role="tab" data-tab="settings" data-t="tab_settings"></button>
+      <button role="tab" data-tab="log" data-t="tab_log"></button>
+    </nav>
+    <div id="content"></div>
+  </aside>
+</main>
+<div id="toast" role="alert"></div>
+<script src="static/i18n.js"></script>
+<script src="static/app.js"></script>
+</body>
+</html>

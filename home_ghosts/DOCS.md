@@ -1,0 +1,90 @@
+# Home Ghosts
+
+[Deutsch](#deutsch)
+
+## Setup
+
+1. Open **Home Ghosts** from the sidebar.
+2. **Import areas** creates a tile for every Home Assistant area with lamps, or add rooms with **+ Room**.
+3. Drag the tiles so they resemble your home. The corner at the bottom right changes the size.
+4. **Connect rooms**: tap two neighbouring rooms. People only walk along these connections. Tap a connection to remove it.
+5. Tap a room to check its type and choose lamps. Ceiling lights behind a wall switch are often `switch` entities; the search finds them.
+6. Set up **People** with their usual times.
+7. Start the **preview** to see the result in fast motion. It never switches a real lamp.
+
+Changes are saved automatically.
+
+## Switching it on
+
+The switch at the top is the entity `input_boolean.home_ghosts`. The app creates it on its first start. Example:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: group.family
+    to: not_home
+    for: "12:00:00"
+actions:
+  - action: input_boolean.turn_on
+    target:
+      entity_id: input_boolean.home_ghosts
+```
+
+When you switch it off, all lamps that the simulation had switched on go off. Other lamps are left alone.
+
+## How people behave
+
+- They pick rooms by type, time of day and how often the room is used, and stay for the average time ± variation.
+- Lamps are only used when it is dark outside. Rooms marked **No daylight** use them all day.
+- In hallways and on stairs the light goes on when passing through. Other rooms are crossed in the dark.
+- When the last person leaves a room, the light goes off, unless they forget it. Later somebody comes by to switch it off. The last one to go to bed checks all lights.
+- A lamp in the setup that is already on, or is switched on by someone else, counts as forgotten and **is switched off** too.
+- If a lamp does not react, the command is repeated twice.
+
+Lamps come on with the brightness and colour they had last.
+Existing automations (motion sensors, "everything off") keep running and may interfere.
+
+## Troubleshooting
+
+- *Nobody goes into a room*: it is not connected, or "How often used" is "never".
+- *The switch entity is missing*: the app needs the `input_boolean` integration, part of `default_config`. Details are in the app log.
+- *Removing the app*: delete the helper under Settings → Devices & services → Helpers.
+
+---
+
+# Deutsch
+
+## Einrichten
+
+1. **Home Ghosts** in der Seitenleiste öffnen.
+2. **Bereiche übernehmen** legt für jeden Home-Assistant-Bereich mit Lampen eine Kachel an. Weitere Räume mit **+ Raum**.
+3. Kacheln so ziehen, dass sie deiner Wohnung ähneln. Die Ecke unten rechts ändert die Größe.
+4. **Räume verbinden**: zwei benachbarte Räume antippen. Personen laufen nur entlang dieser Verbindungen. Zum Entfernen eine Verbindung antippen.
+5. Raum antippen, Typ prüfen und Lampen auswählen. Deckenlichter hinter einem Wandschalter sind oft `switch`-Entitäten; die Suche findet sie.
+6. Unter **Personen** die üblichen Zeiten einstellen.
+7. Mit der **Vorschau** das Ergebnis im Zeitraffer ansehen. Sie schaltet nie eine echte Lampe.
+
+Änderungen werden automatisch gespeichert.
+
+## Einschalten
+
+Der Schalter oben ist die Entität `input_boolean.home_ghosts`. Die App legt sie beim ersten Start an; ein Automationsbeispiel steht oben im englischen Teil.
+Beim Ausschalten gehen alle Lampen aus, die die Simulation eingeschaltet hatte. Andere Lampen bleiben unberührt.
+
+## So verhalten sich die Personen
+
+- Sie wählen Räume nach Typ, Tageszeit und Nutzungshäufigkeit und bleiben die mittlere Dauer ± Schwankung.
+- Lampen werden nur benutzt, wenn es draußen dunkel ist. Räume mit **Kein Tageslicht** nutzen sie ganztags.
+- In Flur und Treppe geht das Licht beim Durchgehen an. Andere Räume werden im Dunkeln durchquert.
+- Verlässt die letzte Person einen Raum, geht das Licht aus, außer sie vergisst es. Später kommt jemand vorbei und macht es aus. Wer zuletzt ins Bett geht, kontrolliert alle Lichter.
+- Eine ausgewählte Lampe, die schon brennt oder von jemand anderem eingeschaltet wird, gilt als vergessen und **wird ebenfalls ausgeschaltet**.
+- Reagiert eine Lampe nicht, wird der Befehl zweimal wiederholt.
+
+Lampen gehen mit der zuletzt benutzten Helligkeit und Farbe an.
+Vorhandene Automationen (Bewegungsmelder, „Alles aus“) laufen weiter und können dazwischenfunken.
+
+## Wenn etwas nicht klappt
+
+- *Niemand geht in einen Raum*: Er ist nicht verbunden, oder „Wie oft genutzt“ steht auf „nie“.
+- *Die Schalter-Entität fehlt*: Die App braucht die Integration `input_boolean`, die in `default_config` enthalten ist. Einzelheiten stehen im Protokoll der App.
+- *App entfernen*: Den Helfer unter Einstellungen → Geräte & Dienste → Helfer löschen.
