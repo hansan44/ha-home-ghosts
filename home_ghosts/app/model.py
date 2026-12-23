@@ -51,13 +51,34 @@ CURVES = {
     "door": (((0, 0), (24, 0)),),
     "other": (((0, 10), (7, 25), (14, 28), (20, 28), (24, 12)),),
 }
+
+# How long people stay who enter at that time: (hour, minutes), arranged like CURVES.
+# Types that are missing here have the same stay ("mean" above) all day.
+STAYS = {
+    "living": (((0, 45), (6, 15), (9, 30), (16, 35), (20, 70), (22, 60), (24, 45)),
+               ((0, 50), (8, 25), (13, 45), (17, 50), (20, 80), (22.5, 65), (24, 50))),
+    "kitchen": (((0, 6), (6, 12), (7.5, 15), (10, 8), (12.5, 22), (14.5, 8), (18.5, 28), (20.5, 12), (24, 6)),
+                ((0, 6), (8, 15), (9.5, 30), (11.5, 12), (13, 28), (15, 15), (18.5, 32), (21, 12), (24, 6))),
+    "dining": (((0, 10), (7.5, 15), (10, 12), (12.5, 25), (15, 15), (19, 35), (21, 25), (24, 10)),
+               ((0, 10), (8, 20), (10, 40), (11.5, 20), (13, 35), (15.5, 30), (19, 45), (21.5, 30), (24, 10))),
+    "kids": (((0, 20), (7, 15), (10, 25), (15, 40), (18, 35), (20.5, 25), (24, 20)),
+             ((0, 20), (8, 30), (11, 50), (16, 50), (19, 35), (21, 25), (24, 20))),
+    "office": (((0, 25), (7, 20), (10, 70), (12.5, 35), (15, 65), (18, 35), (21, 35), (24, 25)),
+               ((0, 20), (10, 30), (16, 35), (24, 20))),
+    "hobby": (((0, 25), (10, 25), (17, 40), (20, 55), (22, 35), (24, 25)),
+              ((0, 25), (9, 30), (14, 65), (19, 50), (24, 25))),
+    "garage": (((0, 8), (24, 8)), ((0, 8), (10, 15), (14, 20), (18, 10), (24, 8)), ((0, 8), (24, 8))),
+    "outdoor": (((0, 6), (8, 8), (14, 14), (18, 20), (21, 12), (24, 6)),
+                ((0, 8), (9, 12), (14, 25), (18, 25), (21.5, 15), (24, 8))),
+}
 MAX_POINTS = 40
+STAY_MIN, STAY_MAX, SPREAD_MAX = 0.5, 600, 200   # minutes, minutes, percent
 PROFILES = {t: kind["profile"] for t, kind in ROOM_TYPES.items() if "profile" in kind}
 PROFILE_SCALE = 6             # brings profiles to the scale of the curves
 USAGE_STEPS = (0, 0.5, 1, 1.5, 2, 3)
 
 
-def curve_at(points, hour):
+def curve_at(points, hour, top=100):
     """Smooth curve through the points without overshoot (monotone cubic). app.js does the same."""
     i = max(1, next((k for k, p in enumerate(points) if p[0] >= hour), len(points) - 1))
 
@@ -77,7 +98,7 @@ def curve_at(points, hour):
     (x0, y0), (x1, y1) = points[i - 1], points[i]
     h = x1 - x0
     s = (hour - x0) / h
-    return max(0, min(100, y0 * (1 + 2 * s) * (1 - s) ** 2 + tangent(i - 1) * h * s * (1 - s) ** 2
+    return max(0, min(top, y0 * (1 + 2 * s) * (1 - s) ** 2 + tangent(i - 1) * h * s * (1 - s) ** 2
                       + y1 * s * s * (3 - 2 * s) + tangent(i) * h * s * s * (s - 1)))
 
 
@@ -96,14 +117,34 @@ def weight(rtype, days, moment):
     return (curve_at(days["curve"][day], moment.hour + moment.minute / 60) / 100) ** 2
 
 
+def stay(rtype, days, moment):
+    """Average stay and standard deviation in minutes for somebody who enters at a local time."""
+    day = day_index(rtype, moment)
+    if rtype in PROFILES:
+        return days["mean"][day], days["sd"][day]
+    mean = curve_at(days["stay"][day], moment.hour + moment.minute / 60, STAY_MAX)
+    return mean, mean * days["spread"][day] / 100
+
+
+def _week(curves):
+    return [[list(p) for p in c] for c in [curves[0]] * 5 + [curves[min(1, len(curves) - 1)], curves[-1]]]
+
+
+def _flat(value):
+    return [[0, value], [24, value]]
+
+
+def _spread(mean, sd):
+    return min(SPREAD_MAX, round(100 * sd / mean))
+
+
 def suggested_days(rtype):
     """Built-in values of a room type for each weekday."""
     kind = ROOM_TYPES[rtype]
     if rtype in PROFILES:
         return {"mean": [kind["mean"]] * 7, "sd": [kind["sd"]] * 7, "usage": [1] * 7}
-    curves = CURVES[rtype]
-    days = [curves[0]] * 5 + [curves[min(1, len(curves) - 1)], curves[-1]]
-    return {"mean": [kind["mean"]] * 7, "sd": [kind["sd"]] * 7, "curve": [[list(p) for p in c] for c in days]}
+    return {"curve": _week(CURVES[rtype]), "stay": _week(STAYS.get(rtype) or (_flat(kind["mean"]),)),
+            "spread": [_spread(kind["mean"], kind["sd"])] * 7}
 
 
 def effective_days(config, room):
@@ -160,14 +201,14 @@ def _items(raw, key, limit):
     return items
 
 
-def _curve(raw, base):
+def _curve(raw, base, low=0, high=100):
     if not isinstance(raw, list) or not 2 <= len(raw) <= MAX_POINTS:
         return base
     points = {}
     for p in raw:
-        if not isinstance(p, list) or len(p) != 2 or None in (_num(p[0], None, 0, 24), _num(p[1], None, 0, 100)):
+        if not isinstance(p, list) or len(p) != 2 or None in (_num(p[0], None, 0, 24), _num(p[1], None, low, high)):
             return base
-        points[round(_num(p[0], 0, 0, 24) * 4) / 4] = round(_num(p[1], 0, 0, 100), 1)
+        points[round(_num(p[0], 0, 0, 24) * 4) / 4] = round(_num(p[1], 0, low, high), 1)
     result = [[x, points[x]] for x in sorted(points)]
     if result[0][0] != 0:
         result.insert(0, [0, result[0][1]])
@@ -185,39 +226,50 @@ _OLD_WEEKEND = {"living": (1.5, 1.5), "kitchen": (1.5, 1.5), "dining": (1.5, 1.5
                 "hobby": (2, 2), "laundry": (1.5, 0.5), "garage": (2, 0.5), "outdoor": (1.5, 1.5)}
 
 
+def _numbers(raw, key, base, low, high):
+    values = raw.get(key)
+    if not isinstance(values, list) or len(values) != 7:
+        return list(base)
+    return [_num(v, b, low, high) for v, b in zip(values, base)]
+
+
+def _curves(raw, key, base, *limits):
+    values = raw.get(key)
+    if not isinstance(values, list) or len(values) != 7:
+        return base
+    return [_curve(c, b, *limits) for c, b in zip(values, base)]
+
+
 def _days(raw, rtype, base):
-    result = {}
-    for key, low, high in (("mean", 0.2, 600), ("sd", 0, 300), ("usage", 0, 3)):
-        if key not in base:
-            continue
-        values = raw.get(key)
-        ok = isinstance(values, list) and len(values) == 7
-        result[key] = [_num(v, b, low, high) for v, b in zip(values, base[key])] if ok else list(base[key])
     if rtype in PROFILES:
-        return result
-    curves, usage = raw.get("curve"), raw.get("usage")
-    if isinstance(curves, list) and len(curves) == 7:
-        result["curve"] = [_curve(c, b) for c, b in zip(curves, base["curve"])]
-    elif isinstance(usage, list) and len(usage) == 7:
+        return {"mean": _numbers(raw, "mean", base["mean"], 0.2, 600), "sd": _numbers(raw, "sd", base["sd"], 0, 300),
+                "usage": _numbers(raw, "usage", base["usage"], 0, 3)}
+    result = {"curve": _curves(raw, "curve", base["curve"]),
+              "stay": _curves(raw, "stay", base["stay"], STAY_MIN, STAY_MAX),
+              "spread": _numbers(raw, "spread", base["spread"], 0, SPREAD_MAX)}
+    suggestion, kind = suggested_days(rtype), ROOM_TYPES[rtype]
+    if "curve" not in raw and isinstance(raw.get("usage"), list) and len(raw["usage"]) == 7:      # 0.3.0
         normal = (1,) * 5 + _OLD_WEEKEND.get(rtype, (1, 1))
-        result["curve"] = [_scaled(c, _num(u, n, 0, 3) / n)
-                           for c, u, n in zip(suggested_days(rtype)["curve"], usage, normal)]
-    else:
-        result["curve"] = base["curve"]
+        result["curve"] = [_scaled(c, _num(u, n, 0, 3) / n) for c, u, n in zip(suggestion["curve"], raw["usage"], normal)]
+    if "stay" not in raw and "mean" in raw:           # before 0.6: one number per day; changed ones are kept all day
+        means = _numbers(raw, "mean", [kind["mean"]] * 7, STAY_MIN, STAY_MAX)
+        sds = _numbers(raw, "sd", [kind["sd"]] * 7, 0, 300)
+        result["stay"] = [s if v == kind["mean"] else _flat(v) for v, s in zip(means, suggestion["stay"])]
+        result["spread"] = [_spread(v, sd) for v, sd in zip(means, sds)]
     return result
 
 
 def _old_days(room, rtype):
     """Room values of versions before 0.3: one stay, usage for weekdays and weekend."""
-    base = suggested_days(rtype)
+    base, kind = suggested_days(rtype), ROOM_TYPES[rtype]
     week = _num(room.get("weight"), 1, 0, 3)
     weekend = _num(room.get("weight_weekend"), week, 0, 3)
-    days = {"mean": [_num(room.get("mean"), base["mean"][0], 0.2, 600)] * 7,
-            "sd": [_num(room.get("sd"), base["sd"][0], 0, 300)] * 7}
+    old = {"mean": [_num(room.get("mean"), kind["mean"], 0.2, 600)] * 7, "sd": [_num(room.get("sd"), kind["sd"], 0, 300)] * 7}
     if rtype in PROFILES:
-        days["usage"] = [min(USAGE_STEPS, key=lambda s: abs(s - (week if d < 5 else weekend))) for d in range(7)]
+        old["usage"] = [min(USAGE_STEPS, key=lambda s: abs(s - (week if d < 5 else weekend))) for d in range(7)]
     else:
-        days["curve"] = [_scaled(c, week if d < 5 else weekend) for d, c in enumerate(base["curve"])]
+        old["curve"] = [_scaled(c, week if d < 5 else weekend) for d, c in enumerate(base["curve"])]
+    days = _days(old, rtype, base)
     return None if days == base else days
 
 

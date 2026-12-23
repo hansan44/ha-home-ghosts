@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "home_ghosts", "app"))
 from engine import Engine  # noqa: E402
-from model import CURVES, PROFILES, ROOM_TYPES, ConfigError, curve_at, default_config, normalize, suggested_days  # noqa: E402
+from model import CURVES, PROFILES, ROOM_TYPES, STAYS, ConfigError, curve_at, default_config, normalize, suggested_days  # noqa: E402
 from sun import elevation  # noqa: E402
 
 TZ = ZoneInfo("Europe/Berlin")
@@ -106,6 +106,19 @@ class EngineTest(unittest.TestCase):
     def test_lamp_already_on_is_switched_off(self):
         _, lamps = run(flat(), days=1, prepare=lambda l: l.__setitem__("light.office_0", True))
         self.assertIn(("light.office_0", False), {(e, on) for _, e, on in lamps.events})
+
+    def test_stay_follows_curve(self):
+        stay = [[0, 10], [12, 10], [18, 90], [24, 10]]
+        cfg = normalize({**flat(), "types": {"office": {"stay": [stay] * 7, "spread": [0] * 7}}})
+        e = Engine(cfg, Lamps(cfg), TZ, 51.5, 10.0, 0, random.Random(1))
+        self.assertEqual([round(e._dwell("office", datetime(2026, 12, 9, h, tzinfo=TZ).timestamp()) / 60) for h in (6, 12, 18)], [10, 10, 90])
+        cfg["types"]["office"]["spread"] = [20] * 7
+        e.update_config(cfg, 0)
+        at_six = datetime(2026, 12, 9, 18, tzinfo=TZ).timestamp()
+        values = [e._dwell("office", at_six) / 60 for _ in range(2000)]
+        self.assertAlmostEqual(sum(values) / 2000, 90, delta=2)
+        self.assertGreaterEqual(min(values), 54)
+        self.assertLessEqual(max(values), 126)
 
     def test_unlinked_rooms_are_never_used(self):
         cfg = flat(persons=1)
@@ -269,7 +282,7 @@ class ModelTest(unittest.TestCase):
             {"id": "b", "mean": float("nan"), "lamps": [{"entity_id": "light.x", "chance": 500}]}],
             "links": [{"a": "a", "b": "b"}, {"a": "b", "b": "a"}, {"a": "a", "b": "zz"}]})
         self.assertEqual([len(r["lamps"]) for r in c["rooms"]], [1, 0])
-        self.assertEqual(c["rooms"][0]["days"]["mean"], [600] * 7)
+        self.assertEqual(c["rooms"][0]["days"]["stay"], [[[0, 600], [24, 600]]] * 7)
         self.assertIsNone(c["rooms"][1]["days"])
         self.assertEqual(len(c["links"]), 1)
         self.assertEqual(normalize(c), c)
@@ -281,7 +294,7 @@ class ModelTest(unittest.TestCase):
                                    {"id": "q", "wake": "07:00", "wake_weekend": "10:00", "sleep": "22:00", "sleep_weekend": "01:00"}]})
         self.assertIsNone(c["rooms"][0]["days"])
         days = c["rooms"][1]["days"]
-        self.assertEqual((days["mean"], days["sd"]), ([20] * 7, [25] * 7))
+        self.assertEqual((days["stay"], days["spread"]), ([[[0, 20], [24, 20]]] * 7, [125] * 7))
         self.assertEqual(days["curve"][5], [[x, 0] for x, _ in CURVES["office"][1]])
         self.assertEqual(days["curve"][0][3], [10, 99.0])     # 70 * sqrt(2)
         p, q = c["persons"]
@@ -315,7 +328,8 @@ class ModelTest(unittest.TestCase):
         for rtype in CURVES:
             days = suggested_days(rtype)
             self.assertEqual(normalize({"types": {rtype: days}})["types"], {})
-            for points in days["curve"]:
+            self.assertTrue(set(STAYS) <= set(CURVES))
+            for points in days["curve"] + days["stay"]:
                 self.assertEqual((points[0][0], points[-1][0]), (0, 24))
                 for (x0, y0), (x1, y1) in zip(points, points[1:]):
                     self.assertAlmostEqual(curve_at(points, x1), y1)
@@ -335,7 +349,7 @@ class ModelTest(unittest.TestCase):
     def test_types_are_cleaned(self):
         c = normalize({"types": {"office": {"mean": [1e9] + [50] * 6, "usage": "x"}, "kitchen": {}, "door": {"mean": [9] * 7}, "zz": {}}})
         self.assertEqual(list(c["types"]), ["office"])
-        self.assertEqual(c["types"]["office"]["mean"], [600] + [50] * 6)
+        self.assertEqual(c["types"]["office"]["stay"], [[[0, 600], [24, 600]]] + suggested_days("office")["stay"][1:])
 
     def test_rejects_broken_structure(self):
         for bad in ([], {"rooms": 1}, {"rooms": [{"id": "a b"}]}, {"rooms": [{"id": "a"}, {"id": "a"}]}, {"persons": [1]}):

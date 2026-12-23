@@ -466,7 +466,7 @@ const week = (value, special, ...days) => Array.from({ length: 7 }, (_, d) => da
 const dayName = (d, style) => weekday(Date.UTC(2024, 0, 1 + d) / 1000, style, "UTC");   // 0 = Monday
 /* ---------- usage curves ---------- */
 /** Smooth curve through the points without overshoot; same as curve_at() in model.py. */
-function curveAt(points, hour) {
+function curveAt(points, hour, top = 100) {
   const slope = k => (points[k][1] - points[k - 1][1]) / (points[k][0] - points[k - 1][0]), last = points.length - 1;
   const tangent = k => {
     if (k === 0 || k === last) return slope(Math.max(k, 1));
@@ -477,34 +477,48 @@ function curveAt(points, hour) {
   };
   const found = points.findIndex(p => p[0] >= hour), i = Math.max(1, found < 0 ? last : found);
   const [x0, y0] = points[i - 1], [x1, y1] = points[i], h = x1 - x0, s = (hour - x0) / h;
-  return Math.max(0, Math.min(100, y0 * (1 + 2 * s) * (1 - s) ** 2 + tangent(i - 1) * h * s * (1 - s) ** 2 + y1 * s * s * (3 - 2 * s) + tangent(i) * h * s * s * (s - 1)));
+  return Math.max(0, Math.min(top, y0 * (1 + 2 * s) * (1 - s) ** 2 + tangent(i - 1) * h * s * (1 - s) ** 2 + y1 * s * s * (3 - 2 * s) + tangent(i) * h * s * s * (s - 1)));
 }
-/** The whole curve moved by dx hours (around midnight) and dy. */
-function moveCurve(base, dx, dy) {
-  const wrap = x => ((x % 24) + 24) % 24, y = v => Math.max(0, Math.min(100, v + dy));
+/** The whole curve moved by dx hours (around midnight) and dy, within low and high. */
+function moveCurve(base, dx, dy, low = 0, high = 100) {
+  const wrap = x => ((x % 24) + 24) % 24, y = v => Math.max(low, Math.min(high, v + dy));
   if (!wrap(dx)) return base.map(p => [p[0], y(p[1])]);
-  const end = curveAt(base, wrap(-dx));
+  const end = curveAt(base, wrap(-dx), high), notable = Math.max(...base.map(p => p[1])) * 0.03;
   const inner = base.slice(1, -1).map(p => [wrap(p[0] + dx), p[1]]).filter(p => p[0] >= 0.25 && p[0] <= 23.75).sort((a, b) => a[0] - b[0]);
   const seam = wrap(dx), result = [[0, end], ...inner, [24, end]];
-  if (!inner.some(p => p[0] === seam) && Math.abs(curveAt(result, seam) - base[0][1]) > 3) {
+  if (!inner.some(p => p[0] === seam) && Math.abs(curveAt(result, seam, high) - base[0][1]) > notable) {
     result.splice(result.findIndex(p => p[0] > seam), 0, [seam, base[0][1]]);
+  }
+  for (let i = result.length - 2; i > 0; i--) {      // no crowd of needless points around midnight
+    const [x, v] = result[i], rest = result.filter((_, k) => k !== i);
+    if ((x < 1 || x > 23) && Math.abs(curveAt(rest, x, high) - v) <= notable) result.splice(i, 1);
   }
   return result.map(p => [p[0], y(p[1])]);
 }
 const hhmm = h => `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.round(h % 1 * 60)).padStart(2, "0")}`;
-const picked = { days: [0], multi: false, whole: false };      // days are kept while switching rooms and types
+const minutes = v => v < 90 || v % 30 ? `${Math.round(v * 2) / 2} min` : `${(v / 60).toLocaleString(document.documentElement.lang)} h`;
+/** The two curves of the editor. ticks(top): grid lines with labels. */
+const CURVES = {
+  curve: { low: 0, high: 100, name: "usage", hint: "curve_h", top: () => 100, step: () => 1, ticks: () => [0, 25, 50, 75, 100].map(v => [v, t("f" + v)]) },
+  stay: { low: 0.5, high: 600, name: "stay_long", hint: "stay_h",
+    top: max => [8, 20, 40, 60, 120, 240, 480, 600].find(v => v >= max * 1.2) ?? 600,      // room to drag upwards
+    step: top => top <= 20 ? 0.5 : top <= 60 ? 1 : top <= 240 ? 5 : 10, ticks: top => [0, 1, 2, 3, 4].map(i => [top / 4 * i, minutes(top / 4 * i)]) },
+};
+const picked = { days: [0], key: "curve", multi: false, whole: false };      // days are kept while switching rooms and types
 
-/** Day picker, curve and stay for the selected days. counts(room): rooms these values belong to. */
+/** Day picker and the curves for frequency and stay of the selected days. counts(room): rooms these values belong to. */
 function usageEditor(data, onchange, { disabled = false, counts }) {
-  const X0 = 46, X1 = 332, Y0 = 10, Y1 = 170, px = h => X0 + h / 24 * (X1 - X0), py = v => Y1 - v / 100 * (Y1 - Y0);
+  const X0 = 46, X1 = 332, Y0 = 10, Y1 = 170, px = h => X0 + h / 24 * (X1 - X0), py = v => Y1 - v / top * (Y1 - Y0);
   const chips = el("div", { className: "chips", role: "group", "aria-label": t("days") }), quick = el("div", { className: "chips" });
+  const tabs = el("div", { className: "chips", role: "group" });
   const hint = el("p", { className: "hint" }), readout = el("p", { className: "readout" }), pointbar = el("div", { className: "pointbar" }), stay = el("div", { className: "row" });
-  const chart = svg("svg", { viewBox: "0 0 340 192", class: "chart", role: "group", "aria-label": t("usage") });
+  const chart = svg("svg", { viewBox: "0 0 340 192", class: "chart", role: "group" });
   const history = [];
-  let active = null, hover = null, drag = null;
+  let active = null, hover = null, drag = null, top = 100;
   picked.whole = false;
-  const main = () => picked.days[0], points = () => data.curve[main()];
-  const setCurve = curve => picked.days.forEach(d => { data.curve[d] = curve.map(p => [...p]); });
+  const main = () => picked.days[0], points = () => data[picked.key][main()], kind = () => CURVES[picked.key];
+  const at = (curve, hour) => curveAt(curve, hour, kind().high), rounded = v => Math.round(v / kind().step(top)) * kind().step(top);
+  const setCurve = curve => picked.days.forEach(d => { data[picked.key][d] = curve.map(p => [...p]); });
   const remember = () => { history.push(copyDays(data)); if (history.length > 50) history.shift(); };
   const commit = () => { onchange(); draw(); };
 
@@ -532,7 +546,10 @@ function usageEditor(data, onchange, { disabled = false, counts }) {
     const group = (label, days) => el("button", { textContent: label, onclick: () => { picked.multi = true; pick(days); } });
     quick.replaceChildren(el("label", {}, el("input", { type: "checkbox", checked: picked.multi, onchange: e => { picked.multi = e.target.checked; pick(picked.multi ? picked.days : [main()]); } }), t("several_days")),
       group(t("mo_fr"), [0, 1, 2, 3, 4]), group(t("sa_so"), [5, 6]), group(t("all_days"), [0, 1, 2, 3, 4, 5, 6]));
-    hint.textContent = same("curve") ? (disabled ? "" : t(picked.whole ? "curve_h_whole" : "curve_h")) : t("curves_differ", { day: dayName(main(), "long") });
+    top = kind().top(Math.max(...picked.days.flatMap(d => data[picked.key][d].map(p => p[1]))));
+    chart.setAttribute("aria-label", t(kind().name));
+    tabs.replaceChildren(...Object.keys(CURVES).map(key => el("button", { textContent: t(CURVES[key].name), "aria-pressed": key === picked.key, onclick: () => { picked.key = key; active = hover = null; draw(); } })));
+    hint.textContent = same(picked.key) ? (disabled ? "" : `${t(kind().hint)} ${t(picked.whole ? "edit_whole" : "edit_points")}`) : t("curves_differ", { day: dayName(main(), "long") });
     drawChart();
 
     const p = active != null && points()[active], fixed = active === 0 || active === points().length - 1;
@@ -542,10 +559,10 @@ function usageEditor(data, onchange, { disabled = false, counts }) {
       el("input", { type: "time", step: 900, value: hhmm(p[0] % 24), disabled: fixed, "aria-label": t("time"), onchange: e => {
         const [h, m] = e.target.value.split(":").map(Number), x = Math.round((h + m / 60) * 4) / 4;
         if (Number.isFinite(x)) { remember(); movePoint(x, p[1]); commit(); } } }),
-      el("input", { type: "number", min: 0, max: 100, value: Math.round(p[1]), "aria-label": t("usage"), onchange: e => { if (Number.isFinite(e.target.valueAsNumber)) { remember(); movePoint(p[0], e.target.valueAsNumber); commit(); } } }),
+      el("input", { type: "number", min: kind().low, max: kind().high, step: "any", value: p[1], "aria-label": t(kind().name), onchange: e => { if (Number.isFinite(e.target.valueAsNumber)) { remember(); movePoint(p[0], e.target.valueAsNumber); commit(); } } }),
       el("button", { className: "danger", textContent: t("del_point"), disabled: fixed, onclick: removePoint }), undo] : [whole, undo]));
 
-    stay.replaceChildren(...[["mean", 0.2, 600], ["sd", 0, 300]].map(([key, min, max]) => {
+    stay.replaceChildren(...(picked.key !== "stay" ? [] : [["spread", 0, 200]]).map(([key, min, max]) => {
       const input = el("input", { type: "number", min, max, step: "any", inputMode: "decimal", disabled, value: same(key) ? data[key][main()] : "", placeholder: "…" });
       input.onchange = () => {
         if (!Number.isFinite(input.valueAsNumber)) { draw(); return; }
@@ -554,42 +571,47 @@ function usageEditor(data, onchange, { disabled = false, counts }) {
         picked.days.forEach(d => { data[key][d] = v; });
         commit();
       };
-      return field(t(key), input);
+      return field(t(key), input, t("spread_h"));
     }));
   }
 
   function drawChart() {
-    const line = curve => Array.from({ length: 97 }, (_, i) => `${i ? "L" : "M"}${px(i / 4).toFixed(1)} ${py(curveAt(curve, i / 4)).toFixed(1)}`).join("");
+    const trace = (curve, factor = 1) => Array.from({ length: 97 }, (_, i) => `${px(i / 4).toFixed(1)} ${py(Math.min(top, at(curve, i / 4) * factor)).toFixed(1)}`);
+    const line = curve => "M" + trace(curve).join("L"), spread = data.spread[main()] / 100;
     const label = (x, y, anchor, text) => svg("text", { x, y, "text-anchor": anchor }, text);
     const parts = [];
-    [["f0", 0], ["f25", 25], ["f50", 50], ["f75", 75], ["f100", 100]].forEach(([k, v]) => parts.push(svg("line", { class: "grid", x1: X0, x2: X1, y1: py(v), y2: py(v) }), label(X0 - 6, py(v) + 4, "end", t(k))));
+    kind().ticks(top).forEach(([v, name]) => parts.push(svg("line", { class: "grid", x1: X0, x2: X1, y1: py(v), y2: py(v) }), label(X0 - 6, py(v) + 4, "end", name)));
     for (let h = 0; h <= 24; h += 4) parts.push(svg("line", { class: "grid", x1: px(h), x2: px(h), y1: Y1, y2: Y1 + 4 }), label(px(h), Y1 + 17, "middle", h));
     const shown = new Set([JSON.stringify(points())]);
     for (const d of picked.days) {
-      const key = JSON.stringify(data.curve[d]);
-      if (!shown.has(key)) { shown.add(key); parts.push(svg("path", { class: "other", d: line(data.curve[d]) })); }
+      const curve = data[picked.key][d], key = JSON.stringify(curve);
+      if (!shown.has(key)) { shown.add(key); parts.push(svg("path", { class: "other", d: line(curve) })); }
     }
-    const d = line(points()), at = active != null ? points()[active][0] : hover;
-    parts.push(svg("path", { class: "area", d: `${d}L${X1} ${Y1}L${X0} ${Y1}Z` }), svg("path", { class: "curve", d }));
-    if (at != null) parts.push(svg("line", { class: "cross", x1: px(at), x2: px(at), y1: Y0, y2: Y1 }));
+    const d = line(points()), time = active != null ? points()[active][0] : hover;
+    parts.push(svg("path", { class: "area", d: picked.key === "curve" ? `${d}L${X1} ${Y1}L${X0} ${Y1}Z`
+      : "M" + [...trace(points(), 1 + spread), ...trace(points(), Math.max(0, 1 - spread)).reverse()].join("L") + "Z" }), svg("path", { class: "curve", d }));
+    if (time != null) parts.push(svg("line", { class: "cross", x1: px(time), x2: px(time), y1: Y0, y2: Y1 }));
     if (!disabled && !picked.whole) points().forEach((p, i) => {
-      const name = `${hhmm(p[0])}, ${Math.round(p[1])}`;
+      const name = `${hhmm(p[0])}, ${picked.key === "stay" ? minutes(p[1]) : Math.round(p[1])}`;
       const handle = svg("circle", { class: "handle", cx: px(p[0]), cy: py(p[1]), r: 14, tabindex: 0, role: "button", "aria-label": name });
       handle.onkeydown = e => pointKey(e, i);
       parts.push(handle, svg("circle", { class: i === active ? "point active" : "point", cx: px(p[0]), cy: py(p[1]), r: i === active ? 7 : 5, "pointer-events": "none" }));
     });
     chart.replaceChildren(...parts);
     chart.setAttribute("class", `chart${disabled ? "" : " edit"}${picked.whole ? " whole" : ""}`);
-    if (at == null) readout.textContent = "";
-    else {
-      const part = share(at);
-      readout.textContent = `${hhmm(at)} · ${t("usage")} ${Math.round(curveAt(points(), at))}/100` + (part == null ? "" : ` · ${t("share", { n: part })}`);
+    if (time == null) readout.textContent = "";
+    else if (picked.key === "stay") {
+      const mean = at(points(), time), whole = v => Math.round(v);
+      readout.textContent = `${hhmm(time)} · ${t("stays", { mean: whole(mean), from: whole(Math.max(mean * 0.1, mean * (1 - spread))), to: whole(mean * (1 + spread)) })}`;
+    } else {
+      const part = share(time);
+      readout.textContent = `${hhmm(time)} · ${t("usage")} ${Math.round(at(points(), time))}/100` + (part == null ? "" : ` · ${t("share", { n: part })}`);
     }
   }
   function movePoint(x, y) {
     const curve = points().map(p => [...p]), last = curve.length - 1;
     if (active > 0 && active < last) curve[active][0] = Math.min(curve[active + 1][0] - 0.25, Math.max(curve[active - 1][0] + 0.25, x));
-    curve[active][1] = Math.round(Math.min(100, Math.max(0, y)));
+    curve[active][1] = Math.min(kind().high, Math.max(kind().low, y));
     setCurve(curve);
   }
   function removePoint() {
@@ -600,7 +622,7 @@ function usageEditor(data, onchange, { disabled = false, counts }) {
     commit();
   }
   function pointKey(e, i) {
-    const step = { ArrowLeft: [-0.25, 0], ArrowRight: [0.25, 0], ArrowUp: [0, 2], ArrowDown: [0, -2] }[e.key];
+    const step = { ArrowLeft: [-0.25, 0], ArrowRight: [0.25, 0], ArrowUp: [0, 2 * kind().step(top)], ArrowDown: [0, -2 * kind().step(top)] }[e.key];
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); active = i; }
     else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); active = i; removePoint(); return; }
     else if (step) { e.preventDefault(); active = i; const p = points()[i]; remember(); movePoint(p[0] + step[0], p[1] + step[1]); onchange(); }
@@ -610,34 +632,34 @@ function usageEditor(data, onchange, { disabled = false, counts }) {
   }
   const where = e => {
     const b = chart.getBoundingClientRect(), k = 340 / b.width, x = (e.clientX - b.left) * k, y = (e.clientY - b.top) * k;
-    return { x, y, h: Math.min(24, Math.max(0, (x - X0) / (X1 - X0) * 24)), v: (Y1 - y) / (Y1 - Y0) * 100 };
+    return { x, y, h: Math.min(24, Math.max(0, (x - X0) / (X1 - X0) * 24)), v: (Y1 - y) / (Y1 - Y0) * top };
   };
-  const nearest = at => {
-    const far = points().map(p => Math.hypot(px(p[0]) - at.x, py(p[1]) - at.y)), i = far.indexOf(Math.min(...far));
+  const nearest = pos => {
+    const far = points().map(p => Math.hypot(px(p[0]) - pos.x, py(p[1]) - pos.y)), i = far.indexOf(Math.min(...far));
     return far[i] < 22 ? i : null;
   };
   chart.onpointerdown = e => {
     if (e.button || disabled || drag) return;
-    const at = where(e);
+    const pos = where(e);
     chart.setPointerCapture(e.pointerId);
-    drag = { id: e.pointerId, at, point: picked.whole ? null : nearest(at), base: points().map(p => [...p]), moved: false };
+    drag = { id: e.pointerId, pos, point: picked.whole ? null : nearest(pos), base: points().map(p => [...p]), moved: false };
   };
   chart.onpointermove = e => {
-    const at = where(e);
-    if (!drag) { if (e.pointerType === "mouse" && active == null) { hover = Math.round(at.h * 4) / 4; drawChart(); } return; }
-    if (e.pointerId !== drag.id || (!drag.moved && Math.hypot(at.x - drag.at.x, at.y - drag.at.y) < 5)) return;
+    const pos = where(e);
+    if (!drag) { if (e.pointerType === "mouse" && active == null) { hover = Math.round(pos.h * 4) / 4; drawChart(); } return; }
+    if (e.pointerId !== drag.id || (!drag.moved && Math.hypot(pos.x - drag.pos.x, pos.y - drag.pos.y) < 5)) return;
     if (!drag.moved) {
       drag.moved = true;
       remember();
       if (!picked.whole && drag.point == null) {      // pull a new point out of the curve
-        const x = Math.round(drag.at.h * 4) / 4, clash = drag.base.findIndex(p => Math.abs(p[0] - x) < 0.25);
+        const x = Math.round(drag.pos.h * 4) / 4, clash = drag.base.findIndex(p => Math.abs(p[0] - x) < 0.25);
         if (clash >= 0 || drag.base.length >= 30) drag.point = clash >= 0 ? clash : drag.base.reduce((a, p, i) => Math.abs(p[0] - x) < Math.abs(drag.base[a][0] - x) ? i : a, 0);
-        else { drag.point = drag.base.findIndex(p => p[0] > x); drag.base.splice(drag.point, 0, [x, curveAt(drag.base, x)]); }
+        else { drag.point = drag.base.findIndex(p => p[0] > x); drag.base.splice(drag.point, 0, [x, rounded(at(drag.base, x))]); }
       }
     }
-    const dx = Math.round((at.h - drag.at.h) * 4) / 4, dy = Math.round(at.v - drag.at.v);
-    if (picked.whole) { hover = null; setCurve(moveCurve(drag.base, dx, dy)); }
-    else { active = drag.point; setCurve(drag.base); movePoint(drag.base[active][0] + dx, drag.base[active][1] + dy); }
+    const dx = Math.round((pos.h - drag.pos.h) * 4) / 4, dy = rounded(pos.v - drag.pos.v);
+    if (picked.whole) { hover = null; setCurve(moveCurve(drag.base, dx, dy, kind().low, top)); }
+    else { active = drag.point; setCurve(drag.base); movePoint(drag.base[active][0] + dx, Math.min(top, drag.base[active][1] + dy)); }
     drawChart();
   };
   chart.onpointerup = chart.onpointercancel = e => {
@@ -650,7 +672,7 @@ function usageEditor(data, onchange, { disabled = false, counts }) {
   chart.onpointerleave = () => { if (!drag && hover != null) { hover = null; drawChart(); } };
   chart.ondblclick = e => { const i = picked.whole || disabled ? null : nearest(where(e)); if (i != null) { active = i; removePoint(); } };
   draw();
-  return [chips, quick, hint, chart, readout, pointbar, stay, ...(disabled ? [] : [copyPanel(data, main, remember, commit)])];
+  return [tabs, chips, quick, hint, chart, readout, pointbar, stay, ...(disabled ? [] : [copyPanel(data, main, remember, commit)])];
 }
 
 /** Table with one row per weekday and one row to set them all. columns: [label, key, make(value, set)] */
@@ -688,7 +710,7 @@ function usageCell(value, set) {
 }
 /** Copies the values of one weekday to others. before()/after(): around the change. */
 function copyPanel(data, source, before, after) {
-  const box = el("details", { className: "copy" }), parts = [[t("usage"), data.curve ? ["curve"] : ["usage"]], [t("stay"), ["mean", "sd"]]];
+  const box = el("details", { className: "copy" }), parts = [[t("usage"), data.curve ? ["curve"] : ["usage"]], [t("stay"), data.curve ? ["stay", "spread"] : ["mean", "sd"]]];
   const what = new Set([0, 1]), targets = new Set();
   let from = 0;
   const fill = () => {
@@ -733,7 +755,7 @@ function roomWeight(type, days, day, hour) {
   if (!profile) return (curveAt(days.curve[day], hour) / 100) ** 2;
   return profile[hour >= 5 && hour < 10 ? 0 : hour >= 10 && hour < 17 ? 1 : hour >= 17 && hour < 22 ? 2 : 3] * days.usage[hour < 5 ? (day + 6) % 7 : day];
 }
-const copyDays = days => structuredClone({ mean: days.mean, sd: days.sd, ...(days.curve && { curve: days.curve }), ...(days.usage && { usage: days.usage }) });
+const copyDays = days => structuredClone(Object.fromEntries(["mean", "sd", "usage", "curve", "stay", "spread"].filter(k => days[k]).map(k => [k, days[k]])));
 const typeDays = type => C.types[type] ?? D.types[type];
 
 function typesPanel() {

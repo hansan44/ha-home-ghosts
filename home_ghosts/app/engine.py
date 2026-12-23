@@ -12,7 +12,7 @@ import random
 from collections import deque
 from datetime import datetime, time, timedelta
 
-from model import ROOM_TYPES, day_index, effective_days, weight as room_weight
+from model import ROOM_TYPES, effective_days, stay, weight as room_weight
 from sun import elevation
 
 MIN = 60.0
@@ -310,8 +310,7 @@ class Engine:
             self._switch_off(p.room, now, p)
 
     def _dwell(self, room, now):
-        day = day_index(self.rooms[room]["type"], datetime.fromtimestamp(now, self.tz))
-        mean, sd = self.days[room]["mean"][day], self.days[room]["sd"][day]
+        mean, sd = stay(self.rooms[room]["type"], self.days[room], datetime.fromtimestamp(now, self.tz))
         value = self.rng.gauss(mean, sd)
         return max(mean * 0.1, mean - 2 * sd, min(mean + 2 * sd, value)) * MIN
 

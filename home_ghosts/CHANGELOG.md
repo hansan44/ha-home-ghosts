@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- The length of stay is a curve over the time of day too, with the same editor (for the room types that have a frequency curve)
+- For these types the variation is a percentage, shown as a band around the curve
+- Changed values are kept as a level curve; room types that were never changed get new suggestions, e.g. longer evenings in the living room
+
 ## 0.5.0
 
 - Every ghost shows a countdown to its next move
