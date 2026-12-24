@@ -4,7 +4,7 @@ const CHECK_CODES = ["ok", "no_load", "does_not_switch", "not_measurable"];
 
 async function startCheck(zone) {
   if (!confirm(t("check_q"))) return;
-  try { await save(); await api("POST", "check", { zone }); } catch (e) { toast(e.status === 409 ? t("check_busy") : t("failed", { e: e.message })); }
+  try { await settled(); await api("POST", "check", { zone }); } catch (e) { toast(e.status === 409 ? t("check_busy") : t("failed", { e: e.message })); }
 }
 const checkButton = zone => el("button", { className: "check-start", textContent: t(zone ? "check_zone" : "check_start"), onclick: () => startCheck(zone ?? null) });
 

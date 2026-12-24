@@ -39,7 +39,7 @@ function zoneCard(z) {
   const module = key => el("label", {}, el("input", { type: "checkbox", checked: z[key], onchange: e => { z[key] = e.target.checked; changed(); } }), t({ lamps: "lights", shutters: "covers", music: "music" }[key]));
   const on = el("input", { type: "checkbox", role: "switch", id: `zone-${z.id}`, checked: live.zones[z.id]?.on ?? true, onchange: async e => {
     const want = e.target.checked;
-    try { await save(); await api("POST", "switch", { on: want, part: `zone:${z.id}` }); }
+    try { await mostly(); await api("POST", "switch", { on: want, part: `zone:${z.id}` }); }
     catch (err) { e.target.checked = live.zones[z.id]?.on ?? true; toast(t("failed", { e: err.message })); }
   } });
   const people = C.persons.filter(p => p.zone === z.id).map(p => p.name).join(", ");

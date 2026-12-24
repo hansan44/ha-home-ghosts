@@ -39,7 +39,7 @@ function speakerPanel(r) {
 }
 async function tryMusic(r, source) {
   try {
-    await save();
+    await settled();
     const res = await api("POST", "music/test", { entity: r.speaker, source: { name: source.name, type: source.type, id: source.id } });
     toast(res.playing ? t("music_trying", { source: source.name, speaker: speakerName(r.speaker), n: res.seconds }) : t("music_silent"));
   } catch (e) { toast(e.status === 409 ? t("music_busy") : t("failed", { e: e.message })); }

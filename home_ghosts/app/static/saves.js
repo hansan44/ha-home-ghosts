@@ -1,10 +1,5 @@
 "use strict";
 /* Setups kept under a name, also as files. Shares the helpers of app.js. */
-/** Waits until everything that was entered has arrived. */
-async function settled() {
-  for (let i = 0; i < 60 && (dirty || saving); i++) { clearTimeout(saveTimer); await save(); if (saving) await new Promise(r => setTimeout(r, 100)); }
-  if (dirty || saving) throw new Error(t("st_server"));
-}
 function saveSettings() {
   const box = el("div", { id: "saves" }), name = el("input", { type: "text", maxLength: 80, placeholder: t("save_name"), "aria-label": t("save_name") });
   const problem = e => toast(t("failed", { e: e.message === "invalid" ? t("save_invalid") : e.message === "full" ? t("save_full") : e.message }));

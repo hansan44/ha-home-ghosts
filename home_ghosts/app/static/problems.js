@@ -7,7 +7,7 @@ function problemSettings() {
   more.append(field(t("notify_level"), select(["warning", "info"].map(k => [k, t("notify_level_" + k)]), s.notify_level, v => { s.notify_level = v; changed(); }), t("notify_level_h")),
     field(t("notify_hours"), number(s, "notify_hours", 1, 168)),
     el("p", {}, el("button", { textContent: t("notify_test"), onclick: async () => {
-      try { await save(); await api("POST", "notify_test", {}); toast(t("notify_sent")); } catch (e) { toast(t("failed", { e: e.message })); }
+      try { await settled(); await api("POST", "notify_test", {}); toast(t("notify_sent")); } catch (e) { toast(t("failed", { e: e.message })); }
     } })));
   show();
   return [el("h3", { textContent: t("problems") }),

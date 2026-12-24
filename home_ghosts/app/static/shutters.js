@@ -140,7 +140,7 @@ async function loadAutomations() {
   if (loadingAutomations) return;
   loadingAutomations = true;
   try {
-    await save();
+    await settled();
     const found = await api("GET", "automations");
     automations = found.automations; advised = found.recommended;
     $("automations")?.replaceChildren(automationList());

@@ -164,6 +164,73 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
         await self.rename(page, "Kept")
         await until(lambda: self.app.config["rooms"][0]["name"] == "Kept", 4)
 
+    FLIP = "(box => { box.checked = !box.checked; box.dispatchEvent(new Event('change')); })"
+    ACTIONS = {"switch": ("$('enabled').checked = true; $('enabled').onchange({ target: $('enabled') })", "$('enabled').checked = false; $('enabled').onchange({ target: $('enabled') })",
+                          FLIP + "(moduleSwitches()[3].querySelector('input'))", FLIP + "(zoneCard(C.zones[0]).querySelector('#zone-z'))"),
+               "preview": ("preview('start')", "preview('stop')"), "check": ("startCheck(null)",), "lamp_switch": ("""(async () => {
+                   const row = enabledRow({}, C.rooms[0].lamps[0], () => {}); row.querySelector('button').click();
+                   const pick = row.querySelector('select'); pick.value = '+new'; pick.dispatchEvent(new Event('change')); })()""",),
+               "music/test": ("tryMusic(C.rooms[0], C.rooms[0].music[0])",), "notify_test": ("problemSettings()[2].querySelector('button').click()",),
+               "automations": ("loadAutomations()",), "learn": ("openLearn()",), "learn/apply": ("learnWrite('learn/apply', {}, 'learn_done')",)}
+
+    async def acts(self, page):
+        """Records what the app had stored when a request came that depends on it. The requests themselves do nothing."""
+        seen = []
+
+        async def answer(route):
+            path = route.request.url.split("/api/")[1]
+            if path not in self.ACTIONS:
+                return await route.fallback()
+            seen.append((path, self.app.config["rooms"][0]["name"], (route.request.post_data_json or {}).get("on")))
+            await route.fulfill(status=200, json={"entity": "input_boolean.x", "automations": [], "recommended": 60, "state": "idle"})
+        await page.route("**/api/**", answer)
+        page.on("dialog", lambda d: asyncio.ensure_future(d.accept()))
+        return seen
+
+    async def test_acts_on_the_last_change(self):
+        config = json.loads(json.dumps(self.app.config))
+        config["zones"] = [{"id": "z", "name": "Upstairs"}]
+        self.app.set_config(normalize(config))
+        page, number = await self.open(), 0
+        seen = await self.acts(page)
+
+        async def slowly(route):
+            await asyncio.sleep(0.7)
+            await route.continue_()
+        await page.route("**/api/config", slowly)
+        for path, codes in self.ACTIONS.items():
+            for code in codes:
+                with self.subTest(code=code[:60]):
+                    number += 1
+                    seen.clear()
+                    await page.evaluate("n => { C.rooms[0].name = 'Old ' + n; changed(); save(); C.rooms[0].name = 'New ' + n; changed(); }", number)
+                    await page.evaluate(f"{code}, null")
+                    await until(lambda: [s for s in seen if s[0] == path], 6)
+                    stop = "checked = false" in code or "stop" in code
+                    if not stop:                                       # that must not wait for anything
+                        self.assertEqual(seen[0][1], f"New {number}")
+                    await page.wait_for_function("!dirty && !saving")
+                    await page.evaluate("$('learn').close()")
+
+    async def test_switching_works_even_if_nothing_can_be_saved(self):
+        page, tries = await self.open(), []
+        seen = await self.acts(page)
+
+        async def refuse(route):
+            tries.append(1)
+            await route.fulfill(status=500, body="no space left")
+        await page.route("**/api/config", refuse)
+        for code, on in ((self.ACTIONS["switch"][0], True), (self.ACTIONS["switch"][1], False), (self.ACTIONS["switch"][2], True), ("preview('stop')", None)):
+            await self.rename(page, "Unsaved")
+            await page.evaluate(f"{code}, null")
+            await until(lambda: seen, 4)
+            self.assertIn(seen.pop()[2], (on, None))
+        tries.clear()
+        await page.evaluate("startCheck(null)")                        # would check lamps that are not meant any more
+        await page.wait_for_timeout(500)
+        self.assertEqual((seen, len(tries)), ([], 1))
+        self.assertTrue(await page.evaluate("$('toast').textContent"))
+
     async def test_goes_on_editing_while_the_page_loads_again(self):
         page = await self.open()
 

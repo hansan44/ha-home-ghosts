@@ -54,7 +54,7 @@ function changed() {
   saveTimer = setTimeout(save, 500);
 }
 async function save() {
-  if (saving || !dirty) return;
+  if (saving || !dirty) return true;
   saving = true; dirty = false;
   try {
     D.rev = (await api("PUT", "config", { rev: D.rev, config: C })).rev;
@@ -68,11 +68,22 @@ async function save() {
       dirty = true;
       clearTimeout(saveTimer);
       saveTimer = setTimeout(save, 5000);
-      return;
+      return false;
     }
   } finally { saving = false; }
   if (dirty) save();
+  return true;
 }
+/** Waits until everything that was entered has arrived: the next request is to work with it. */
+async function settled() {
+  for (const end = Date.now() + 10000; dirty || saving;) {
+    clearTimeout(saveTimer);
+    const failed = !saving && !await save();
+    if (failed || Date.now() > end) throw new Error(t("st_server"));
+    if (saving) await new Promise(r => setTimeout(r, 50));
+  }
+}
+const mostly = () => settled().catch(() => { /* switching works all the same, and that it was not saved is on the screen */ });
 
 /** The page is about to disappear: Home Assistant simply removes the frame of an app. */
 function leave() {
@@ -523,7 +534,7 @@ function enabledRow(entity, lamp, update) {
     const own = lamp.enabled && lamp.enabled !== "off" ? [[lamp.enabled, t("enabled_while", { name: entityName(lamp.enabled) })]] : [];
     const pick = select([["", t("enabled_always")], ["off", t("enabled_off")], ...own, ["+new", t("enabled_new")], ["+pick", t("enabled_pick")]], lamp.enabled ?? "", async v => {
       if (v === "+new") {
-        try { await save(); const made = (await api("POST", "lamp_switch", { lamp: lamp.entity_id })).entity; await loadEntities(); set(made); toast(t("enabled_made", { entity: made })); }
+        try { await settled(); const made = (await api("POST", "lamp_switch", { lamp: lamp.entity_id })).entity; await loadEntities(); set(made); toast(t("enabled_made", { entity: made })); }
         catch (e) { toast(t("failed", { e: e.message })); draw(true); }
       } else if (v === "+pick") {
         if (!allEntities) await loadEntities();
@@ -994,7 +1005,7 @@ function moduleSwitches() {
     el("p", { className: "hint", textContent: t(hint) }));
   const other = part => async e => {
     const on = e.target.checked;        // a live message may reset the box while saving
-    try { await save(); await api("POST", "switch", { on, part }); }
+    try { await mostly(); await api("POST", "switch", { on, part }); }
     catch (err) { e.target.checked = live[part].on; toast(t("failed", { e: err.message })); }
   };
   return [el("h3", { textContent: t("modules"), style: "margin-top:0" }), el("p", { className: "hint", textContent: t("modules_h") }),
@@ -1093,12 +1104,12 @@ document.addEventListener("keydown", e => {
 });
 $("enabled").onchange = async e => {
   const on = e.target.checked;          // a live message may reset the box while saving
-  try { await save(); await api("POST", "switch", { on }); }
+  try { if (on) await mostly(); await api("POST", "switch", { on }); }
   catch (err) { e.target.checked = live.enabled; toast(t("failed", { e: err.message })); }
 };
 const preview = async action => {
   const start = $("pv-start").value, day = $("pv-day").value, speed = +$("pv-speed").value, real = $("pv-live").checked;
-  try { await save(); await api("POST", "preview", { action, start: start === "" ? null : +start, day: day === "" ? null : +day, speed, live: real }); }
+  try { if (action === "start") await settled(); await api("POST", "preview", { action, start: start === "" ? null : +start, day: day === "" ? null : +day, speed, live: real }); }
   catch (err) { toast(t("failed", { e: err.message })); }
 };
 $("pv-toggle").onclick = () => preview(live.preview ? "stop" : "start");

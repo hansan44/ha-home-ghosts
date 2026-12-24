@@ -12,7 +12,7 @@ async function openLearn() {
   if (!box.open) box.showModal();
   learnShown = null;
   box.replaceChildren(learnHead(), el("p", { textContent: t("learn_checking") }));
-  try { await save(); await refreshLearn(); } catch (e) { box.replaceChildren(learnHead(), el("p", { textContent: t("failed", { e: e.message }) })); }
+  try { await settled(); await refreshLearn(); } catch (e) { box.replaceChildren(learnHead(), el("p", { textContent: t("failed", { e: e.message }) })); }
 }
 async function refreshLearn() {
   learnInfo = await api("GET", "learn");
@@ -94,7 +94,7 @@ async function learnDiscard() {
 }
 async function learnWrite(path, body, message) {
   try {
-    await save();
+    await settled();
     await api("POST", path, { ...body, rev: D.rev });
     learnParts = null;
     $("learn").close();
