@@ -101,7 +101,7 @@ With **Live** ticked, your real devices follow the preview at its speed. It can 
 - Music stays silent during the quiet hours, going by the real time and not by that of the preview.
 - *Learn from everyday life* skips the times of live tests.
 
-### Darkness and hours
+## Darkness and hours
 
 - **When is it dark?** By default the position of the sun decides, with the angle below. You can choose a sensor instead: a light sensor with a threshold, a `binary_sensor`, or any other entity with the state that means dark. The sun is then ignored. A new value has to last for 5 minutes. While the sensor is unavailable, and in the preview, the sun decides after all.
 - **Lamps may be on** always when it is dark, or **only at certain hours**, for example from 16:30 to 23:30, for each weekday. Outside these hours all lamps stay off, whoever is awake. What is still on at the end goes off one by one within about three minutes, forgotten lamps and night lights as well.
@@ -115,7 +115,11 @@ A module of its own. Choose the shutters of a room in its panel, then switch the
 - **No light behind closed shutters**: if all shutters of a room are down and **No light visible when closed** is set for the room, its lamps go off and stay off. This also works with *Move the shutters* turned off. If every room is covered in the evening, there is hardly any light to be seen; leave some rooms open (**Stays open in the evening**) or use the next option if you want light as well.
 - **Closes completely**: how often a shutter is closed completely. Otherwise it stops at a random position in the range you set, for example 70 to 90 % closed. This is decided for each shutter on its own. If some light still shows, the lamps of the room stay in use. Next morning they open completely. The bedroom is closed completely at bedtime. This needs shutters that can be moved to a position; others are always closed completely.
 - Garage doors, gates, doors, windows and awnings are never moved.
-- The app knows nothing about storm, frost or open terrace doors. Keep the protection of your shutters or automations running.
+- **Close shutters at the earliest**: a time for each weekday before which nobody closes a shutter, not even at bedtime; also different for each [zone](#zones). **Close only after dark for this long** waits until it has really been dark for a while. If you use a [sensor for darkness](#darkness-and-hours), it can count for the shutters too.
+- **Doors, windows and control**, in the panel of the room below each shutter:
+  - *Stays open while this is open*: choose the contact of the terrace door or of a window. While it is open or unavailable the shutter is not closed. The log says so, and once it is closed somebody comes back and does it. If the door is opened while the app is closing the shutter, it stops. Opening always works. For a tilted window you can allow part of the way, e.g. up to 60 % closed; that needs a shutter that can be moved to a position. *Tilted* is recognised by the state or attribute `window_state` `tilted`, or by `on` of a contact that only knows on and off.
+  - *Who moves it?* If an automation of yours already takes care of a shutter, the app can only tell it what is wanted and never sends a `cover` command itself, not in a live test either: by the event `home_ghosts_shutter_request`, by a toggle helper that is on while the shutter should be closed, or by a script. Event and script get `cover`, `target` (0 = closed, 100 = open) and `reason` (`morning`, `leaving`, `evening`, `bedtime` or `test`).
+- The app knows nothing about storm or frost. Keep the protection of your shutters or automations running. It never closes a shutter because of heat.
 - When the module is switched off, the shutters stay where they are. The preview shows the shutters even if the module is off.
 
 ## Music
@@ -327,7 +331,7 @@ Ist **Live** gesetzt, folgen deine echten Geräte der Vorschau in ihrem Tempo. D
 - Musik bleibt in der Ruhezeit still. Dafür zählt die echte Uhrzeit, nicht die der Vorschau.
 - *Aus dem Alltag lernen* überspringt die Zeiten von Live-Tests.
 
-### Dunkelheit und Zeiten
+## Dunkelheit und Zeiten
 
 - **Wann ist es dunkel?** Normalerweise entscheidet der Stand der Sonne, mit dem Winkel darunter. Du kannst stattdessen einen Sensor wählen: einen Helligkeitssensor mit Grenzwert, einen `binary_sensor` oder jede andere Entität mit dem Zustand, der dunkel bedeutet. Der Sonnenstand zählt dann nicht. Ein neuer Wert muss 5 Minuten anhalten. Solange der Sensor nicht verfügbar ist, und in der Vorschau, entscheidet doch die Sonne.
 - **Lampen dürfen an sein**, immer wenn es dunkel ist, oder **nur zu bestimmten Zeiten**, zum Beispiel von 16:30 bis 23:30 Uhr, je Wochentag. Außerhalb bleiben alle Lampen aus, egal wer wach ist. Was am Ende noch brennt, geht in etwa drei Minuten nach und nach aus, auch vergessene Lampen und Nachtlichter.
@@ -341,7 +345,11 @@ Ein eigenes Modul. Wähle im Raum-Panel die Rollläden eines Raums aus und schal
 - **Kein Licht hinter geschlossenen Rollläden**: Sind alle Rollläden eines Raums unten und ist im Raum **Geschlossen dringt kein Licht nach außen** gesetzt, gehen seine Lampen aus und bleiben aus. Das geht auch ohne *Rollläden fahren*. Sind abends alle Räume abgedunkelt, sieht man kaum noch Licht; soll beides zu sehen sein, lass einige Räume offen (**Bleibt abends offen**) oder nutze die nächste Option.
 - **Fährt ganz zu**: So oft fährt ein Rollladen ganz zu. Sonst hält er an einer zufälligen Position im eingestellten Bereich an, zum Beispiel 70 bis 90 % geschlossen. Das wird für jeden Rollladen einzeln entschieden. Ist noch etwas Licht zu sehen, werden die Lampen des Raums weiter benutzt. Am nächsten Morgen öffnen sie ganz. Das Schlafzimmer wird zur Schlafenszeit ganz geschlossen. Dafür müssen die Rollläden eine Position anfahren können; andere schließen immer ganz.
 - Garagentore, Tore, Türen, Fenster und Markisen werden nie bewegt.
-- Von Sturm, Frost oder einer offenen Terrassentür weiß die App nichts. Lass den Schutz deiner Rollläden oder Automationen laufen.
+- **Rollläden frühestens schließen**: eine Uhrzeit je Wochentag, vor der niemand einen Rollladen schließt, auch nicht zur Schlafenszeit; je [Zone](#zonen) auch verschieden. **Erst schließen, wenn es so lange dunkel ist** wartet, bis es wirklich eine Weile dunkel war. Nutzt du einen [Sensor für Dunkelheit](#dunkelheit-und-zeiten), kann er auch für die Rollläden gelten.
+- **Türen, Fenster und Steuerung**, im Raum-Panel unter jedem Rollladen:
+  - *Bleibt offen, solange offen ist*: Wähle den Kontakt der Terrassentür oder eines Fensters. Ist er offen oder nicht verfügbar, wird der Rollladen nicht geschlossen. Das steht im Verlauf, und sobald zu ist, kommt jemand zurück und holt es nach. Geht die Tür auf, während die App den Rollladen schließt, hält er an. Öffnen geht immer. Für ein gekipptes Fenster kannst du einen Teil des Wegs erlauben, z. B. bis 60 % geschlossen; dafür muss der Rollladen eine Position anfahren können. *Gekippt* erkennt die App am Zustand oder Attribut `window_state` `tilted` oder am `on` eines Kontakts, der nur an und aus kennt.
+  - *Wer bewegt ihn?* Kümmert sich schon eine Automation von dir um einen Rollladen, kann die App ihr nur sagen, was gewünscht ist, und schickt selbst nie einen `cover`-Befehl, auch nicht im Live-Test: über das Ereignis `home_ghosts_shutter_request`, über einen Schalter-Helfer, der an ist, solange der Rollladen zu sein soll, oder über ein Skript. Ereignis und Skript bekommen `cover`, `target` (0 = zu, 100 = offen) und `reason` (`morning`, `leaving`, `evening`, `bedtime` oder `test`).
+- Von Sturm oder Frost weiß die App nichts. Lass den Schutz deiner Rollläden oder Automationen laufen. Wegen Hitze schließt sie nie einen Rollladen.
 - Beim Ausschalten bleiben die Rollläden, wie sie sind. Die Vorschau zeigt sie auch bei ausgeschaltetem Modul.
 
 ## Musik

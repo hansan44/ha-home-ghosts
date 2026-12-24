@@ -45,7 +45,7 @@ const WINDOW = {
 function lightRules(owner) {
   owner.rules ??= {};
   return [ruleField(owner, "darkness", t("darkness"), [["none", t("darkness_sun")], ["own", t("darkness_sensor")]], t("darkness_h"), DARKNESS),
-    ruleField(owner, "window", t("window"), [["none", t("window_always")], ["own", t("window_hours")]], "", WINDOW)];
+    ruleField(owner, "window", t("window"), [["none", t("window_always")], ["own", t("window_hours")]], "", WINDOW), ...(owner !== C && hasCovers() ? [earliestRule(owner)] : [])];
 }
 /** Called with every live message. */
 function liveRules() {

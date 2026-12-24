@@ -284,6 +284,42 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await self.ha.set("sensor.lux", "unavailable")
             await until(lambda: self.app.live()["darkness"] == {"": None})
 
+    async def test_shutters_wait_for_doors_and_can_be_delegated(self):
+        await self.with_shutters()
+        config = json.loads(json.dumps(self.app.config))
+        config["cover_options"] = {"cover.living": {"blockers": [{"entity": "binary_sensor.terrace", "limit": None}]}, "cover.kitchen": {"via": "event"}}
+        put = lambda: self.http.put("/api/config", json={"rev": self.app.rev, "config": config})
+        await self.ha.set("binary_sensor.terrace", "on")
+        self.assertEqual((await put()).status, 200)
+        covers = self.app.covers
+        covers.set("cover.living", 100, "evening")                 # whoever asks
+        covers.set("cover.kitchen", 100, "evening")
+        await until(lambda: self.ha.fired)
+        self.assertEqual(self.ha.fired, [("home_ghosts_shutter_request", {"cover": "cover.kitchen", "target": 0, "reason": "evening"})])
+        self.assertEqual((self.moved(), covers.target("cover.kitchen"), covers.wanted), ([], 100, {}))
+        await self.ha.set("cover.living", "closed")
+        await until(lambda: covers.get("cover.living") == 100)
+        covers.set("cover.living", 0)                              # opening is never blocked
+        await until(lambda: self.moved() == [("cover.living", True)])
+        await self.ha.set("binary_sensor.terrace", "off")
+        await until(lambda: covers.limit("cover.living") == (100, None))
+        await self.ha.set("cover.living", "closing")
+        await until(lambda: self.ha.states["cover.living"]["state"] == "closing" == self.app.ha.states["cover.living"]["state"])
+        covers.stop("cover.living")
+        await until(lambda: self.moved()[-1] == ("cover.living", "stop"))
+        self.ha.calls.clear()
+        config["cover_options"] = {"cover.living": {"via": "script.shutter"}, "cover.kitchen": {"via": "input_boolean.kitchen_down"}}
+        self.assertEqual((await put()).status, 200)
+        await self.ha.set("input_boolean.kitchen_down", "off")
+        await self.ha.set("cover.living", "open")
+        covers.asked.clear()
+        covers.set("cover.living", 100, "bedtime")
+        covers.set("cover.kitchen", 100, "bedtime")
+        await until(lambda: self.ha.told and self.lamp("input_boolean.kitchen_down") == "on")
+        self.assertEqual(self.ha.told, [("script.shutter", {"cover": "cover.living", "target": 0, "reason": "bedtime"})])
+        covers.check(time.time() + 1000)
+        self.assertEqual(self.moved(), [])
+
     async def test_lost_command_is_repeated(self):
         await self.configure()
         self.ha.ignore = {"light.stehlampe": 1, "light.kueche": 1}

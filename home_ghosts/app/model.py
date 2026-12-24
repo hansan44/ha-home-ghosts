@@ -197,6 +197,7 @@ SETTINGS = {  # key: (default, min, max)
     "min_power": (1, 0.1, 100),               # watts; a relay without a lamp may need a little itself
     "power_wait": (45, 10, 3600),             # seconds until a lamp without consumption is reported at the earliest
     "shutter_sun": (-3, -18, 20),
+    "shutter_dark_minutes": (0, 0, 240),      # it has to be dark for this long before shutters are closed
     "shutter_delay": (45, 0, 240),
     "shutter_skip_percent": (10, 0, 100),
     "shutter_full_percent": (100, 0, 100),    # how often a shutter is closed completely ...
@@ -215,6 +216,7 @@ FLAGS = {
     "respect_hand": False,        # lamps switched on by hand are left alone
     "shutter_light": True,        # no light in rooms that are completely covered
     "shutter_drive": True,        # people move the shutters
+    "shutter_darkness": False,    # the sensor for darkness also counts for the shutters
     "pause_automations": False,   # automations that switch off the lamps of the simulation
     "ghost_animation": True,      # only for the eye
     "tile_lamps": True,           # names of the lamps that are on in the floor plan
@@ -236,6 +238,7 @@ _ENTITY = re.compile(r"^(light|switch)\.[a-z0-9_]+$")
 _COVER = re.compile(r"^cover\.[a-z0-9_]+$")
 _SPEAKER = re.compile(r"^media_player\.[a-z0-9_]+$")
 _SENSOR = re.compile(r"^sensor\.[a-z0-9_]+$")
+_VIA = re.compile(r"^(input_boolean|script)\.[a-z0-9_]+$")
 _ANY_ENTITY = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]{1,200}$")
 _AUTOMATION = re.compile(r"^automation\.[a-z0-9_]+$")
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
@@ -416,7 +419,29 @@ def _window(raw):
     return {"days": [d for d in range(7) if d in days], "from": _times(raw, "from", "16:30"), "to": _times(raw, "to", "23:30")}
 
 
-RULES = {"darkness": _darkness, "window": _window}        # for the whole home, and different ones for zones
+def _earliest(raw):
+    """Before this time no shutter is closed, for each weekday. None: whenever it is dark."""
+    return {"from": _times(raw, "from", "16:30")} if isinstance(raw, dict) else None
+
+
+def _cover_options(raw, covers):
+    """What has to be closed before a shutter goes down, and how it is moved. Only of shutters that differ from the usual."""
+    result, raw = {}, raw if isinstance(raw, dict) else {}
+    for cover in covers:
+        given = raw[cover] if isinstance(raw.get(cover), dict) else {}
+        blockers = {}
+        for b in given["blockers"][:10] if isinstance(given.get("blockers"), list) else ():
+            if isinstance(b, dict) and _match(_ANY_ENTITY, b.get("entity")):
+                limit = _num(b.get("limit"), None, 1, 99)
+                blockers.setdefault(b["entity"], None if limit is None else round(limit))       # percent closed at most while it is tilted, None: stays open
+        via = given.get("via")
+        via = via if via == "event" or _match(_VIA, via) else "cover"
+        if blockers or via != "cover":
+            result[cover] = {"blockers": [{"entity": e, "limit": limit} for e, limit in blockers.items()], "via": via}
+    return result
+
+
+RULES = {"darkness": _darkness, "window": _window, "shutter_from": _earliest}        # for the whole home, and different ones for zones
 
 
 def in_window(window, moment):
@@ -580,5 +605,5 @@ def normalize(raw):
     given = raw.get("automations") if isinstance(raw.get("automations"), dict) else {}
     automations = {a: mode for a, mode in list(given.items())[:500] if _match(_AUTOMATION, a) and mode in ("never", "always")}
     return {"types": types, "zones": zones, "rooms": rooms, "links": links, "persons": persons, "settings": settings, "automations": automations,
-            "follow": _follow(raw.get("follow")), "home": _entities(raw.get("home")),
+            "cover_options": _cover_options(raw.get("cover_options"), sorted(covered)), "follow": _follow(raw.get("follow")), "home": _entities(raw.get("home")),
             "rules": {k: clean(rules.get(k)) for k, clean in RULES.items()}}

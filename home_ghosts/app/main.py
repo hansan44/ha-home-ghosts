@@ -312,7 +312,7 @@ class App:
         elif entity.startswith("media_player."):
             self.speakers.changed(entity, state)
         elif entity.startswith("cover."):
-            if state and self.moving and state["state"] in ("opening", "closing", "open", "closed") and any(entity in r["covers"] for r in self.current()["rooms"]):
+            if state and self.moving and state["state"] in ("opening", "closing", "open", "closed") and not self.covers.delegated(entity) and any(entity in r["covers"] for r in self.current()["rooms"]):
                 self.guard.cover_moved(entity, state)
         self.lamp_lost(entity)
         if entity in self.power.lamps:

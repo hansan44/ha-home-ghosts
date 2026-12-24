@@ -8,7 +8,7 @@ from datetime import datetime
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "home_ghosts", "app")]
 from engine import Engine  # noqa: E402
 from model import normalize  # noqa: E402
-from shutters import RealShutters, VirtualShutters  # noqa: E402
+from shutters import RealShutters, VirtualShutters, allowed  # noqa: E402
 from sun import elevation  # noqa: E402
 from test_engine import TZ, Lamps, flat  # noqa: E402
 
@@ -30,14 +30,21 @@ class Covers(VirtualShutters):
     def __init__(self, engine_of, closed=False):
         super().__init__(closed)
         self.engine_of, self.events, self.alone, self.positions = engine_of, [], [], []
+        self.blocked, self.reasons, self.wrong = {}, [], []
 
     def get(self, entity):
         return None if entity in self.broken else super().get(entity)
 
     target = get
 
-    def set(self, entity, position):
+    def limit(self, entity):
+        return self.blocked.get(entity, 100), "binary_sensor.door"
+
+    def set(self, entity, position, reason=""):
         super().set(entity, position)
+        self.reasons.append((entity, reason))
+        if position > self.limit(entity)[0]:
+            self.wrong.append((self.engine_of().now, entity, position))
         e = self.engine_of()
         self.events.append((e.now, entity, position > 0))
         self.positions.append((e.now, entity, position))
@@ -229,6 +236,73 @@ class ShutterTest(unittest.TestCase):
         self.assertEqual([r["covers"] for r in cfg["rooms"]], [["cover.x"], [], []])
         self.assertEqual((cfg["automations"], cfg["settings"]["pause_automations"]), ({"automation.a": "never"}, False))
 
+
+class BlockerTest(unittest.TestCase):
+    DOOR = "cover.living_0"
+
+    def evening(self, limits, days=1, cfg=None, **kw):
+        """limits(hour): percent the terrace shutter may be closed at most."""
+        def each(e, now):
+            limit = limits(hour(now))
+            e.shutters.covers.blocked = {} if limit == 100 else {self.DOOR: limit}
+        return run(cfg or home(), days, (2026, 12, 10, 12), each=each, **kw)
+
+    def test_open_door_keeps_the_shutter_open(self):
+        e, _, covers = self.evening(lambda h: 0)
+        self.assertNotIn(self.DOOR, [c for _, c, _ in covers.events])
+        self.assertIn("cover.living_1", [c for _, c, _ in covers.events])
+        self.assertEqual(covers.wrong, [])
+        notes = [n for n in e.log if n["code"] == "shut_held"]
+        self.assertEqual([(n["what"], n["room"]) for n in notes], [("binary_sensor.door", "living")])      # once, not again and again
+
+    def test_closed_later(self):
+        _, _, covers = self.evening(lambda h: 0 if 12 <= h < 20 else 100, days=0.45)
+        self.assertEqual([down for _, c, down in covers.events if c == self.DOOR], [True])
+        at = next(t for t, c, _ in covers.events if c == self.DOOR)
+        self.assertTrue(20 <= hour(at) < 21, hour(at))
+        self.assertEqual((covers.alone, covers.wrong), ([], []))
+
+    def test_tilted_window(self):
+        _, _, covers = self.evening(lambda h: 60 if 12 <= h < 20 else 100, days=0.45)
+        self.assertEqual([p for _, c, p in covers.positions if c == self.DOOR], [60, 100])
+        self.assertEqual(covers.wrong, [])
+
+    def test_opening_is_never_blocked(self):
+        _, _, covers = self.evening(lambda h: 0 if h < 12 else 100)
+        self.assertEqual([down for _, c, down in covers.events if c == self.DOOR], [True, False])
+
+    def test_earliest_time_and_minutes_of_darkness(self):
+        first = lambda covers: min(hour(t) for t, _, down in covers.events if down)
+        cfg = home(shutter_delay=0)
+        usual = first(self.evening(lambda h: 100, days=0.45, cfg=cfg)[2])
+        cfg = home(shutter_delay=0, shutter_dark_minutes=45)
+        self.assertAlmostEqual(first(self.evening(lambda h: 100, days=0.45, cfg=cfg)[2]), usual + 0.75, delta=0.2)
+        cfg["rules"]["shutter_from"] = {"from": ["12:00"] * 3 + ["19:30"] + ["12:00"] * 3}             # it is Thursday
+        _, _, covers = self.evening(lambda h: 100, days=1, cfg=cfg)
+        self.assertTrue(19.5 <= first(covers) < 20)
+        self.assertEqual({down for t, _, down in covers.events if 5 < hour(t) < 12}, {False})
+        self.assertLessEqual({r for _, r in covers.reasons}, {"evening", "bedtime", "morning"})
+
+    def test_sensor_for_darkness(self):
+        cfg = home(shutter_delay=0, shutter_darkness=True, shutter_dark_minutes=30)
+        cfg["rules"]["darkness"] = {"entity": "sensor.lux", "op": "below", "value": "9"}
+
+        def each(e, now):
+            e.sense = lambda zone: hour(now) >= 21
+        _, _, covers = run(cfg, 0.45, (2026, 12, 10, 12), each=each)
+        self.assertGreaterEqual(min(hour(t) for t, _, down in covers.events if down and "bed" not in _), 21.45)
+
+    def test_what_blocks(self):
+        state = lambda s, **a: {"state": s, "attributes": a}
+        for now, limit, most in ((None, None, 0), (state("unavailable"), 50, 0), (state("off"), None, 100), (state("on"), None, 0), (state("on"), 40, 40), (state("open"), 40, 0),
+                                 (state("tilted"), 40, 40), (state("tilted"), None, 0), (state("closed"), 40, 100), (state("on", window_state="tilted"), 40, 40), (state("on", window_state="open"), 40, 0)):
+            self.assertEqual(allowed(now, limit), most, (now, limit))
+
+    def test_options_are_cleaned(self):
+        cfg = home()
+        raw = {"cover.living_0": {"blockers": [{"entity": "binary_sensor.a", "limit": 250}, {"entity": "x"}, 7], "via": "light.x"}, "cover.living_1": {"via": "event"}, "cover.bed_0": {"blockers": []}, "cover.other": {"via": "event"}}
+        self.assertEqual(normalize({**cfg, "cover_options": raw})["cover_options"],
+                         {"cover.living_0": {"blockers": [{"entity": "binary_sensor.a", "limit": 99}], "via": "cover"}, "cover.living_1": {"blockers": [], "via": "event"}})
 
 if __name__ == "__main__":
     unittest.main()

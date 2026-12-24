@@ -31,6 +31,8 @@ class FakeHA:
         self.states.update({f"media_player.{e}": {"entity_id": f"media_player.{e}", "state": "off" if e == "kueche" else "idle", "attributes": {
             "friendly_name": n, "supported_features": f, "volume_level": .5, **({"shuffle": False} if f & 32768 else {"source_list": ["Tuner", "AUX"]})}} for e, n, _, f in SPEAKERS})
         self.slow = 0             # seconds until a speaker is heard
+        self.fired = []           # events the app has fired
+        self.told = []            # (script, variables)
         self.played = []          # everything speakers were told
         self.helpers, self.clients, self.calls = [], {}, []
         self.ignore = {}          # entity -> number of commands that get lost
@@ -142,6 +144,14 @@ class FakeHA:
                     asyncio.get_running_loop().call_later(self.slow, lambda: asyncio.ensure_future(self.set(entity, state)))
                     return None
                 await self.set(entity, state)
+        elif kind == "fire_event":
+            self.fired.append((m["event_type"], m["event_data"]))
+            await self.event(m["event_type"], **m["event_data"])
+        elif kind == "call_service" and m["domain"] == "script":
+            self.told.append((m["target"]["entity_id"], m["service_data"]["variables"]))
+        elif kind == "call_service" and m["service"] == "stop_cover":
+            self.calls.append((m["target"]["entity_id"], "stop"))
+            await self.set(m["target"]["entity_id"], "open")
         elif kind == "call_service":
             entity, on = m["target"]["entity_id"], m["service"] in ("turn_on", "open_cover")
             if m["service"] == "set_cover_position":

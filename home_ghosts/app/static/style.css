@@ -192,6 +192,8 @@ nav button[aria-selected=true] { border-color: var(--accent); font-weight: 600; 
 .lamp span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .lamp.absent > label { opacity: .55; }
 .chance .picker { margin: 0; }
+.lamp .copy .field { display: block; }
+.lamp .copy .label { display: block; }
 .lamp .chance { padding: 4px 0 2px 28px; font-size: 13px; color: var(--muted); }
 .chance input { width: 100px; flex: none; }
 .chance > label { display: flex; gap: 10px; align-items: center; }

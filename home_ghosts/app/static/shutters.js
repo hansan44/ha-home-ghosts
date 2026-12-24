@@ -25,7 +25,7 @@ function coverPanel(r, update) {
           r.covers.push(c.entity_id);
         }
         changed(); fill(); update();
-      } }), el("span", {}, c.name, el("span", { className: "hint", textContent: notes.join(" · ") }))));
+      } }), el("span", {}, c.name, el("span", { className: "hint", textContent: notes.join(" · ") }))), mine.has(c.entity_id) ? coverOptions(c.entity_id, c.name) : null);
     }), hits.length ? "" : el("p", { className: "hint", textContent: t("no_match") }));
     options.replaceChildren(...(r.covers.length ? [el("label", { className: "check" }, el("input", { type: "checkbox", checked: r.blackout !== false, onchange: e => { r.blackout = e.target.checked; changed(); } }),
       el("span", {}, t("blackout"), el("span", { className: "hint", textContent: t("blackout_h") }))), el("p", { className: "hint", textContent: t(live.shutters.on ? "covers_on" : "covers_off") })] : []));
@@ -37,6 +37,38 @@ function coverPanel(r, update) {
   return [el("h3", { textContent: t("covers") }), body];
 }
 
+/* ---------- what is in the way, and who moves it ---------- */
+/** Settings of one shutter; stored only if they differ from the usual. */
+function coverOptions(cover, name) {
+  C.cover_options ??= {};
+  const own = () => C.cover_options[cover] ??= { blockers: [], via: "cover" }, now = C.cover_options[cover], body = el("div");
+  const known = D.covers.find(c => c.entity_id === cover), count = () => [now?.blockers.length ? t("blockers_n", { n: now.blockers.length }) : "", now && now.via !== "cover" ? t("via_short") : ""].filter(Boolean).join(" · ");
+  const fill = () => {
+    const setup = own(), kind = setup.via.includes(".") ? "entity" : setup.via;
+    const via = select([["cover", t("via_cover")], ["event", t("via_event")], ["entity", t("via_entity")]], kind, async v => {
+      if (v !== "entity") { setup.via = v; changed(); fill(); return; }
+      if (!allEntities) await loadEntities();
+      if (!allEntities) { fill(); return; }
+      body.append(entityPicker(e => { if (/^(input_boolean|script)\./.test(e.entity_id)) { setup.via = e.entity_id; changed(); } else toast(t("via_wrong")); fill(); }, fill, e => /^(input_boolean|script)\./.test(e.entity_id)));
+      body.querySelector(":scope > .picker input").focus();
+    });
+    body.replaceChildren(el("b", { className: "label", textContent: t("blockers") }), entityList({
+      get: () => setup.blockers, set: v => { setup.blockers = v.map(b => typeof b === "string" ? { entity: b, limit: null } : b); }, add: t("blocker_add"),
+      wanted: e => ["door", "window", "opening", "garage_door"].includes(e.kind) || e.options.includes("tilted"),
+      row: b => {
+        const input = el("input", { type: "number", min: 1, max: 99, value: b.limit ?? "", placeholder: "–", onchange: e => { const v = Math.round(e.target.valueAsNumber); b.limit = Number.isFinite(v) ? Math.min(99, Math.max(1, v)) : null; e.target.value = b.limit ?? ""; changed(); } });
+        return el("label", { className: "rule-for" }, t("blocker_limit"), input, "%");
+      } }), el("p", { className: "hint", textContent: t("blockers_h") + (known && !known.adjustable ? " " + t("blocker_fixed") : "") }),
+      field(t("via"), via, t(`via_${kind}_h`)), ...(kind === "entity" ? [el("p", { className: "hint", textContent: `${entityName(setup.via)} (${setup.via})` })] : []));
+  };
+  return el("details", { className: "copy", ontoggle: e => { if (e.target.open && !body.childNodes.length) fill(); } }, el("summary", { "aria-label": `${name}: ${t("cover_more")}` }, t("cover_more"), count() ? el("span", { className: "hint", textContent: count() }) : ""), body);
+}
+const EARLIEST = {
+  start(owner, done) { done({ from: week("16:30") }); },
+  edit: data => [dayTable(data, [[t("window_from"), "from", timeCell]], changed)],
+};
+const earliestRule = owner => ruleField(owner, "shutter_from", t("shutter_from"), [["none", t("shutter_from_none")], ["own", t("window_hours_from")]], "", EARLIEST);
+
 /** Sections in the settings tab. */
 function shutterSettings() {
   const s = C.settings, f = (key, min, max) => field(t(key), number(s, key, min, max), t(key + "_h"));
@@ -45,7 +77,7 @@ function shutterSettings() {
     ...(hasCovers() ? [
       el("p", { className: "hint", textContent: t("shutters_h") }),
       flag("shutter_light"), flag("shutter_drive", renderPanel),
-      ...(s.shutter_drive ? [f("shutter_sun", -18, 20), f("shutter_delay", 0, 240), f("shutter_skip_percent", 0, 100), ...partialSettings()] : []),
+      ...(s.shutter_drive ? [f("shutter_sun", -18, 20), ...(C.rules.darkness || C.zones.some(z => z.rules?.darkness) || s.shutter_darkness ? [flag("shutter_darkness")] : []), f("shutter_dark_minutes", 0, 240), earliestRule(C), f("shutter_delay", 0, 240), f("shutter_skip_percent", 0, 100), ...partialSettings()] : []),
     ] : [el("p", { className: "hint", textContent: t(D.covers.length ? "shutters_choose" : "shutters_none") })]),
   ];
 }
