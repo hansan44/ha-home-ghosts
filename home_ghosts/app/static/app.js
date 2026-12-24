@@ -1,7 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const GRID = 20, GAP = 5;                  // GAP: tiles are drawn this much smaller, so connections show between them
-let D, C, live, L = I18N.en;                // bootstrap data, config, live state, texts
+let D, C, live;                             // bootstrap data, config, live state
 let tab = "room", selected = null, selectedLink = null, connecting = false, connectFrom = null;
 let shownUse = null;                        // type whose values the room panel shows
 let view = { x: 40, y: 40, k: 1 }, saveTimer = null, saving = false, dirty = false, lampQuery = "", shownType = null, gesture = null;
@@ -73,11 +73,13 @@ async function save() {
 async function load() {
   D = await api("GET", "bootstrap");
   C = D.config; lastPlan = planCopy(); live = D.live; dirty = false;
-  const lang = I18N[D.language] ? D.language : "en";
-  L = I18N[lang];
-  document.documentElement.lang = lang;
-  document.querySelectorAll("[data-t]").forEach(n => { n.textContent = t(n.dataset.t); });
   if (!room(selected)) selected = null;
+  await showLanguage();
+  render();
+}
+/** Loads the texts and fills what is only drawn once. */
+async function showLanguage() {
+  await useLanguage(C.settings.language === "auto" ? D.language : C.settings.language);
   const day = $("pv-day").value;
   $("pv-day").replaceChildren(el("option", { value: "", textContent: t("today") }),
     ...Array.from({ length: 7 }, (_, d) => el("option", { value: d, textContent: dayName(d, "long") })));
@@ -88,7 +90,6 @@ async function load() {
   $("pv-start").value = start || "17";
   $("pv-speed").replaceChildren(...D.speeds.map(s => el("option", { value: s, textContent: `${s}×` })));
   $("pv-speed").value = live.preview || speed || 120;
-  render();
 }
 function listen() {
   const url = new URL("api/live", location.href);
@@ -896,9 +897,15 @@ function liveModules() {
     if (box) { box.checked = live[part].on; box.disabled = !live.connected || !(part === "music" ? hasMusic() : hasCovers()); }
   }
 }
+function nightSettings() {
+  const s = C.settings;
+  const from = select(["one", "all"].map(k => [k, t("night_lights_from_" + k)]), s.night_lights_from, v => { s.night_lights_from = v; changed(); });
+  from.disabled = !s.night_lights_off;
+  return [flag("night_lights_off", () => { from.disabled = !s.night_lights_off; }), field(t("night_lights_from"), from, t("night_lights_from_h"))];
+}
 function settingsPanel() {
   const s = C.settings, f = (key, min, max) => field(t(key), number(s, key, min, max), t(key + "_h"));
-  return [...moduleSwitches(), ...followSettings(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), flag("night_lights_off"), f("sun_elevation", -18, 20),
+  return [...moduleSwitches(), ...followSettings(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), ...nightSettings(), f("sun_elevation", -18, 20),
     ...shutterSettings(), ...musicSettings(), ...lookSettings(), ...entitySettings(), ...automationSettings()];
 }
 

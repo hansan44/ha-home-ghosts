@@ -92,6 +92,34 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         await self.light_on()
         self.assertGreaterEqual(len([c for c in self.ha.calls if c[1] and c[0].startswith("light.")]), 2)
 
+    async def test_new_installation_takes_over_the_helper(self):
+        await self.configure()
+        await self.light_on()
+        config = self.app.config
+        await self.stop()
+        with tempfile.TemporaryDirectory() as empty:         # e.g. moved from a local copy to the repository
+            with mock.patch.object(self.dir, "name", empty):
+                await self.launch()
+                await until(lambda: self.app.helper and self.app.main.on)
+                self.assertEqual(len(self.ha.helpers), 1)
+                self.assertEqual(self.app.helper, "input_boolean.home_ghosts")
+                self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+                self.assertEqual(self.app.config, config)
+                await self.stop()
+        await self.launch()
+
+    async def test_language(self):
+        await self.configure()
+        boot = await (await self.http.get("/api/bootstrap")).json()
+        self.assertEqual((boot["language"], boot["config"]["settings"]["language"]), ("de", "auto"))
+        self.assertIn("fr", boot["languages"])
+        self.assertEqual(self.app.texts["music"], "Musik")
+        boot["config"]["settings"]["language"] = "fr"
+        self.assertEqual((await self.http.put("/api/config", json={"rev": boot["rev"], "config": boot["config"]})).status, 200)
+        self.assertEqual(self.app.texts["music"], "Musique")
+        for language in boot["languages"]:
+            self.assertEqual((await self.http.get(f"/static/lang/{language}.json")).status, 200)
+
     async def test_restart_keeps_state_and_helper(self):
         await self.configure()
         await self.light_on()

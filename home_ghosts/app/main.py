@@ -17,7 +17,7 @@ from aiohttp import web
 
 from areas import finder, lamp_likeness
 from engine import Engine
-from entities import Entities
+from entities import Entities, slug
 from follow import Follow
 from guard import Guard
 from ha import CommandError, HomeAssistant
@@ -27,6 +27,7 @@ from model import COLORS, PROFILE_SCALE, PROFILES, ROOM_TYPES, ConfigError, defa
 from shutters import RealShutters, VirtualShutters, usable
 from speakers import RealSpeakers, playable
 from sun import elevation
+from texts import LANGUAGES, texts
 
 LOG = logging.getLogger("main")
 STATIC = Path(__file__).parent / "static"
@@ -104,8 +105,8 @@ class RealLamps:
 class Switch:
     """An input_boolean in Home Assistant that switches a part of the app."""
 
-    def __init__(self, app, prefix, name, labels):
-        self.app, self.name, self.labels = app, name, labels
+    def __init__(self, app, prefix, name):
+        self.app, self.name, self.label = app, name, "switch_" + (prefix.strip("_") or "main")
         self.key_on, self.key_helper = f"{prefix}enabled", f"{prefix}helper"
         self.on = bool(app.state.get(self.key_on))
         self.helper = None        # entity_id
@@ -117,13 +118,18 @@ class Switch:
         ha, state = self.app.ha, self.app.state
         items = await ha.call("input_boolean/list")
         item = state.get(self.key_helper)
-        if item not in {i["id"] for i in items}:
+        known = {i["id"] for i in items}
+        if item not in known and slug(self.name) in known:      # from an earlier installation of the app
+            item = state[self.key_helper] = slug(self.name)
+            self.app.save_state()
+        if item not in known:
             # The first name decides the entity_id, the second one is only the label.
             created = await ha.call("input_boolean/create", name=self.name, icon="mdi:ghost")
             item = state[self.key_helper] = created["id"]
             self.app.save_state()
-            if self.app.language in self.labels:
-                await ha.call("input_boolean/update", input_boolean_id=item, name=self.labels[self.app.language], icon="mdi:ghost")
+            label = self.app.texts[self.label]
+            if label != self.name:
+                await ha.call("input_boolean/update", input_boolean_id=item, name=label, icon="mdi:ghost")
         registry = await ha.call("config/entity_registry/list")
         self.helper = next((e["entity_id"] for e in registry
                             if e["platform"] == "input_boolean" and e["unique_id"] == item), f"input_boolean.{item}")
@@ -168,10 +174,10 @@ class App:
         self.data, self.dev = Path(data_dir), dev
         self.config, self.rev = self._load_config(), 1
         self.state = self._load("state.json") or {}
-        self.main = Switch(self, "", "Home Ghosts", {"de": "Anwesenheitssimulation"})      # everything; below: modules
-        self.shutters = Switch(self, "shutters_", "Home Ghosts Shutters", {"de": "Anwesenheitssimulation Rollläden"})
+        self.main = Switch(self, "", "Home Ghosts")      # everything; below: modules
+        self.shutters = Switch(self, "shutters_", "Home Ghosts Shutters")
         self.shutters.needed = lambda: any(r["covers"] for r in self.config["rooms"])
-        self.music = Switch(self, "music_", "Home Ghosts Music", {"de": "Anwesenheitssimulation Musik"})
+        self.music = Switch(self, "music_", "Home Ghosts Music")
         self.music.needed = lambda: any(r["speaker"] and r["music"] for r in self.config["rooms"])
         self.switches = (self.main, self.shutters, self.music)
         if not self.state.get("main_switch"):          # before 0.16 every module ran by itself
@@ -197,6 +203,11 @@ class App:
         self.tasks = set()
         self.wake = asyncio.Event()
         self.helper_lock = asyncio.Lock()
+
+    @property
+    def texts(self):
+        chosen = self.config["settings"]["language"]
+        return texts(self.language if chosen == "auto" else chosen)
 
     # -------------------------------------------------------------- storage
     def _load(self, name):
@@ -494,7 +505,7 @@ class App:
         return web.json_response({
             "config": self.config, "rev": self.rev, "types": {t: suggested_days(t) for t in ROOM_TYPES}, "colors": COLORS,
             "profiles": {t: [v / PROFILE_SCALE for v in p] for t, p in PROFILES.items()},
-            "entities": entities, "covers": covers, "speakers": speakers, "areas": areas, "error": error, "language": self.language,
+            "entities": entities, "covers": covers, "speakers": speakers, "areas": areas, "error": error, "language": self.language, "languages": LANGUAGES,
             "time_zone": str(self.tz), "speeds": PREVIEW_SPEEDS, "live": self.live()})
 
     async def put_config(self, request):

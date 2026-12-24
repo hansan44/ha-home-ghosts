@@ -49,7 +49,7 @@ async function openAreas() {
 function typesFor(name) {
   if (/wohnk(ü|ue)che/i.test(name)) return ["living", "kitchen"];
   if (/essk(ü|ue)che/i.test(name)) return ["kitchen", "dining"];
-  const guess = text => TYPE_HINTS.find(([, re]) => re.test(text))?.[0], some = name.split(/[/&+,]|\bund\b|\band\b/i).map(guess).filter(Boolean);
+  const guess = text => TYPE_HINTS.find(([, re]) => re.test(text))?.[0], some = name.split(/[/&+,]|\b(?:und|and|et|y|ed?|en)\b/i).map(guess).filter(Boolean);
   return some.length ? [...new Set(some)] : ["other"];
 }
 function importAreas(areas) {

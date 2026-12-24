@@ -5,6 +5,8 @@ import math
 import re
 from datetime import timedelta
 
+from texts import LANGUAGES
+
 # mean/sd: suggested stay in minutes.
 # corridor: people switch the light on even when only passing through.
 # profile: rooms that follow the routine of the people (getting up, going to bed, nights) or are
@@ -215,7 +217,11 @@ FLAGS = {
 }
 NIGHT_USES = ("on", "may")    # while people are asleep a lamp can be on as a night light, or may at least be left on
 CLOCKS = {"music_quiet_from": "22:00", "music_quiet_to": "07:00"}        # no music in between
-COLOR_SOURCES = ("own", "custom", "ha")       # colours of the app: its own, a chosen one, those of the Home Assistant user
+CHOICES = {                                  # the first one is the default
+    "color_source": ("own", "custom", "ha"),    # colours of the app: its own, a chosen one, those of the Home Assistant user
+    "language": ("auto", *LANGUAGES),           # auto: that of Home Assistant
+    "night_lights_from": ("one", "all"),        # night_lights_off applies when one person is asleep, or not before all are
+}
 APP_COLOR = "#5b4bd6"
 
 COLORS = ("#7c6cf0", "#e0719b", "#2fa58c", "#d98a2b", "#3f8fd6", "#a3a02f")
@@ -481,7 +487,7 @@ def normalize(raw):
     settings = {k: _num(given.get(k), *v) for k, v in SETTINGS.items()}
     settings.update({k: given[k] if isinstance(given.get(k), bool) else v for k, v in FLAGS.items()})
     settings.update({k: given[k] if _match(_TIME, given.get(k)) else v for k, v in CLOCKS.items()})
-    settings["color_source"] = given["color_source"] if given.get("color_source") in COLOR_SOURCES else "own"
+    settings.update({k: given[k] if given.get(k) in v else v[0] for k, v in CHOICES.items()})
     settings["color"] = given["color"] if _match(_COLOR, given.get("color")) else APP_COLOR
     given = raw.get("automations") if isinstance(raw.get("automations"), dict) else {}
     automations = {a: mode for a, mode in list(given.items())[:500] if _match(_AUTOMATION, a) and mode in ("never", "always")}

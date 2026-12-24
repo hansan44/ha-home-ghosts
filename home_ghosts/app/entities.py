@@ -17,12 +17,6 @@ LOG = logging.getLogger("entities")
 FAILURES = (aiohttp.ClientError, ConnectionError, asyncio.TimeoutError, OSError)
 PREFIX = "home_ghosts_"
 RETRY = 30
-TEXTS = {
-    "en": {"running": "Running", "status": "Status", "lamps": "Lamps on", "paused": "Paused automations", "music": "Music", "off": "Off", "day": "Running, daylight", "dark": "Running, dark", "away": "Out",
-           "none": "none", "rooms": "rooms"},
-    "de": {"running": "läuft", "status": "Status", "lamps": "Lampen an", "paused": "Pausierte Automationen", "music": "Musik", "off": "Aus", "day": "Läuft, es ist hell", "dark": "Läuft, es ist dunkel", "away": "Unterwegs",
-           "none": "keine", "rooms": "Räume"},
-}
 
 
 def slug(name):
@@ -32,7 +26,7 @@ def slug(name):
 
 def describe(app):
     """{entity_id: (state, attributes)} as they should be now."""
-    t = TEXTS.get(app.language, TEXTS["en"])
+    t = app.texts
     engine, config, result = app.engine, app.config, {}
     rooms = {r["id"]: r["name"] for r in config["rooms"]}
 

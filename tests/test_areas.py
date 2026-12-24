@@ -46,6 +46,10 @@ class AreaTest(unittest.TestCase):
             self.assertEqual(score(name), 1, name)
         for name in ("Waschmaschine", "Steckdose Büro", "Echo Do not disturb switch", "Adaptive Lighting: Küche", "Lichtautomatik", "TV", "Kühlschrank", "Haustür Schloss", "Rollladen links", "Router WLAN"):
             self.assertEqual(score(name), 0, name)
+        for name in ("Lumière salon", "Luz del pasillo", "Lámpara de pie", "Luce cucina", "Verlichting gang", "Éclairage terrasse"):
+            self.assertEqual(score(name), 2, name)
+        for name in ("Prise bureau", "Enchufe cocina", "Lavatrice", "Vaatwasser", "Volet chambre", "Persiana salón", "Stopcontact", "Modalità notte", "Caméra entrée"):
+            self.assertEqual(score(name), 0, name)
         self.assertEqual(score("Ecke", device_class="outlet"), 0)
         self.assertEqual(score("Ecke", platform="fritz"), 0)
         self.assertEqual(lamp_likeness("switch.x", {}, {}, {"entry_type": "service"}), 0)

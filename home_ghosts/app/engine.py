@@ -367,14 +367,20 @@ class Engine:
         return t
 
     def _careful(self, p, now):
-        """At night nobody forgets a light: it is this person's bedtime, or somebody is asleep."""
-        return self.settings["night_lights_off"] and (not self._awake(p, now) or any(o.mode == "sleep" for o in self.people.values()))
+        """At night nobody forgets a light. Night is as soon as one person sleeps, or not before all do who are at home."""
+        if not self.settings["night_lights_off"]:
+            return False
+        if self.settings["night_lights_from"] == "all":
+            return not self._awake(p, now) and all(o is p or o.in_bed or o.mode == "out" for o in self.people.values())
+        return not self._awake(p, now) or any(o.mode == "sleep" for o in self.people.values())
 
     def _night_lights(self, now):
         """While somebody is asleep no light stays on in an empty room. If need be, one of the sleepers gets up."""
         sleepers = [p for p in self.people.values() if p.mode == "sleep"]
         if not sleepers:
             self.got_up.clear()
+            return
+        if self.settings["night_lights_from"] == "all" and not all(p.in_bed or p.mode == "out" for p in self.people.values()):
             return
         for room, due in list(self.forgotten.items()):
             if due > now + 5 * MIN and not self._may_stay(room):

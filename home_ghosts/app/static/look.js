@@ -55,6 +55,7 @@ function lookSettings() {
   return [
     el("h3", { textContent: t("look") }),
     field(t("color_source"), select(["own", "custom", "ha"].map(k => [k, t("color_" + k)]), s.color_source, v => { s.color_source = v; applyColors(); changed(); fill(); })), box,
+    languageSetting(),
     flag("ghost_animation", renderLive), flag("tile_lamps", renderLive),
   ];
 }

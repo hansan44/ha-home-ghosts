@@ -197,6 +197,27 @@ class NightTest(unittest.TestCase):
         self.assertEqual(others, 0)
         self.assertEqual(nights(None), (0, 0))
 
+    def test_careful_only_once_everybody_sleeps(self):
+        def forgot(who):
+            cfg = flat(2, forget_percent=70, night_lights_off=True, night_lights_from=who)
+            cfg["persons"][0].update(sleep=["20:00"] * 7)       # goes to bed hours before the other one
+            count = {"early": 0, "late": 0}
+            last = [0]
+
+            def each(e, lamps, now):
+                asleep = [p.mode == "sleep" for p in e.people.values()]
+                if e.log_count != last[0] and any(asleep):
+                    count["early"] += e.log[-1]["code"] == "forgot"
+                last[0] = e.log_count
+                if all(asleep):
+                    count["late"] += any(lamps.values())
+            run(cfg, days=5, seed=5, each=each)
+            return count
+        self.assertEqual(forgot("one"), {"early": 0, "late": 0})
+        relaxed = forgot("all")
+        self.assertGreater(relaxed["early"], 3)
+        self.assertEqual(relaxed["late"], 0)
+
     def test_somebody_gets_up_for_a_stray_light(self):
         self.assertLess(self.burning(stray=2 * 3600, night_lights_off=True)["burning"], 5 * 10 * 60)
         self.assertGreater(self.burning(stray=2 * 3600, night_lights_off=False)["burning"], 3600)

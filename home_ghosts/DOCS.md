@@ -105,7 +105,7 @@ A separate module. Choose a **speaker** in the panel of a room and what may be p
 
 - **Choose music** opens a media browser like that of Home Assistant with everything your speaker offers. Tap a tile to open it and **+** to choose it: a whole playlist, an album, a single track or a radio station. Many speakers also have a search. Some, such as Alexa devices, offer no list; for these enter type and name by hand. **Listen** plays 15 seconds as a check, on the real speaker.
 - When somebody comes in to stay, music starts in some of the visits, with one of the sources at random. It stops when the last person has left the room.
-- **Settings → Music** sets how often that happens, from which length of stay on, the volume, the quiet hours (10 pm to 7 am by default) and in how many rooms at once. Many streaming accounts only play in one place at a time.
+- **Options → Music** sets how often that happens, from which length of stay on, the volume, the quiet hours (10 pm to 7 am by default) and in how many rooms at once. Many streaming accounts only play in one place at a time.
 - A speaker that is already playing something else is left alone. If you take over a speaker, change what it plays or stop it, the simulation lets go of it.
 - Afterwards the volume and shuffle from before are restored. Some speakers do not tell their volume while idle; they stay at the volume of the simulation.
 - One speaker per room. For several, choose their group.
@@ -113,7 +113,7 @@ A separate module. Choose a **speaker** in the panel of a room and what may be p
 
 ## Automations that interfere
 
-**Settings → Automations** lists your automations with a score from 0 to 100: how likely each one is to spoil the simulation, for example "everything off at 11 pm". The reasons are shown below it.
+**Options → Automations** lists your automations with a score from 0 to 100: how likely each one is to spoil the simulation, for example "everything off at 11 pm". The reasons are shown below it.
 
 - **Raises the score**: it switches lamps of your floor plan off, over or on, sets a scene or moves shutters or uses speakers you chose, starts by time or sun or by a lamp of the simulation, or was already seen interfering.
 - **Lowers it**: it is started by a wall switch, by motion or by somebody coming home, only runs while somebody is there, has not run for a long time, or also operates a lock, alarm or the heating, which you would miss.
@@ -126,7 +126,7 @@ A separate module. Choose a **speaker** in the panel of a room and what may be p
 
 ## Entities
 
-The app creates everything by itself, you do not need any helpers. **Settings → Entities in Home Assistant** lists them all.
+The app creates everything by itself, you do not need any helpers. **Options → Entities in Home Assistant** lists them all.
 
 | Entity | Meaning |
 | --- | --- |
@@ -143,7 +143,9 @@ The sensors can be switched off there. They come from the app directly, without 
 
 ## Appearance
 
-**Settings → Appearance**: the app's own violet, a colour of your choice, or **from Home Assistant**. The latter follows the theme in the user profile of whoever is looking, including light and dark. Very pale or dark colours are strengthened as far as needed to stay readable.
+**Options → Appearance**: the app's own violet, a colour of your choice, or **from Home Assistant**. The latter follows the theme in the user profile of whoever is looking, including light and dark. Very pale or dark colours are strengthened as far as needed to stay readable.
+
+**Language**: that of Home Assistant, or one of your choice: English, German, French, Spanish, Italian, Dutch. These instructions are only available in English and German.
 
 **Animated ghosts** shows what the people are up to: cooking, reading, watching TV, sleeping. It is only for the eye and has no influence on the simulation.
 
@@ -163,7 +165,7 @@ The **window** in a tile shows how far each shutter of the room is down, an arro
 - Whoever goes out walks to the front door and is away until the time to come back; times vary like the others. The last one to leave checks the lights. While everyone is out, no lamp is switched.
 - Lamps are only used when it is dark outside. Rooms marked **No/small windows** use them all day.
 - In hallways and on stairs the light goes on when passing through. Other rooms are crossed in the dark.
-- When the last person leaves a room, the light goes off, unless they forget it. How often is set under **Settings**, or for a single room in its panel. Later somebody comes by to switch it off. The last one to go to bed checks all lights. As long as somebody is asleep, no light is forgotten, unless you switch off **No light left on while sleeping**.
+- When the last person leaves a room, the light goes off, unless they forget it. How often is set under **Options**, or for a single room in its panel. Later somebody comes by to switch it off. The last one to go to bed checks all lights. As long as somebody is asleep, no light is forgotten, unless you switch off **No light left on while sleeping**. There you also choose whether this applies as soon as one person is asleep or only when everybody at home is.
 - Each lamp can have a role **while sleeping**, set in the panel of its room. **On as a night light**: it goes on by itself as soon as somebody sleeps and off when nobody sleeps any more or it gets light outside. In a bedroom only those count who sleep there. Otherwise it is used like any other lamp; at 0 % it is only a night light. People still switch on the proper light when they get up at night. **May be left on**: an exception to *No light left on while sleeping*. This lamp can be forgotten all night, as often as light is forgotten in this room, and nobody gets up for it.
 - A lamp in the setup that is already on, or is switched on by someone else, counts as forgotten and **is switched off** too.
 - If a lamp does not react, the command is repeated twice.
@@ -304,6 +306,8 @@ Die Sensoren lassen sich dort abschalten. Sie kommen direkt von der App, ohne In
 
 **Optionen → Darstellung**: das Violett der App, eine eigene Farbe oder **aus Home Assistant**. Letzteres folgt dem Theme im Benutzerprofil dessen, der gerade schaut, auch hell und dunkel. Sehr blasse oder dunkle Farben werden so weit verstärkt, dass alles lesbar bleibt.
 
+**Sprache**: die von Home Assistant oder eine deiner Wahl: Deutsch, Englisch, Französisch, Spanisch, Italienisch, Niederländisch. Diese Anleitung gibt es nur auf Deutsch und Englisch.
+
 **Animierte Geister** zeigt, was die Personen gerade tun: kochen, lesen, fernsehen, schlafen. Das ist nur fürs Auge und hat keinen Einfluss auf die Simulation.
 
 Das **Fenster** in einer Kachel zeigt, wie weit jeder Rollladen des Raums unten ist, ein Pfeil die Richtung während der Fahrt. Der **Lautsprecher** wippt, solange Musik läuft; zeig darauf, um zu sehen, welche.
@@ -322,7 +326,7 @@ Das **Fenster** in einer Kachel zeigt, wie weit jeder Rollladen des Raums unten 
 - Wer rausgeht, läuft zur Haustür und ist bis zur Rückkehr weg; die Zeiten schwanken wie die übrigen. Wer zuletzt geht, kontrolliert die Lichter. Solange alle weg sind, wird keine Lampe geschaltet.
 - Lampen werden nur benutzt, wenn es draußen dunkel ist. Räume mit **Keine/kleine Fenster** nutzen sie ganztags.
 - In Flur und Treppe geht das Licht beim Durchgehen an. Andere Räume werden im Dunkeln durchquert.
-- Verlässt die letzte Person einen Raum, geht das Licht aus, außer sie vergisst es. Wie oft, steht unter **Optionen** oder für einzelne Räume im Raum-Panel. Später kommt jemand vorbei und macht es aus. Wer zuletzt ins Bett geht, kontrolliert alle Lichter. Solange jemand schläft, wird kein Licht vergessen, außer du schaltest **Beim Schlafen kein Licht vergessen** aus.
+- Verlässt die letzte Person einen Raum, geht das Licht aus, außer sie vergisst es. Wie oft, steht unter **Optionen** oder für einzelne Räume im Raum-Panel. Später kommt jemand vorbei und macht es aus. Wer zuletzt ins Bett geht, kontrolliert alle Lichter. Solange jemand schläft, wird kein Licht vergessen, außer du schaltest **Beim Schlafen kein Licht vergessen** aus. Dort wählst du auch, ob das gilt, sobald einer schläft, oder erst, wenn alle schlafen, die zu Hause sind.
 - Jede Lampe kann **beim Schlafen** eine Aufgabe haben, einstellbar im Raum-Panel. **Als Nachtlicht an**: Sie geht von selbst an, sobald jemand schläft, und aus, wenn niemand mehr schläft oder es draußen hell wird. Im Schlafzimmer zählen nur die Personen, die dort schlafen. Sonst wird sie benutzt wie jede andere Lampe; bei 0 % ist sie nur Nachtlicht. Wer nachts aufsteht, macht trotzdem das normale Licht an. **Darf anbleiben**: eine Ausnahme von *Beim Schlafen kein Licht vergessen*. Diese Lampe kann die ganze Nacht vergessen werden, so oft wie in diesem Raum Licht vergessen wird, und niemand steht dafür auf.
 - Eine ausgewählte Lampe, die schon brennt oder von jemand anderem eingeschaltet wird, gilt als vergessen und **wird ebenfalls ausgeschaltet**.
 - Reagiert eine Lampe nicht, wird der Befehl zweimal wiederholt.

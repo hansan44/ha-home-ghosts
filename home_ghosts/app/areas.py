@@ -10,11 +10,20 @@ def _words(text):
 
 # Many homes have relays behind their wall switches, which are switch entities. But so are settings and sockets.
 _SETTING = re.compile(r"automat|adapti[vo]|modus|\bmode\b|sensor|motion|beweg|disturb|stören|shuffle|repeat|zufall|wiederhol|bluetooth|w-?lan|wi-?fi|internet|firmware|update|reset|restart|neustart"
-                      r"|child.?lock|kindersicherung|notif|benachrichtig|enable|aktivier|schedule|zeitplan|alarm|siren|status|\bled\b|indicator|record|aufnahme|privacy|backup|scene|szene", re.I)
-_LAMP = re.compile(r"licht(?![^\W\d_])|lampe|leuchte|\b(lights?|lamps?|luminaire|lumière|luz)\b", re.I)
+                      r"|child.?lock|kindersicherung|notif|benachrichtig|enable|aktivier|schedule|zeitplan|alarm|siren|status|\bled\b|indicator|record|aufnahme|privacy|backup|scene|szene"
+                      # French, Spanish, Italian, Dutch
+                      r"|\bmodo\b|modalit|capteur|mouvement|movim|aléatoire|aleatori|casuale|willekeurig|répéter|repetir|ripeti|herhal|mise à jour|actualiz|aggiorna|bijwerk|redémarr|reinici|riavvi|herstart"
+                      r"|verrouillage enfant|bloqueo infantil|blocco bambini|kinderslot|meldingen|activer|activar|attiva\b|inschakel|horaire|horario|\borario|tijdschema|sirène|\bestado\b|\bstato\b|sauvegarde"
+                      r"|copia de seguridad|scène|escena|\bscena", re.I)
+_LAMP = re.compile(r"licht(?![^\W\d_])|lampe|leuchte|\b(lights?|lamps?|luminaires?|lumi[èe]res?|éclairage|luz|luces|iluminación|l[áa]mparas?|luc[ei]|bombillas?|ampoules?|lampad\w+|illuminazione|verlichting)\b", re.I)
 _DEVICE = re.compile(r"steckdose|outlet|socket|\bplug|stecker|wasch|trockner|spül|kühl|gefrier|fridge|freezer|wash|dryer|ofen\b|\boven|\bherd|kaffee|coffee|pump|heiz|heat|boiler|lüft|ventil|\bfan\b|\btv\b|fernseh|television"
                      r"|drucker|printer|router|server|\bnas\b|\bpc\b|computer|laptop|monitor|\blade|charg|wallbox|batter|akku|solar|inverter|wechselrichter|schloss|\block|\btür|\bdoor|\btor\b|garagentor|\bgate|klingel|doorbell"
-                     r"|rolll?a|shutter|blind|cover|kamera|camera|echo|sonos|speaker|lautsprecher|vacuum|saug|robot|bewässer|irrigation|sprinkler|netzwerk|network|klima|aircon", re.I)
+                     r"|rolll?a|shutter|blind|cover|kamera|camera|echo|sonos|speaker|lautsprecher|vacuum|saug|robot|bewässer|irrigation|sprinkler|netzwerk|network|klima|aircon"
+                     # French, Spanish, Italian, Dutch
+                     r"|\bprises?\b|enchufe|\bpres[ae]\b|stopcontact|lave-|sèche|frigo|réfrig|congél|\bfour\b|cafeti|\bcafé|pompe|chauff|imprimante|serrure|\bporte\b|portail|sonnette|\bvolets?\b|caméra|haut-parleur|\benceinte|aspirateur|\barros|\bclim"
+                     r"|lavadora|lavavajillas|secadora|nevera|congelador|\bhorno|bomba|calefac|calentador|impresora|cerradura|puerta|timbre|persiana|cámara|altavoz|aspirador|riego"
+                     r"|lavatrice|lavastoviglie|asciugatrice|congelatore|\bforno|caffè|caldaia|riscald|scaldabagno|stampante|serratura|\bporta\b|cancello|campanello|tapparell|telecamera|altoparlant|aspirapolvere|irrigazione"
+                     r"|vaatwas|\bdroger|wasmachine|koelkast|vriezer|koffie|\bpomp|verwarm|ketel|\bslot\b|\bdeur|\bpoort|deurbel|rolluik|luidspreker|stofzuiger|sproei|televis|\btélé\b", re.I)
 _SOFTWARE = {"adaptive_lighting", "alexa_media", "alexa_devices", "browser_mod", "fritz", "unifi", "unifiprotect", "pi_hole", "adguard", "music_assistant", "sonos", "hacs", "scheduler"}
 
 

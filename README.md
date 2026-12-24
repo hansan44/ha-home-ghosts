@@ -19,15 +19,25 @@ Imaginary people walk through your rooms and use the lights the way real people 
 - Little animated ghosts that cook, read, watch TV and sleep
 - Can switch itself on and off by conditions you combine, e.g. when everybody is out
 - Creates its switches and sensors by itself for dashboards and automations; no helpers to set up, no MQTT needed
-- English and German
+- English, German, French, Spanish, Italian and Dutch
 
 ## Installation
+
+[![Add this repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fhansan44%2Fha-home-ghosts)
+
+Click the button and install **Home Ghosts** from the app store, or by hand:
 
 1. In Home Assistant open **Settings → Apps → Install app → ⋮ → Repositories** (older versions: Add-ons → Add-on store).
 2. Add `https://github.com/hansan44/ha-home-ghosts`.
 3. Install **Home Ghosts**, start it and open it from the sidebar.
 
 Requires Home Assistant OS or a supervised installation (amd64 or aarch64).
+
+Updates appear in Home Assistant like those of any other app.
+
+## Translations
+
+All texts of a language are in one file in [`home_ghosts/app/static/lang`](home_ghosts/app/static/lang). To add a language, copy `en.json` to e.g. `pl.json`, translate the values, keep words in curly brackets such as `{room}`, and run `python3 tests/test_texts.py`. The app finds the file by itself. Corrections are welcome too.
 
 ## Development
 
@@ -36,9 +46,11 @@ python3 tests/test_engine.py            # simulation, standard library only
 python3 tests/test_shutters.py          # shutters
 python3 tests/test_music.py             # music
 python3 tests/test_areas.py             # assigning entities to areas
+python3 tests/test_texts.py             # translations are complete
 python3 tests/test_analyze.py           # score of automations
 python3 tests/test_learn.py             # learning from made-up homes with a known routine, takes 2 minutes
 pip install aiohttp
+python3 tests/test_follow.py            # following other entities
 python3 tests/test_app.py               # server against a fake Home Assistant
 
 # try the interface without a real Home Assistant:

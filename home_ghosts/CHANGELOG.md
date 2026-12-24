@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.0
+
+- **French, Spanish, Italian and Dutch**, next to English and German. The app follows the language of Home Assistant, or the one chosen under *Options → Appearance*. *Import areas* recognises rooms and lamps in these languages as well
+- **No light left on while sleeping** can apply as soon as one person is asleep, or only when everybody at home is
+- After reinstalling the app, or moving to another repository, it takes over its existing switches instead of creating new ones
+
 ## 0.18.0
 
 - **Ghost can follow other entities** of Home Assistant, e.g. people, a group, an alarm system or a helper (*Options → Switch Ghost automatically*). Conditions are combined with AND, OR and NOT, also in groups, and can require a minimum time. An automation of your own is no longer needed
