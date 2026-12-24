@@ -142,6 +142,28 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
             await until(lambda: [p[0] for p in curve()][2:3] == [int(keys[:2]) + int(keys[2:]) / 60], 4)
         self.assertEqual(len(curve()), count)
 
+    async def rename(self, page, name):
+        await page.evaluate("name => { C.rooms[0].name = name; changed(); }", name)
+
+    async def test_saves_again_after_a_conflict_that_could_not_be_solved(self):
+        """Changed elsewhere, and just then the server is away."""
+        page, away = await self.open(), []
+
+        async def bootstrap(route):
+            await (route.abort() if away else route.continue_())
+        await page.route("**/api/bootstrap", bootstrap)
+        away.append(1)
+        await page.evaluate("D.rev = -1")                              # what comes from the server counts, not what is here
+        await self.rename(page, "Lost")
+        await until(lambda: self.app.config["rooms"][0]["name"] != "Lost")
+        await page.wait_for_timeout(1500)
+        self.assertTrue(await page.evaluate("dirty && !saving"))
+        self.assertTrue(await page.evaluate("$('toast').textContent"))
+        away.clear()
+        await page.wait_for_function("!dirty && D.rev > 0", timeout=9000)
+        await self.rename(page, "Kept")
+        await until(lambda: self.app.config["rooms"][0]["name"] == "Kept", 4)
+
 
 if __name__ == "__main__":
     unittest.main()

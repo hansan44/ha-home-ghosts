@@ -56,16 +56,18 @@ async function save() {
   try {
     D.rev = (await api("PUT", "config", { rev: D.rev, config: C })).rev;
   } catch (e) {
-    if (e.status === 409) { await load(); toast(t("conflict")); }
-    else {
+    try {
+      if (e.status !== 409) throw e;
+      await load();
+      toast(t("conflict"));
+    } catch (e) {                  // also if loading what is there now fails
       toast(t("save_failed", { e: e.message }));
       dirty = true;
+      clearTimeout(saveTimer);
       saveTimer = setTimeout(save, 5000);
+      return;
     }
-    saving = false;
-    return;
-  }
-  saving = false;
+  } finally { saving = false; }
   if (dirty) save();
 }
 
