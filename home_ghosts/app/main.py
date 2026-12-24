@@ -120,6 +120,8 @@ class RealLamps:
 
     def release(self, entities=None):
         """Switch off lamps that the simulation had switched on."""
+        if entities is not None and not self.owned & entities:
+            return                # called every second: nothing to do, nothing to store
         for entity in sorted(self.owned if entities is None else self.owned & entities):
             if self.app.presence.with_people(entity):      # real people take over the light they are using
                 self.owned.discard(entity)
@@ -282,6 +284,8 @@ class App:
             LOG.warning("Unknown time zone %s, using UTC", config.get("time_zone"))
         self.lat, self.lon = config.get("latitude") or 0.0, config.get("longitude") or 0.0
         self.language = (config.get("language") or "en")[:2]
+        if self.engine:                    # otherwise nobody stops its music if the simulation is off by now
+            self.speakers.release()
         self.engine = None
         for switch in self.switches:
             switch.helper = None
@@ -452,6 +456,8 @@ class App:
         if self.livetest.busy:
             return
         if not self.enabled and (self.lit or self.lamps.owned - set(self.lamps.wanted)):
+            if self.engine:
+                self.speakers.release()
             self.lit, self.engine = False, None
             self.lamps.release()
         config = self.current()
@@ -503,6 +509,8 @@ class App:
     def pause_simulation(self):
         """A live test takes over the real devices."""
         self.engine, self.lit = None, False
+        # Those the test switches off are switched on again afterwards. They are still ours then. A test may start while the last one is putting things back.
+        self.state["was_owned"] = sorted(self.lamps.owned | set(self.state.get("was_owned", ())))
         self.lamps.wanted.clear()
         self.power.open.clear()
         self.speakers.release()

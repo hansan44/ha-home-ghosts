@@ -17,7 +17,7 @@ from fake_ha import FakeHA  # noqa: E402
 from model import normalize  # noqa: E402
 from test_learn import live  # noqa: E402
 
-PORT = 18123
+PORT = int(os.environ.get("TEST_PORT", 18123))
 ROOMS = {"rooms": [{"id": "a", "type": "living", "mean": 5, "sd": 1, "windowless": True, "lamps": [{"entity_id": "light.stehlampe", "chance": 100}]},
                    {"id": "b", "type": "kitchen", "mean": 5, "sd": 1, "windowless": True, "lamps": [{"entity_id": "light.kueche", "chance": 100}]}],
          "links": [{"a": "a", "b": "b"}],
@@ -642,6 +642,41 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
                 await until(lambda: self.app.ha.connected and not self.app.livetest.busy)
                 self.assertEqual({l: self.lamp(l) for l in touched}, {l: before[l] for l in touched})
 
+    async def test_lamps_are_still_ours_after_a_live_test(self):
+        """Live test during the simulation: it is still the simulation that has switched them on, so it switches them off."""
+        await self.configure()
+        await self.light_on()
+        lamp = next(l for l in self.LAMPS if self.lamp(l) == "on")
+        with mock.patch("livetest.PAUSE", 0.1), mock.patch("livetest.REPEAT", 0.5), mock.patch("livetest.LiveTest._lamps", lambda *a: None):
+            for _ in range(2):                                         # the second one begins while the first is putting things back
+                await self.live()
+                await until(lambda: self.app.livetest.on)
+                self.app.livetest.switch_on(lamp, time.time())         # it was on
+                await self.app.lamps.call(lamp, False)
+                await until(lambda: lamp not in self.app.lamps.owned)
+                await self.http.post("/api/preview", json={"action": "stop"})
+            await until(lambda: self.lamp(lamp) == "on" and not self.app.livetest.busy)
+            await self.ha.set("input_boolean.home_ghosts", "off")
+            await until(lambda: self.lamp(lamp) == "off")
+        self.assertFalse(self.app.state.get("was_owned"))
+
+    async def test_lamp_that_is_away_when_the_live_test_ends(self):
+        await self.configure()
+        with mock.patch("livetest.PAUSE", 0.1), mock.patch("livetest.REPEAT", 0.5):
+            with mock.patch("livetest.LiveTest._lamps", lambda *a: None):
+                await self.live()
+                await until(lambda: self.app.livetest.on)
+                self.app.livetest.switch_on("light.kueche", time.time())
+                await until(lambda: self.app.ha.on("light.kueche"))
+                await self.ha.set("light.kueche", "unavailable")
+                self.ha.calls.clear()
+                await self.http.post("/api/preview", json={"action": "stop"})
+            await asyncio.sleep(2)
+            self.assertTrue(self.app.livetest.busy)
+            self.assertEqual(self.ha.calls, [])                        # nobody would hear it
+            await self.ha.set("light.kueche", "on")
+            await until(lambda: self.lamp("light.kueche") == "off" and not self.app.livetest.busy)
+
     async def test_live_test_includes_the_modules_that_are_on(self):
         with mock.patch("shutters.elevation", lambda *a: 0), mock.patch("main.elevation", lambda *a: 0):
             await self.with_shutters(module_lamps=False)
@@ -922,6 +957,35 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         for name, state in (("wohnzimmer", "idle"), ("kueche", "off")):
             now = self.ha.states[f"media_player.{name}"]
             self.assertEqual((now["state"], now["attributes"]["volume_level"], now["attributes"].get("shuffle")), (state, 0.5, False if name == "wohnzimmer" else None), name)
+
+    async def test_music_ends_with_the_simulation(self):
+        """Lamps and music together: also if the switch went off while Home Assistant was away."""
+        speaker = "media_player.wohnzimmer"
+        with mock.patch("speakers.AGAIN", 0.2):
+            await self.with_music()
+            await until(lambda: self.app.music.helper)
+            for away in (False, True):
+                await self.ha.set("input_boolean.home_ghosts", "on")
+                await until(lambda: self.app.engine and not self.app.speakers.owned)
+                await self.play()
+                if away:
+                    self.ha.states["input_boolean.home_ghosts"]["state"] = "off"
+                    for ws in {ws for ws, _ in self.ha.clients}:
+                        await ws.close()
+                else:
+                    await self.ha.set("input_boolean.home_ghosts", "off")
+                await until(lambda: self.ha.states[speaker]["state"] == "idle" and self.ha.states[speaker]["attributes"]["volume_level"] == 0.5 and not self.app.speakers.owned)
+
+    async def test_nothing_is_stored_while_nothing_happens(self):
+        await self.configure()
+        await self.light_on()
+        await asyncio.sleep(1)
+        with mock.patch.object(self.app, "_store") as store, mock.patch("engine.Engine.step", lambda *a: None):
+            for i in range(20):
+                await self.ha.set("sensor.other", str(i))
+                await asyncio.sleep(0.05)
+            await asyncio.sleep(1)
+        self.assertEqual(store.call_count, 0)
 
     async def test_speaker_is_given_back(self):
         await self.with_music()

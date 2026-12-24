@@ -162,14 +162,15 @@ class LiveTest:
                     exact = position in (OPEN, CLOSED) or self.app.covers.adjustable(entity)
                     self.app.covers.set(entity, position if exact else CLOSED if position > 50 else OPEN)
         lamps = {e: on for e, on in self.before.items() if not e.startswith("cover.")}
-        wrong = [e for e, on in lamps.items() if self.ha.on(e) not in (None, on)]
+        wrong = [e for e, on in lamps.items() if self.ha.on(e) is not on]        # also those that are not available: they may come back
         late = now - self.ending > GIVE_UP
-        for entity in [e for e in wrong if now - self.sent.get(e, (0, 0))[1] > REPEAT][:AT_ONCE]:
+        for entity in [e for e in wrong if self.ha.on(e) is not None and now - self.sent.get(e, (0, 0))[1] > REPEAT][:AT_ONCE]:
             self._lamp(entity, lamps[entity], now)
         if late or not wrong and now - self.ending > REPEAT:          # a last command of the test may still have been on its way
             if wrong:
                 LOG.warning("Not as before: %s", ", ".join(wrong))
             self.ending, self.before, self.sent = None, {}, {}
+            self.app.lamps.owned |= {e for e in self.app.state.pop("was_owned", ()) if self.ha.on(e) is not False}
             self.app.state.pop("live_before", None)
             self.app.save_state()
 
