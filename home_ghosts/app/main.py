@@ -20,7 +20,7 @@ from darkness import Darkness
 from engine import Engine
 from entities import Entities
 from flicker import Flicker, dimmable
-from follow import Follow
+from follow import Follow, used
 from guard import Guard
 from ha import CommandError, HomeAssistant
 from lampcheck import LampCheck
@@ -602,10 +602,17 @@ class App:
             "moving": {} if self.preview else self.covers.moving(),
             "music": {"on": self.music.on, "helper": self.music.helper, "playing": {r: s["name"] for r, s in engine.music.playing.items()} if engine else {}},
             "paused": sorted(self.guard.paused), "follow": self.follow.live(),
+            "states": self._states(),
             "missing": [e for e in lamps if self.ha.connected and self.ha.on(e) is None],
             "entities": self.entities.listing(),
             "sim": engine.snapshot() if engine else None,
         }
+
+    def _states(self):
+        """What the entities say that conditions of the setup depend on."""
+        everywhere = [self.config, *self.config["zones"]]
+        wanted = {e for part in everywhere for e in used(part["follow"]["rule"])} | {part["rules"]["darkness"]["entity"] for part in everywhere if part["rules"].get("darkness")}
+        return {e: self.ha.states[e]["state"][:100] if e in self.ha.states else None for e in sorted(wanted)}
 
     def _broadcast(self, message):
         """To all open pages, without waiting for any of them. Who is slow gets the next message."""

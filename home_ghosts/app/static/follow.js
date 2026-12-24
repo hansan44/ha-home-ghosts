@@ -1,6 +1,7 @@
 "use strict";
 /* The main switch, or that of a zone, follows other entities of Home Assistant. Shares the helpers of app.js. */
 let allEntities = null, adding = null;       // adding: the group that gets a new condition
+let entitiesAt = 0, entitiesLoading = null;
 
 const stateName = s => L.states[s] ?? s;
 const followSettings = () => [el("h3", { textContent: t("follow") }), el("p", { className: "hint", textContent: t("follow_h") }), ...followEditor(C.follow, "")];
@@ -19,9 +20,20 @@ function followEditor(f, zone) {
   if (!allEntities) loadEntities().then(() => { if (box.isConnected) redraw(); });
   return [box];
 }
-/** Everything there is in Home Assistant, with the states to choose from. */
-async function loadEntities() {
-  try { allEntities = await api("GET", "entities"); } catch (e) { toast(t("failed", { e: e.message })); }
+/** Everything there is in Home Assistant, with the states to choose from. A list that is a few seconds old will do, unless something has just been created. */
+async function loadEntities(anew = false) {
+  if (anew) await entitiesLoading;
+  else if (allEntities && Date.now() - entitiesAt < 10000) return;
+  await (entitiesLoading ??= (async () => {
+    try { allEntities = await api("GET", "entities"); entitiesAt = Date.now(); } catch (e) { toast(t("failed", { e: e.message })); }
+    entitiesLoading = null;
+  })());
+}
+/** An entity of a condition and what it says now. The list is only as new as when it was loaded; the entities in use come with every live message. */
+function entityNow(id) {
+  const known = allEntities?.find(e => e.entity_id === id), state = live.states?.[id] === undefined ? known?.state : live.states[id];
+  if (state != null) return `${id} · ${t("rule_now", { state: stateName(state) })}${known?.unit ? " " + known.unit : ""}`;
+  return allEntities || live.states?.[id] === null ? `${id} (${t("missing")})` : id;
 }
 const entityName = id => [...allEntities ?? [], ...live.entities].find(e => e.entity_id === id)?.name ?? id;
 const mark = position => { const m = el("span", { className: "met" }); m.dataset.part = position; return m; };
@@ -66,8 +78,10 @@ function ruleCondition(c, position, parent, redraw) {
     if (v === "\u0000") { const input = free(); input.value = ""; value.replaceWith(input); input.focus(); } else { c.value = v; changed(); liveFollow(); }
   });
   value.setAttribute("aria-label", t("rule_value"));
+  const now = el("span", { className: "hint", textContent: entityNow(c.entity) });
+  now.dataset.now = c.entity;
   return el("div", { className: "condition" },
-    el("div", { className: "rule-head" }, parent && mark(position), el("span", {}, known?.name ?? c.entity, el("span", { className: "hint", textContent: known ? `${c.entity} · ${t("rule_now", { state: stateName(known.state) })}${known.unit ? " " + known.unit : ""}` : `${c.entity}${allEntities ? ` (${t("missing")})` : ""}` })),
+    el("div", { className: "rule-head" }, parent && mark(position), el("span", {}, known?.name ?? c.entity, now),
       parent && el("button", { className: "danger", textContent: "×", "aria-label": `${t("remove")}: ${known?.name ?? c.entity}`, onclick: () => { parent.items.splice(parent.items.indexOf(c), 1); edit(); } })),
     el("div", { className: "row" }, op, value),
     parent && el("label", { className: "rule-for" }, t("rule_for"), number(c, "minutes", 0, 10080), t("rule_minutes")));
@@ -82,11 +96,16 @@ function entityPicker(done, cancel, wanted = e => ["person", "group", "input_boo
       hits.length ? "" : el("p", { className: "hint", textContent: t("no_match") }), hits.length > 40 ? el("p", { className: "hint", textContent: t("more_lamps", { n: hits.length - 40 }) }) : "");
   };
   search.oninput = fill; fill();
+  loadEntities().then(() => { if (list.isConnected) fill(); });          // something may have been added since the last time
   search.onkeydown = e => { if (e.key === "Escape") cancel(); };
   return el("div", { className: "picker" }, el("div", { className: "rule-head" }, search, el("button", { textContent: t("learn_cancel"), onclick: cancel })), list);
 }
 /** Called with every live message: what is met at the moment. */
 function liveFollow() {
+  for (const hint of document.querySelectorAll("[data-now]")) {
+    const text = entityNow(hint.dataset.now);
+    if (hint.textContent !== text) hint.textContent = text;
+  }
   for (const box of document.querySelectorAll(".follow")) showFollow(box, box.dataset.zone ? zoneOf(box.dataset.zone)?.follow : C.follow, box.dataset.zone ? live.zones[box.dataset.zone]?.follow : live.follow);
 }
 function showFollow(box, setup, now) {

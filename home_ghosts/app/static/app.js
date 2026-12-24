@@ -542,7 +542,7 @@ function enabledRow(entity, lamp, update) {
     const own = lamp.enabled && lamp.enabled !== "off" ? [[lamp.enabled, t("enabled_while", { name: entityName(lamp.enabled) })]] : [];
     const pick = select([["", t("enabled_always")], ["off", t("enabled_off")], ...own, ["+new", t("enabled_new")], ["+pick", t("enabled_pick")]], lamp.enabled ?? "", async v => {
       if (v === "+new") {
-        try { await settled(); const made = (await api("POST", "lamp_switch", { lamp: lamp.entity_id })).entity; await loadEntities(); set(made); toast(t("enabled_made", { entity: made })); }
+        try { await settled(); const made = (await api("POST", "lamp_switch", { lamp: lamp.entity_id })).entity; await loadEntities(true); set(made); toast(t("enabled_made", { entity: made })); }
         catch (e) { toast(t("failed", { e: e.message })); draw(true); }
       } else if (v === "+pick") {
         if (!allEntities) await loadEntities();

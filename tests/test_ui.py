@@ -178,6 +178,39 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
         await page.evaluate("zoom(1.25)")                              # around the middle, so it stays where it is
         self.assertEqual((await place())[1:5], [0, 0, 0, 0])
 
+    async def test_conditions_show_what_entities_say_now(self):
+        await self.ha.set("sensor.lux", "100")
+        self.ha.states["sensor.lux"]["attributes"]["unit_of_measurement"] = "lx"
+        await self.ha.set("sensor.lux", "100")
+        config = json.loads(json.dumps(self.app.config))
+        config["follow"] = {"on": False, "rule": {"type": "and", "items": [{"entity": "light.vitrine", "op": "is", "value": "on"}, {"type": "or", "items": [{"entity": "sensor.late", "op": "is", "value": "on"}]}]}}
+        config["rules"]["darkness"] = {"entity": "sensor.lux", "op": "below", "value": "50"}
+        self.app.set_config(normalize(config))
+        page = await self.open()
+        await self.show(page, "settings")
+        hints = lambda: page.locator(".condition .rule-head .hint").all_text_contents()
+        await page.wait_for_function("allEntities")
+        await page.wait_for_timeout(300)
+        self.assertEqual(sorted(await hints()), ["light.vitrine · jetzt: aus", "sensor.late (nicht verfügbar)", "sensor.lux · jetzt: 100 lx"])
+        value = page.locator(".condition select").nth(1)
+        await value.focus()
+        for entity, state in (("light.vitrine", "on"), ("sensor.lux", "7"), ("sensor.late", "on")):
+            await self.ha.set(entity, state)
+        await page.wait_for_timeout(1500)
+        self.assertEqual(sorted(await hints()), ["light.vitrine · jetzt: an", "sensor.late · jetzt: an", "sensor.lux · jetzt: 7 lx"])
+        self.assertTrue(await value.evaluate("s => s === document.activeElement"))       # nothing is drawn again under the fingers
+
+    async def test_new_entities_can_be_chosen(self):
+        page = await self.open()
+        await self.show(page, "settings")
+        await page.wait_for_function("allEntities")
+        await self.ha.set("input_boolean.brand_new", "off")
+        await page.evaluate("Date.now = (now => () => now() + 11000)(Date.now)")         # some time later
+        await page.locator(".follow .chips button").first.click()
+        await page.locator("#entity-search").fill("brand")
+        await page.locator(".entity-hits button", has_text="input_boolean.brand_new").click(timeout=3000)
+        await until(lambda: [i["entity"] for i in self.app.config["follow"]["rule"]["items"]] == ["input_boolean.brand_new"], 4)
+
     async def rename(self, page, name):
         await page.evaluate("name => { C.rooms[0].name = name; changed(); }", name)
 

@@ -34,6 +34,11 @@ def holds(condition, state):
     return (value.casefold() == wanted.casefold()) is (op == "is")
 
 
+def used(node):
+    """Entities a rule depends on."""
+    return {e for n in node["items"] for e in used(n)} if "items" in node else {node["entity"]}
+
+
 def empty(node):
     return "items" in node and all(empty(n) for n in node["items"])
 
