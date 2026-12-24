@@ -660,6 +660,19 @@ class EngineTest(unittest.TestCase):
         self.assertLessEqual(used, {"hall", "bath", "bed", "office"})             # the kitchen is behind the living room
         self.assertIn("living", {e.split(".")[1][:-2] for _, e, _ in lamps.events})
 
+    def test_nobody_starts_next_to_a_real_person(self):
+        cfg, now = flat(3), datetime(2026, 12, 10, 18, tzinfo=TZ).timestamp()
+        for busy in (["living"], ["bed"], ["hall"], ["bed", "hall", "living"], ["hall", "living", "kitchen", "bath", "office"]):
+            started = set()
+            for seed in range(30):
+                e = Engine(cfg, Lamps(cfg), TZ, 51.5, 10.0, now, random.Random(seed), occupied=frozenset(busy))
+                started |= {p.room for p in e.people.values()}
+            self.assertFalse(started & set(busy), busy)
+        e = Engine(cfg, Lamps(cfg), TZ, 51.5, 10.0, now, random.Random(1), occupied=frozenset(e.rooms))
+        self.assertEqual({p.room for p in e.people.values()} - set(e.rooms), set())      # nowhere else to be
+        e = Engine(cfg, Lamps(cfg), TZ, 51.5, 10.0, now + 9 * 3600, random.Random(1), occupied=frozenset(["bed"]))
+        self.assertEqual({(p.mode, p.room) for p in e.people.values()}, {("sleep", "bed")})             # in bed all the same
+
     def test_sleeps_next_to_a_real_person(self):
         """The light belongs to the real person. Falling asleep does not depend on it, and it goes off once nobody is there."""
         cfg, state = flat(1, night_trip_percent=0), {}

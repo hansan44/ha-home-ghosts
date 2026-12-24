@@ -60,7 +60,7 @@ class Person:
 
 
 class Engine:
-    def __init__(self, cfg, lamps, tz, lat, lon, now, rng=None, covers=None, speakers=None, sense=lambda zone: None):
+    def __init__(self, cfg, lamps, tz, lat, lon, now, rng=None, covers=None, speakers=None, sense=lambda zone: None, occupied=frozenset()):
         """sense(zone id): whether it is dark there according to a sensor, None if that is not known."""
         self.lamps, self.tz, self.lat, self.lon = lamps, tz, lat, lon
         self.rng = rng or random.Random()
@@ -69,7 +69,7 @@ class Engine:
         self.forgotten = {}       # room_id -> time from which somebody comes to switch off
         self.duty = set()         # lamps with a role that are on because of it
         self.roles = {}           # lamp -> (room, night, ambient or tv, chance of normal use)
-        self.occupied = frozenset()               # rooms with real people: ghosts neither enter them nor touch their lamps
+        self.occupied = occupied  # rooms with real people: ghosts neither enter them nor touch their lamps
         self.hands = set()        # lamps real people have switched on: left alone until they are off again
         self.got_up = {}          # room_id -> how often somebody got up tonight because of its light
         self.log = deque(maxlen=200)
@@ -167,13 +167,15 @@ class Engine:
     def _place(self, p, now):
         """Put a person somewhere sensible when the simulation starts."""
         doors = self._of_type("door")
-        p.room = self._bedroom(p) or max((r for r in self.rooms if r in p.own), key=lambda r: (r not in doors, len(self._distances(r, p))))
+        best = lambda rooms: max(rooms, key=lambda r: (r not in self.occupied, r not in doors, len(self._distances(r, p))))
+        p.room = self._bedroom(p) or best(r for r in self.rooms if r in p.own)
         back = self._away(p, now)
         if back and self._door(p):
             p.room, p.mode, p.until = self._door(p), "out", back
         elif self._awake(p, now):
-            target = self._choose(p, now)
-            p.room = target or p.room
+            p.room = self._choose(p, now) or p.room
+            if p.room in self.occupied:           # nobody appears next to a real person
+                p.room = best(r for r in self.rooms if r in p.own)
             p.purpose = NORMAL
             p.until = now + self.rng.uniform(1, 45)
             p.queue = [(p.room, NORMAL)]  # "arrives" in this room, light included

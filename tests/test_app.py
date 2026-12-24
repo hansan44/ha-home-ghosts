@@ -304,6 +304,7 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((self.ha.calls[1:], self.lamp("light.stehlampe")), ([], "on"))        # not switched off under them
             await self.ha.set("light.stehlampe", "off")
             await self.ha.set("binary_sensor.motion", "off")
+            await until(lambda: not self.app.live()["occupied"])
             await self.http.post("/api/switch", json={"on": True})
             await until(lambda: self.lamp("light.stehlampe") == "on")
             await self.ha.set("person.anna", "home")
@@ -312,6 +313,19 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await until(lambda: self.ha.states.get("sensor.home_ghosts_status", {}).get("attributes", {}).get("code") == "home")
             await self.ha.set("person.anna", "not_home")
             await until(lambda: self.app.engine is not None, 12)
+
+    async def test_somebody_is_there_when_the_simulation_starts(self):
+        await self.configure()
+        config = json.loads(json.dumps(self.app.config))
+        config["rooms"][1]["presence"] = ["binary_sensor.motion"]
+        await self.ha.set("binary_sensor.motion", "on")
+        self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+        for _ in range(3):
+            await self.http.post("/api/switch", json={"on": True})
+            await until(lambda: self.app.engine)
+            self.assertEqual({p.room for p in self.app.engine.people.values()}, {"a"})
+            await self.http.post("/api/switch", json={"on": False})
+            await until(lambda: self.app.engine is None)
 
     async def test_switched_on_by_hand(self):
         await self.configure()

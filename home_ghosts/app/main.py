@@ -491,7 +491,7 @@ class App:
             self.lit = self.enabled
             self.speakers.release()
             self.simulated = config
-            self.engine = Engine(config, self.lamps if self.enabled else PreviewLamps(), self.tz, self.lat, self.lon, now, covers=self.covers, speakers=self.speakers, sense=self.darkness)
+            self.engine = Engine(config, self.lamps if self.enabled else PreviewLamps(), self.tz, self.lat, self.lon, now, covers=self.covers, speakers=self.speakers, sense=self.darkness, occupied=self.presence.rooms)
         if self.simulated is not config:   # a zone has been switched on or off
             self.simulated = config
             self.engine.update_config(config, now)
