@@ -53,6 +53,27 @@ class ZoneTest(unittest.TestCase):
         self.assertFalse([r for p in ("b0", "b1") for r in seen[p] if r.startswith("a_")])        # not the other way round
         self.assertEqual(lamps.alone, [])
 
+    def test_light_where_nobody_lives(self):
+        """A cellar with a zone of its own: whoever visits it sees to the light as well, also at night."""
+        cfg = flat(2, forget_percent=100, forget_minutes=30)
+        for r in cfg["rooms"]:
+            r["zones"] = ["cellar"] if r["id"] == "office" else ["home"]
+        cfg = normalize({**cfg, "zones": [{"id": "home", "name": "Home"}, {"id": "cellar", "name": "Cellar"}], "persons": [{**p, "zone": "home", "visits": ["cellar"], "visit_percent": 8} for p in cfg["persons"]]})
+        for night in (True, False):
+            cfg["settings"]["night_lights_off"], state = night, {"since": None, "longest": 0, "lit": 0}
+
+            def each(e, lamps, now):
+                alone = e._lit("office") and not any(p.room == "office" for p in e.people.values())
+                state["since"] = (state["since"] or now) if alone else None
+                state["lit"] += alone
+                asleep = all(p.mode == "sleep" for p in e.people.values())
+                if state["since"] and (night or not asleep):
+                    state["longest"] = max(state["longest"], now - state["since"])
+            _, lamps = run(cfg, days=4, seed=2, each=each)
+            self.assertTrue(state["lit"])
+            self.assertEqual(lamps.alone, [])
+            self.assertLess(state["longest"], 5 * 3600 if night else 14 * 3600)
+
     def test_visitors_sleep_at_home(self):
         def each(e, lamps, now):
             for p in e.people.values():

@@ -160,6 +160,10 @@ class Engine:
         """People for whom this room is part of their home."""
         return [p for p in self.people.values() if room in p.own]
 
+    def _keepers(self, room):
+        """Who looks after a light that was left on: the residents, or visitors where nobody lives, such as in a cellar."""
+        return self._users(room) or [p for p in self.people.values() if room in p.area]
+
     def _path_valid(self, p):
         chain = [p.room, *p.path]
         return all(b in self.neighbours.get(a, ()) and b in p.area for a, b in zip(chain, chain[1:]))
@@ -507,7 +511,7 @@ class Engine:
             self.got_up.clear()
             return
         for room, due in list(self.forgotten.items()):
-            users = self._users(room)
+            users = self._keepers(room)
             sleepers = [p for p in users if p.mode == "sleep"]
             if not sleepers or self.settings["night_lights_from"] == "all" and not all(p.in_bed or p.mode == "out" for p in users):
                 continue
@@ -591,7 +595,7 @@ class Engine:
             p.checked.clear()
         alone = not any(o.mode not in ("sleep", "out") for o in self._mates(p))
         dirty = {r for r, due in self.forgotten.items()
-                 if r in p.own and (due <= now or closing) and r not in p.checked and self._lit(r) and not self._awake_in(r) and (awake or not self._may_stay(r))
+                 if p in self._keepers(r) and (due <= now or closing) and r not in p.checked and self._lit(r) and not self._awake_in(r) and (awake or not self._may_stay(r))
                  and not any(o is not p and o.target == r for o in self.people.values() if o.mode != "sleep")}
         if awake:
             p.bed_done = False
