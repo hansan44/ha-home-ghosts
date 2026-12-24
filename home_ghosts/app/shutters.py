@@ -300,7 +300,7 @@ class Shutters:
                 self.hold[room], self.evening[room], self.due[room] = now + 180 * MIN, False, now
         elif not leaving and not evening:
             return None
-        waiting = {r for r in self.due if r in person.own and self._to_move(r)} - {p.room for p in self.engine.people.values() if p.mode == "sleep"}
+        waiting = {r for r in self.due if r in person.own and self._to_move(r)} - {p.room for p in self.engine.people.values() if p.mode == "sleep"} - self.engine.occupied
         goal = self.engine._nearest(person, waiting)
         if goal:
             self.due[goal] = now

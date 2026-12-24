@@ -150,6 +150,22 @@ class ShutterTest(unittest.TestCase):
         closings = sum(closed for _, c, closed in covers.events if c == "cover.living_0")
         self.assertTrue(1 <= closings <= 7, closings)
 
+    def test_real_person_prevents_the_last_round(self):
+        """The shutters of their room are none of our business. The ghost goes to bed, or to work, all the same."""
+        for people, mode, end in (({"jitter": 0}, "sleep", 2), ({"jitter": 0, "wake": "14:00", "sleep": "12:00", "out": True, "out_days": list(range(7)), "out_from": ["22:00"] * 7, "out_to": ["06:00"] * 7}, "out", 23)):
+            cfg, state = home(1, people=people, night_trip_percent=0), {}
+
+            def each(e, now):
+                p, time = e.people["p0"], hour(now)
+                if "room" not in state and time < 16 and p.room in COVERED and p.mode == "stay" and not p.transit:
+                    state["room"] = p.room
+                    e.occupy(frozenset(COVERED if mode == "out" else e.rooms))
+                elif "room" in state and int(now) % 86400 // 3600 == end - 1:                       # UTC
+                    state["mode"] = p.mode
+            _, _, covers = run(cfg, 0.6, (2026, 12, 10, 14, 30), each=each)
+            self.assertEqual(state["mode"], mode)
+            self.assertFalse([c for _, c, _ in covers.events if state["room"] in c])
+
     def test_broken_shutter_blocks_nobody(self):
         moves = []
         e, _, covers = run(home(), 3, (2026, 3, 9, 12), broken=("cover.living_0", "cover.kitchen_0", "cover.kitchen_1"), each=lambda e, now: moves.append(len(e.log)))

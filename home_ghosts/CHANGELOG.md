@@ -6,7 +6,7 @@ More bug fixes:
 
 - **Paused automations**: one that could not be switched on again when the app stopped, for example because Home Assistant was shutting down as well, is no longer forgotten. The next start makes up for it
 - **Follow other entities**: conditions always show what their entities say now, and entities added to Home Assistant meanwhile can be chosen without loading the page again
-- **Real people**: a ghost falls asleep even if somebody is in the bedroom, and no ghost starts in a room somebody is in
+- **Real people**: a ghost goes to sleep even if somebody is in the same room, and no ghost starts in a room somebody is in
 - **Zones without residents**, such as a cellar: visitors see to light they forgot there. Before, it stayed on until the next visit
 - Switches of zones and lamps with special letters in their name, such as *Küche*, are found again instead of being created twice
 - **Music** goes on after a piece even if the volume or something else changed while it was playing
