@@ -181,8 +181,9 @@ class Guard:
     async def stop(self):
         """The app is shut down: nothing stays paused."""
         if self.ha.connected and self.paused:
-            done = await asyncio.gather(*(self._switch(a, True) for a in sorted(self.paused)))
-            self.paused -= {a for a, ok in zip(sorted(self.paused), done) if ok}
+            paused = sorted(self.paused)                     # those that are on again leave the set meanwhile
+            done = await asyncio.gather(*(self._switch(a, True) for a in paused))
+            self.paused -= {a for a, ok in zip(paused, done) if ok}
             self._save()
 
     # ------------------------------------------------------------- web

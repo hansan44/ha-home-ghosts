@@ -1185,6 +1185,31 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         await self.app.guard.stop()
         self.assertEqual(self.ha.states["automation.x"]["state"], "on")
 
+    async def test_automation_that_cannot_be_resumed_is_not_forgotten(self):
+        """The app is stopped while Home Assistant is shutting down as well: only some commands get through."""
+        everything = {f"automation.{x}" for x in "abc"}
+        for failing in sorted(everything):
+            with self.subTest(failing=failing):
+                for automation in everything:
+                    await self.ha.set(automation, "off")
+                await until(lambda: all(self.app.ha.on(a) is False for a in everything))
+                guard, handle = self.app.guard, self.ha.handle
+                guard.paused |= everything
+                guard.look()
+
+                async def refuse(ws, m):
+                    if m["type"] == "call_service" and m["target"]["entity_id"] == failing:
+                        await asyncio.sleep(0.3)
+                        raise KeyError(failing)
+                    return await handle(ws, m)
+                with mock.patch.object(guard, "check", lambda now: None), mock.patch.object(self.ha, "handle", refuse):
+                    await guard.stop()
+                    self.assertEqual({a for a in everything if self.ha.states[a]["state"] == "on"}, everything - {failing})
+                    self.assertEqual(self.app.state["paused"], [failing])
+                await self.stop()
+                await self.launch()                           # the next start makes up for it
+                await until(lambda: self.ha.states[failing]["state"] == "on" and not self.app.guard.paused)
+
     JAZZ = {"name": "Jazz", "type": "music", "id": "pl/2"}
 
     async def with_music(self, **settings):
