@@ -21,12 +21,15 @@ Imaginary people walk through your rooms and use the lights the way real people 
 - A light is only switched while someone is in the room. Sometimes it is forgotten, and somebody has to come back for it
 - Learns from the past: suggests all values from how your lamps were really used in a period you choose
 - Preview that plays a whole day in fast motion without touching a real lamp, or as a live test with your real devices
-- Optional shutter module: opens and closes shutters like residents would, and saves the light behind closed ones
+- Goes by the sun or a light sensor, and on request lamps are only used at certain hours
+- Evening light until a set time, night lights, and a television light that flickers
+- Optional shutter module: opens and closes shutters like residents would, waits for open doors, and saves the light behind closed ones
 - Optional music module: speakers play what you chose while somebody is in the room
 - Rates how likely your automations are to interfere, pauses the ones you choose, and starts them again afterwards
 - Little animated ghosts that cook, read, watch TV and sleep
 - Can switch itself on and off by conditions you combine, e.g. when everybody is out
-- Checks with power sensors whether lamps really react, and reports those that do not
+- Real people take precedence: rooms where a motion sensor sees somebody are left alone
+- Checks with power sensors whether lamps really react, and tells you when something does not work
 - Creates its switches and sensors by itself for dashboards and automations; no helpers to set up, no MQTT needed
 - English, German, French, Spanish, Italian and Dutch
 

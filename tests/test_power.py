@@ -26,7 +26,7 @@ class PowerTest(unittest.TestCase):
         self.ha = HA(switch__a={"state": "off"}, sensor__a_power=sensor(0))
         self.sent, self.told = [], []
         self.app = SimpleNamespace(
-            ha=self.ha, state={}, save_state=lambda: None, spawn=lambda x: None, no_reaction=self.told.append,
+            ha=self.ha, state={}, save_state=lambda: None, spawn=lambda x: None, no_reaction=self.told.append, flicker=SimpleNamespace(next={}),
             lamps=SimpleNamespace(owned=set(), call=lambda *a: self.sent.append(a)),
             config=normalize({"rooms": [{"id": "r", "type": "living", "lamps": [{"entity_id": "switch.a"}]}]}))
         self.check = PowerCheck(self.app)
@@ -138,6 +138,20 @@ class PowerTest(unittest.TestCase):
         self.app.config["settings"]["min_power"] = 0.4                 # but this may be a tiny one
         self.switch(True, 0.45)
         self.assertEqual((self.check.failed, self.check.usual), ({}, {"switch.a": 0.5}))
+
+    def test_flickering_lamp_may_use_less(self):
+        """The light of a television is dimmed all the time."""
+        for _ in range(8):
+            self.switch(True, 7.5, delay=5)
+            self.switch(False, 0.0, delay=5)
+        self.switch(True, 7.5, delay=5)
+        self.app.lamps.owned.add("switch.a")
+        self.app.flicker.next["switch.a"] = 0
+        self.ha.states["sensor.a_power"] = sensor(0.4)
+        for _ in range(100):
+            self.now += 10
+            self.check.check(self.now)
+        self.assertEqual(self.told, [])
 
     def test_plug_is_pulled_while_the_lamp_is_on(self):
         self.learned(delay=5)
