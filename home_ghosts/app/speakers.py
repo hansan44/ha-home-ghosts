@@ -136,7 +136,11 @@ class RealSpeakers:
             duration, position = attributes.get("media_duration"), attributes.get("media_position")
             entry["ends"] = None
             if isinstance(duration, (int, float)) and isinstance(position, (int, float)) and duration > 0:
-                entry["ends"] = time.time() + duration - position
+                try:                      # the position may be from the start of the piece, even if something else has just changed
+                    since = datetime.fromisoformat(attributes["media_position_updated_at"]).timestamp()
+                except (KeyError, TypeError, ValueError):
+                    since = time.time()
+                entry["ends"] = since + duration - position
         elif state["state"] != "paused" and entry["heard"] and entry["gone"] is None:
             entry["gone"] = time.time()
             entry["near_end"] = entry.get("ends") is not None and abs(entry["ends"] - time.time()) < 20

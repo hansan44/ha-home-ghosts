@@ -1361,6 +1361,26 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch("speakers.time.time", lambda: real() + 5):
             self.assertEqual(speakers.status(speaker), "lost")
 
+    async def test_something_else_changes_during_the_music(self):
+        """A new volume, for example. The position of the piece is still the one from its start."""
+        await self.with_music()
+        speaker, real = "media_player.wohnzimmer", time.time
+        speakers = await self.play()
+        for passed, result in ((190, "ended"), (100, "lost")):                # over, or stopped in the middle
+            start = datetime.fromtimestamp(real() - passed, timezone.utc).isoformat()
+            self.ha.states[speaker]["attributes"].update(media_duration=200, media_position=0, media_position_updated_at=start)
+            await self.ha.set(speaker, "playing")
+            self.ha.states[speaker]["attributes"]["volume_level"] = 0.35
+            await self.ha.set(speaker, "playing")
+            await self.ha.set(speaker, "idle")
+            await until(lambda: speakers.active[speaker]["gone"])
+            with mock.patch("speakers.time.time", lambda: real() + 5):
+                self.assertEqual(speakers.status(speaker), result)
+                if result == "ended":
+                    self.assertTrue(speakers.play(speaker, self.JAZZ, 30, True))
+            if result == "ended":
+                await until(lambda: self.ha.states[speaker]["state"] == "playing" and not speakers.active[speaker]["gone"])
+
     async def test_slow_speaker_does_not_go_on_forever(self):
         await self.with_music()
         self.ha.slow, speaker = 1.5, "media_player.wohnzimmer"
