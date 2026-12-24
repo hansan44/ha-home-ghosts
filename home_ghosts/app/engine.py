@@ -194,11 +194,15 @@ class Engine:
         base = datetime.combine(day, time(hour, minute), self.tz).timestamp()
         return base + rng.uniform(-1, 1) * p.cfg["jitter"] * MIN
 
+    def _next_day(self, moment):
+        """The same time of day one day later, also when the clocks change in between."""
+        return (datetime.fromtimestamp(moment, self.tz) + timedelta(days=1)).timestamp()
+
     def _window(self, p, day):
         wake = self._moment(p, day, "wake")
         sleep = self._moment(p, day, "sleep")
         if p.cfg["sleep"][day.weekday()] <= p.cfg["wake"][day.weekday()]:  # after midnight
-            sleep += 86400
+            sleep = self._next_day(sleep)
         return wake, sleep
 
     def _awake(self, p, now):
@@ -215,9 +219,9 @@ class Engine:
                 and random.Random(f"{self.seed}{p.id}{day}out").random() * 100 < p.cfg["out_percent"][day.weekday()]:
             start, end = self._moment(p, day, "out_from"), self._moment(p, day, "out_to")
             if p.cfg["out_to"][day.weekday()] <= p.cfg["out_from"][day.weekday()]:
-                end += 86400
-            if start < wake and start + 86400 < sleep:   # up at night, leaves after midnight
-                start, end = start + 86400, end + 86400
+                end = self._next_day(end)
+            if start < wake and self._next_day(start) < sleep:   # up at night, leaves after midnight
+                start, end = self._next_day(start), self._next_day(end)
             start = max(start, wake + 20 * MIN)
             if start < sleep and end - start > 10 * MIN:
                 result.append((start, end))

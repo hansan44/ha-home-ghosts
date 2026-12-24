@@ -448,6 +448,21 @@ class EngineTest(unittest.TestCase):
             self.assertEqual(slept, [])
         self.assertTrue(4 < early < 25)                                        # 20 minutes of 60
 
+    def test_times_after_midnight_when_the_clocks_change(self):
+        cfg = self.with_door(1, out=True, out_days=[0, 1, 2, 3, 4, 5, 6], out_from=["20:00"] * 7, out_to=["00:15"] * 7, wake=["09:00"] * 7, sleep=["00:30"] * 7, jitter=0)
+        night = normalize({**cfg, "persons": [{**cfg["persons"][0], "wake": ["18:00"] * 7, "sleep": ["09:00"] * 7, "out_from": ["01:00"] * 7, "out_to": ["04:00"] * 7}]})
+        clock = lambda t: datetime.fromtimestamp(t, TZ).strftime("%d %H:%M")
+        for year, month, days in ((2026, 10, (23, 24, 25, 26)), (2027, 3, (26, 27, 28, 29))):
+            for day in days:
+                e = Engine(cfg, Lamps(cfg), TZ, 51.5, 10.0, 0, random.Random(1))
+                p, date = e.people["p0"], datetime(year, month, day).date()
+                self.assertEqual(clock(e._window(p, date)[1]), f"{day + 1} 00:30")
+                self.assertEqual([[clock(t) for t in o] for o in e._outings(p, date)], [[f"{day} 20:00", f"{day + 1} 00:15"]])
+                e = Engine(night, Lamps(night), TZ, 51.5, 10.0, 0, random.Random(1))
+                p = e.people["p0"]                                                            # goes to work after midnight
+                self.assertEqual([clock(t) for t in e._window(p, date)], [f"{day} 18:00", f"{day + 1} 09:00"])
+                self.assertEqual([[clock(t) for t in o] for o in e._outings(p, date)], [[f"{day + 1} 01:00", f"{day + 1} 04:00"]])
+
     def test_room_values_per_weekday(self):
         def share(day, types=None, **office):
             cfg = flat(persons=1)
