@@ -23,6 +23,18 @@ Every floor is a sketch of its own. **+ Stairs** adds the stairs of the next flo
 
 If your areas are assigned to floors in Home Assistant, **Import areas** places each floor separately and gives an area named *Stairs* its floor.
 
+### Zones
+
+For a house with several apartments, or if part of the home stays lived in, **Options → Zones → Divide into zones** splits the plan. Then choose the rooms of each zone, and under **People** where each person lives.
+
+- Every zone has a switch of its own, `input_boolean.home_ghosts_<zone>`. The app creates it, and removes it together with the zone. The main switch stays above all: something only happens in a zone while both are on. A zone that is off is not touched at all.
+- A room can belong to several zones, for example a stairwell or the front door. It is shared: its light goes off when the last person of all running zones has left. It takes part as soon as one of its zones is running.
+- People stay in their zone and in shared rooms. Under **People → May visit** you can let a person go to other zones now and then, as long as these are being simulated as well.
+- **Switch this zone automatically** offers the same conditions as for the main switch, but for this zone only. Example: the main switch is always on, and each apartment follows its own residents.
+- The modules lamps, shutters and music can be left out for a zone.
+- Whether everybody sleeps, or the last one leaves, is decided for each zone. Automations that only concern a zone that is off are not paused. A live test only moves devices of zones that are switched on.
+- *Learn from everyday life* looks at one zone at a time.
+
 ## Learn from everyday life
 
 The button under **Types** and **People** generates the values from the past instead of guessing them.
@@ -132,9 +144,10 @@ The app creates everything by itself, you do not need any helpers. **Options →
 | --- | --- |
 | `input_boolean.home_ghosts` | Main switch |
 | `input_boolean.home_ghosts_shutters`, `input_boolean.home_ghosts_music` | Switches of the shutter and music modules, as soon as a room uses them |
+| `input_boolean.home_ghosts_<zone>` | Switch of a [zone](#zones) |
 | `binary_sensor.home_ghosts_running` | On while the simulation is running |
 | `binary_sensor.home_ghosts_no_reaction` | On if a lamp does not react (see [below](#lamps-that-do-not-react)); attributes `lamps` and `names`. Only if at least one lamp has a power sensor |
-| `sensor.home_ghosts_status` | Status as text; attribute `code`: `off`, `day` or `dark` |
+| `sensor.home_ghosts_status` | Status as text; attribute `code`: `off`, `day` or `dark`; with zones also `zones` |
 | `sensor.home_ghosts_lamps` | Number of lamps of the floor plan that are on; attributes with lamps and rooms |
 | `sensor.home_ghosts_paused_automations` | Number of paused automations; attribute with their entity IDs |
 | `sensor.home_ghosts_music` | What is playing where, if a room has music |
@@ -211,6 +224,18 @@ Existing automations (motion sensors, "everything off") keep running unless you 
 Jedes Stockwerk ist eine eigene Skizze. **+ Treppe** legt die Treppe des nächsten Stockwerks neben deinen Plan; verbinde die Räume dieses Stockwerks mit ihr. Treppen werden wie ein Flur benutzt. Von der Treppe eines Stockwerks zur nächsten kommen Personen ohne gezeichnete Linie, allein über die Nummer des Stockwerks (0 ist das Erdgeschoss, −1 der Keller). Am Titel ziehst du ein ganzes Stockwerk. Bei mehreren Treppenhäusern gib den Treppen, die zusammengehören, denselben Namen.
 
 Sind deine Bereiche in Home Assistant Stockwerken zugeordnet, legt **Bereiche übernehmen** jedes Stockwerk für sich an und gibt einem Bereich namens *Treppe* sein Stockwerk.
+
+### Zonen
+
+Für ein Haus mit mehreren Wohnungen, oder wenn ein Teil bewohnt bleibt, teilt **Optionen → Zonen → In Zonen aufteilen** den Grundriss auf. Wähle danach die Räume jeder Zone und unter **Personen**, wo jede Person wohnt.
+
+- Jede Zone hat einen eigenen Schalter, `input_boolean.home_ghosts_<zone>`. Die App legt ihn an und entfernt ihn zusammen mit der Zone. Der Hauptschalter bleibt über allem: In einer Zone passiert nur etwas, solange beide an sind. Eine ausgeschaltete Zone wird überhaupt nicht angerührt.
+- Ein Raum kann zu mehreren Zonen gehören, zum Beispiel Treppenhaus oder Haustür. Er wird gemeinsam genutzt: Sein Licht geht aus, wenn die letzte Person aller laufenden Zonen gegangen ist. Er macht mit, sobald eine seiner Zonen läuft.
+- Personen bleiben in ihrer Zone und in gemeinsamen Räumen. Unter **Personen → Darf besuchen** kannst du jemanden ab und zu in andere Zonen gehen lassen, solange diese auch simuliert werden.
+- **Zone automatisch schalten** bietet dieselben Bedingungen wie der Hauptschalter, aber nur für diese Zone. Beispiel: Der Hauptschalter ist immer an, und jede Wohnung richtet sich nach ihren eigenen Bewohnern.
+- Lampen, Rollläden und Musik lassen sich je Zone weglassen.
+- Ob alle schlafen oder der Letzte geht, wird je Zone entschieden. Automationen, die nur eine ausgeschaltete Zone betreffen, werden nicht pausiert. Ein Live-Test bewegt nur Geräte eingeschalteter Zonen.
+- *Aus dem Alltag lernen* betrachtet eine Zone nach der anderen.
 
 ## Aus dem Alltag lernen
 
@@ -300,9 +325,10 @@ Die App legt alles selbst an, du brauchst keine Helfer zu erstellen. **Optionen 
 | --- | --- |
 | `input_boolean.home_ghosts` | Hauptschalter |
 | `input_boolean.home_ghosts_shutters`, `input_boolean.home_ghosts_music` | Schalter der Module Rollläden und Musik, sobald ein Raum sie nutzt |
+| `input_boolean.home_ghosts_<zone>` | Schalter einer [Zone](#zonen) |
 | `binary_sensor.home_ghosts_running` | An, solange die Simulation läuft |
 | `binary_sensor.home_ghosts_no_reaction` | An, wenn eine Lampe nicht reagiert (siehe [unten](#lampen-die-nicht-reagieren)); Attribute `lamps` und `names`. Nur, wenn mindestens eine Lampe einen Leistungssensor hat |
-| `sensor.home_ghosts_status` | Status als Text; Attribut `code`: `off`, `day` oder `dark` |
+| `sensor.home_ghosts_status` | Status als Text; Attribut `code`: `off`, `day` oder `dark`; mit Zonen auch `zones` |
 | `sensor.home_ghosts_lamps` | Anzahl brennender Lampen aus dem Grundriss; Lampen und Räume als Attribute |
 | `sensor.home_ghosts_paused_automations` | Anzahl pausierter Automationen; Entitäts-IDs als Attribut |
 | `sensor.home_ghosts_music` | Was wo läuft, falls ein Raum Musik hat |

@@ -120,6 +120,8 @@ function renderPlan() {
       el("div", { className: "side" }, el("span", { className: "cover" }), el("span", { className: "tune" })), el("b", { textContent: r.name }), el("small", { textContent: tileInfo(r) }), el("span", { className: "burning" }),
       el("span", { className: "forgot" }), el("div", { className: "people" }), el("div", { className: "grip" }));
     node.dataset.id = r.id;
+    drawZones(node, r);
+    node.title = zoneNames(r);
     node.setAttribute("role", "button");
     node.onkeydown = e => {
       const d = { ArrowLeft: [-GRID, 0], ArrowRight: [GRID, 0], ArrowUp: [0, -GRID], ArrowDown: [0, GRID] }[e.key];
@@ -144,6 +146,7 @@ const roomNode = id => document.querySelector(`.room[data-id="${id}"]`);
 
 function placeRoom(r) {
   roomNode(r.id).style.cssText = tileStyle(r);
+  drawZones(roomNode(r.id), r);
   renderTile(r);
   renderLinks();
 }
@@ -220,9 +223,9 @@ function tapRoom(id) {
   }
   markSelection(); renderLinks(); renderNotes();
 }
-function groupsOfRooms(links = [...C.links, ...stairLinks()]) {
+function groupsOfRooms(links = [...C.links, ...stairLinks()], rooms = C.rooms) {
   const seen = new Set(), groups = [];
-  for (const r of C.rooms) {
+  for (const r of rooms) {
     if (seen.has(r.id)) continue;
     const group = [r.id]; seen.add(r.id);
     for (const id of group) for (const l of links) {
@@ -237,12 +240,13 @@ function renderNotes() {
   const notes = [];
   if (connecting) notes.push(t(connectFrom ? "connect_b" : "connect_a"));
   else if (C.rooms.length) {
-    const isolated = groupsOfRooms().slice(1).flat();
+    const isolated = C.zones.length ? [] : groupsOfRooms().slice(1).flat();
+    notes.push(...zoneNotes());
     if (isolated.length) notes.push(t("warn_isolated", { rooms: isolated.map(i => room(i).name).join(", ") }));
-    if (C.persons.some(p => p.out || p.errand_percent) && !C.rooms.some(r => r.type === "door")) notes.push(t("warn_door"));
+    if (!C.zones.length && C.persons.some(p => p.out || p.errand_percent) && !C.rooms.some(r => r.type === "door")) notes.push(t("warn_door"));
     if (!C.persons.length) notes.push(t("warn_person"));
     if (!C.rooms.some(r => r.lamps.length)) notes.push(t("warn_lamps"));
-    if (C.persons.length && !C.rooms.some(r => hasType(r, "bedroom"))) notes.push(t("warn_bed"));
+    if (C.persons.some(p => !C.rooms.some(r => hasType(r, "bedroom") && (!C.zones.length || r.zones.includes(p.zone))))) notes.push(t("warn_bed"));
     const silent = C.rooms.flatMap(r => r.lamps).map(l => l.entity_id).filter(e => e in live.no_reaction);
     if (silent.length) notes.push(t("warn_no_reaction", { lamps: silent.map(e => D.entities.find(x => x.entity_id === e)?.name ?? e).join(", ") }));
   }
@@ -309,7 +313,7 @@ $("canvas").addEventListener("pointermove", e => {
   const { r, from } = gesture;
   if (gesture.kind === "pan") { view.x = gesture.view.x + dx; view.y = gesture.view.y + dy; applyView(); return; }
   if (gesture.kind === "floor") {
-    for (const [r, from] of gesture.rooms) { r.x = from.x + snap(dx / view.k); r.y = from.y + snap(dy / view.k); roomNode(r.id).style.cssText = tileStyle(r); }
+    for (const [r, from] of gesture.rooms) { r.x = from.x + snap(dx / view.k); r.y = from.y + snap(dy / view.k); roomNode(r.id).style.cssText = tileStyle(r); drawZones(roomNode(r.id), r); }
     renderLinks(); return;
   }
   if (gesture.kind === "move") { r.x = snap(from.x + dx / view.k); r.y = snap(from.y + dy / view.k); }
@@ -366,7 +370,7 @@ function renderLive() {
   $("status").textContent = !live.connected ? t("st_offline") : !live.enabled ? t("st_off") : !lamps ? t(others ? "st_shutters" : "st_nothing")
     : running || !sim ? "" : t(sim.dark ? "st_dark" : "st_light");
   if (live.connected && C.follow.on) $("status").textContent += ` · ${t("st_follows")}`;
-  liveModules(); liveFollow();
+  liveModules(); liveFollow(); liveZones();
   for (const r of C.rooms) renderTile(r, on);
   if (tab === "log") renderLog();
 }
@@ -457,7 +461,7 @@ function roomPanel() {
   }));
   const connections = [el("h3", { textContent: t("connections") }), ...(linked.length ? linked : [el("p", { className: "hint", textContent: t("no_connections") })]),
     el("p", {}, el("button", { className: "danger", textContent: t(r.type === "door" ? "del_door" : "del_room"), title: t("del_room_key"), onclick: () => deleteRoom(r) }))];
-  if (r.type === "door") return [field(t("name"), text(r, "name", refreshTile)), el("p", { className: "hint", textContent: t("door_h") }), ...connections];
+  if (r.type === "door") return [field(t("name"), text(r, "name", refreshTile)), ...zonePanel(r), el("p", { className: "hint", textContent: t("door_h") }), ...connections];
   const uses = usesOf(r), use = uses.find(u => u.type === shownUse) ?? r, one = uses.length === 1;
   const days = use.days ?? copyDays(typeDays(use.type));
   const forget = el("input", { type: "number", min: 0, max: 100, inputMode: "numeric", value: r.forget ?? "", placeholder: t("forget_general", { n: C.settings.forget_percent }),
@@ -470,7 +474,7 @@ function roomPanel() {
   return [
     field(t("name"), text(r, "name", refreshTile)),
     ...typeRows(r, () => { checkStairs(r); changed(); refreshTile(); renderLinks(); renderPanel(); }),
-    ...stairsPanel(r),
+    ...stairsPanel(r), ...zonePanel(r),
     el("h3", { textContent: t("room_use") }),
     one ? null : el("div", { className: "chips uses", role: "group", "aria-label": t("type") }, ...uses.map(u => el("button", { textContent: L.types[u.type], "aria-pressed": u === use, onclick: () => { shownUse = u.type; renderPanel(); } }))),
     el("label", { className: "check" }, el("input", { type: "checkbox", checked: !!use.days, onchange: e => { use.days = e.target.checked ? copyDays(typeDays(use.type)) : null; changed(); renderPanel(); } }),
@@ -884,11 +888,11 @@ function personsPanel() {
     field(t("errand_percent"), number(p, "errand_percent", 0, 100, 1, renderNotes), t("errand_percent_h")),
     el("h3", { textContent: t("more") }),
     jitterField(p),
-    field(t("bedroom"), select(beds, p.bedroom ?? "", v => { p.bedroom = v || null; changed(); })))),
+    field(t("bedroom"), select(beds.filter(([id]) => !id || !C.zones.length || id === p.bedroom || room(id).zones.includes(p.zone)), p.bedroom ?? "", v => { p.bedroom = v || null; changed(); })), ...zoneOfPerson(p))),
   el("button", { textContent: t("add_person"), disabled: C.persons.length >= 12, onclick: () => {
     const n = C.persons.length;
     C.persons.push({ id: newId(), name: `${t("person")} ${n + 1}`, color: D.colors[n % D.colors.length], 
-      wake: week("07:00", "08:30", 5, 6), sleep: week("23:00", "23:45", 4, 5), out: false, out_days: [0, 1, 2, 3, 4], out_from: week("08:00"), out_to: week("17:00"), out_percent: week(100), errand_percent: 0, jitter: 30, bedroom: null });
+      wake: week("07:00", "08:30", 5, 6), sleep: week("23:00", "23:45", 4, 5), out: false, out_days: [0, 1, 2, 3, 4], out_from: week("08:00"), out_to: week("17:00"), out_percent: week(100), errand_percent: 0, jitter: 30, bedroom: null, zone: C.persons.at(-1)?.zone ?? C.zones[0]?.id ?? null, visits: [], visit_percent: 15 });
     changed(); renderPanel(); renderNotes();
   } })];
 }
@@ -925,7 +929,7 @@ function nightSettings() {
 }
 function settingsPanel() {
   const s = C.settings, f = (key, min, max) => field(t(key), number(s, key, min, max), t(key + "_h"));
-  return [...moduleSwitches(), ...followSettings(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), ...nightSettings(), f("sun_elevation", -18, 20),
+  return [...moduleSwitches(), ...followSettings(), ...zoneSettings(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), ...nightSettings(), f("sun_elevation", -18, 20),
     ...shutterSettings(), ...musicSettings(), ...lookSettings(), ...entitySettings(), ...automationSettings()];
 }
 
@@ -954,7 +958,7 @@ function spotBeside(r, w, h) {
 }
 function makeRoom(name, type, extra = {}) {
   const w = 180, h = 120;
-  const r = { id: newId(), name, type, ...freeSpot(w, h), w, h, days: null, windowless: false, area_id: null, lamps: [], also: [], floor: null, ...extra };
+  const r = { id: newId(), name, type, ...freeSpot(w, h), w, h, days: null, windowless: false, area_id: null, lamps: [], also: [], floor: null, zones: [...(room(selected)?.zones ?? C.zones.slice(0, 1).map(z => z.id))], ...extra };
   checkStairs(r);
   C.rooms.push(r);
   return r;

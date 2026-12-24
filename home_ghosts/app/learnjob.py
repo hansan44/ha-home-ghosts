@@ -12,6 +12,8 @@ from aiohttp import web
 
 from ha import CommandError
 from learn import PARTS, PERSON_PARTS, merge, values_of
+from model import part_key, parts as uses_of
+from scope import scoped
 
 LOG = logging.getLogger("learn")
 MAX_DAYS = 183
@@ -19,6 +21,29 @@ PROBES = (1, 3, 5, 7, 9, 10, 11, 14, 21, 30, 45, 60, 90, 120, MAX_DAYS)
 ALL_PARTS = {*PARTS, *PERSON_PARTS, "lamps", "forget"}
 BACKUP = "before-learning.json"
 FAILURES = (CommandError, ConnectionError, asyncio.TimeoutError)
+
+
+def both_on(first, second):
+    """History of "both are on" from the histories of two switches."""
+    states, result = [None, None], []
+    for at, which, state in sorted([(t, 0, s) for t, s in first] + [(t, 1, s) for t, s in second]):
+        states[which] = state
+        now = "on" if states == ["on", "on"] else "off"
+        if not result or result[-1][1] != now:
+            result.append([at, now])
+    return result
+
+
+def only_here(config, zone, proposal):
+    """A proposal from the lamps of one zone must not change the others: values of a type they use as well become those of the rooms."""
+    others = {u["type"] for r in config["rooms"] if zone not in r["zones"] for u in uses_of(r) if u["days"] is None}
+    for kind in others & set(proposal["types"]):
+        days = proposal["types"].pop(kind)
+        for r in config["rooms"]:
+            for u in uses_of(r) if zone in r["zones"] else ():
+                if u["type"] == kind and u["days"] is None:
+                    proposal["rooms"][part_key(r, u)] = days
+    proposal["settings"] = {}
 
 
 class LearnJob:
@@ -61,9 +86,12 @@ class LearnJob:
                 limit = middle
         return (now - timedelta(days=known)).date() if known else None
 
-    async def _analyse(self, start, end, people, per_day):
-        app = self.app
-        entities = sorted({*self._lamps(), *people.values(), *([app.helper] if app.helper else [])})
+    async def _analyse(self, start, end, people, per_day, zone):
+        app, config = self.app, self.app.config
+        if zone:                  # looks at this zone as if there were nothing else
+            config = {**scoped(config, {zone}), "zones": []}
+        lamps, switch = [l["entity_id"] for r in config["rooms"] for l in r["lamps"]], app.zones.switches[zone].helper if zone else None
+        entities = sorted({*lamps, *people.values(), *([app.helper] if app.helper else []), *([switch] if switch else [])})
         begin = datetime.combine(start, time(), app.tz)
         stop = min(datetime.combine(end + timedelta(days=1), time(), app.tz), datetime.now(app.tz))
         history, moment, total = {e: [] for e in entities}, begin, (stop - begin).total_seconds()
@@ -74,7 +102,9 @@ class LearnJob:
             moment = until
             self.progress = round(0.2 * (moment - begin).total_seconds() / total, 3)
         self.state = "run"
-        job = {"config": app.config, "time_zone": str(app.tz), "latitude": app.lat, "longitude": app.lon, "history": history, "helper": app.helper, "tests": app.state.get("tests", []),
+        if switch and app.helper:
+            history[app.helper] = both_on(history[app.helper], history.pop(switch))
+        job = {"config": config, "time_zone": str(app.tz), "latitude": app.lat, "longitude": app.lon, "history": history, "helper": app.helper, "tests": app.state.get("tests", []),
                "people": people, "per_day": per_day, "start": begin.timestamp(), "end": stop.timestamp()}
         process = await asyncio.create_subprocess_exec(
             sys.executable, str(Path(__file__).with_name("learn.py")), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, limit=2 ** 24)
@@ -90,6 +120,8 @@ class LearnJob:
                     raise LookupError(message["error"])
                 else:
                     self.result = message["result"]
+                    if zone and len(app.config["zones"]) > 1:
+                        only_here(app.config, zone, self.result["proposal"])
             if await process.wait() or not self.result:
                 raise RuntimeError(f"analysis ended with code {process.returncode}")
         finally:
@@ -132,8 +164,11 @@ class LearnJob:
             start, end = date.fromisoformat(body.get("from")), date.fromisoformat(body.get("to"))
         except (TypeError, ValueError):
             raise web.HTTPBadRequest(text="from and to must be dates") from None
-        people = body.get("people", {})
-        ids = {p["id"] for p in self.app.config["persons"]}
+        people, zones = body.get("people", {}), [z["id"] for z in self.app.config["zones"]]
+        zone = body.get("zone") if zones else None
+        if zones and zone not in zones:
+            raise web.HTTPBadRequest(text="choose a zone")
+        ids = {p["id"] for p in self.app.config["persons"] if p["zone"] == zone}
         if not isinstance(people, dict) or not all(k in ids and isinstance(e, str) and e.startswith("person.") for k, e in people.items()):
             raise web.HTTPBadRequest(text="people must assign person entities")
         if not 1 <= (end - start).days + 1 <= MAX_DAYS or start > datetime.now(self.app.tz).date():
@@ -141,7 +176,7 @@ class LearnJob:
         if self.task and not self.task.done():
             return web.json_response({"error": "busy"}, status=409)
         self.state, self.progress, self.error, self.result = "load", 0, None, None
-        self.task = asyncio.create_task(self._run(start, end, people, body.get("per_day") is True))
+        self.task = asyncio.create_task(self._run(start, end, people, body.get("per_day") is True, zone))
         return web.json_response(self.status())
 
     async def discard(self, _request):

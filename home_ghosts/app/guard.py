@@ -55,6 +55,13 @@ class Guard:
         """It switches the simulation itself: without it, the simulation might never end."""
         return self.findings.get(automation, {}).get("locked", False)
 
+    def _concerns(self, automation):
+        """With zones: whether it has to do with one that is being simulated. Where people live, everything goes on as usual."""
+        touched = self.related.get(automation)
+        if self.app.zones.on is None or not touched:
+            return True
+        return any(e in touched for r in self.app.current()["rooms"] for e in (*(l["entity_id"] for l in r["lamps"]), *r["covers"], r["speaker"]))
+
     def _save(self):
         self.app.state["paused"] = sorted(self.paused)
         self.app.save_state()
@@ -152,14 +159,14 @@ class Guard:
             self.app.spawn(self._look_up_quietly())
         if running and self.ready:
             for automation, mode in modes.items():
-                if mode == "always" and not self._locked(automation) and automation not in self.paused | self.exempt and self.ha.on(automation):
+                if mode == "always" and not self._locked(automation) and self._concerns(automation) and automation not in self.paused | self.exempt and self.ha.on(automation):
                     self._pause(automation)
         if not running:
             self.exempt.clear()
         for automation in sorted(self.paused):
             mode = modes.get(automation)
             caught = self.catching and mode != "never" and self.seen.get(automation, {}).get("kind") == "off"
-            resume = not running or self._locked(automation) or not (mode == "always" or caught)
+            resume = not running or self._locked(automation) or not self._concerns(automation) or not (mode == "always" or caught)
             on, (command, sent) = self.ha.on(automation), self.sent.get(automation, (None, 0))
             if on is None:
                 continue          # Home Assistant is still starting, or the automation is gone

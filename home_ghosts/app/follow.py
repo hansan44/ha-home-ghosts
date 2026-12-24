@@ -1,4 +1,4 @@
-"""Lets the main switch follow other entities of Home Assistant, combined with and, or and not.
+"""Lets the main switch, or that of a zone, follow other entities of Home Assistant, combined with and, or and not.
 
 The switch only moves when the result changes. Whoever switches by hand in between is not overruled until then.
 """
@@ -49,8 +49,9 @@ def combine(kind, results):
 
 
 class Follow:
-    def __init__(self, app):
-        self.app = app
+    def __init__(self, app, switch=None, setup=None, key="followed"):
+        self.app, self.key = app, key
+        self.switch, self.setup = switch or app.main, setup or (lambda: app.config["follow"])
         self.since = {}           # condition -> time since when it is met
         self.parts = {}           # position in the rule -> result, for the user interface
         self.result = None
@@ -80,7 +81,7 @@ class Follow:
         return result
 
     def check(self, now):
-        app, setup = self.app, self.app.config["follow"]
+        app, setup = self.app, self.setup()
         if not app.ha.connected:
             return
         if setup["rule"] != self.rule:
@@ -89,20 +90,20 @@ class Follow:
         self.parts = {}
         self.result = self._evaluate(setup["rule"], now)
         if not setup["on"]:
-            if app.state.pop("followed", None) is not None:
+            if app.state.pop(self.key, None) is not None:
                 app.save_state()
             return
-        if self.result is None or self.result == app.state.get("followed") or now < max(self.pause, self.changed + SETTLE) or not app.main.helper:
+        if self.result is None or self.result == app.state.get(self.key) or now < max(self.pause, self.changed + SETTLE) or not self.switch.helper:
             return
         self.pause = now + RETRY
         app.spawn(self._switch(self.result))
 
     async def _switch(self, on):
         try:
-            if on != self.app.main.on:
-                LOG.info("Conditions %s, switching %s", "met" if on else "no longer met", "on" if on else "off")
-                await self.app.main.switch(on)
-            self.app.state["followed"] = on
+            if on != self.switch.on:
+                LOG.info("%s: conditions %s, switching %s", self.switch.name, "met" if on else "no longer met", "on" if on else "off")
+                await self.switch.switch(on)
+            self.app.state[self.key] = on
             self.app.save_state()
             self.pause = 0.0
         except (self.app.ha.CommandError, ConnectionError, TimeoutError) as err:

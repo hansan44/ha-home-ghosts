@@ -93,13 +93,13 @@ class LiveTest:
         if not self.ha.connected:
             return
         if self.on:
-            preview, rooms = self.app.preview, self.app.config["rooms"]
+            preview, rooms = self.app.preview, self.app.current()["rooms"]       # zones that are off are lived in: hands off
             if self.app.config["settings"]["module_lamps"]:
                 self._lamps(preview, [l["entity_id"] for r in rooms for l in r["lamps"]], now)
             if self.app.shutters.on:
                 self._covers(preview, [c for r in rooms for c in r["covers"]])
             if self.app.music.on:
-                self._speakers(preview, now)
+                self._speakers(preview, now, {r["speaker"] for r in rooms})
         elif self.ending is not None:
             self._put_back(now)
 
@@ -125,16 +125,16 @@ class LiveTest:
                 self.app.covers.set(entity, want)
             self.shown[entity] = want
 
-    def _speakers(self, preview, now):
+    def _speakers(self, preview, now, own):
         wanted, speakers = preview.music.speakers.wanted, self.app.speakers
         settings, clock = self.app.config["settings"], datetime.fromtimestamp(now, self.app.tz)
         silent = quiet(clock, settings)               # it may be afternoon in the preview, but the neighbours are asleep
         for entity, playing in list(self.playing.items()):
-            if silent or wanted.get(entity, (0, None))[1] != playing:
+            if silent or entity not in own or wanted.get(entity, (0, None))[1] != playing:
                 del self.playing[entity]
                 speakers.stop(entity)
         for entity, (since, what) in wanted.items():
-            if not silent and entity not in self.playing and now - since >= LISTEN and speakers.play(entity, *what):
+            if not silent and entity in own and entity not in self.playing and now - since >= LISTEN and speakers.play(entity, *what):
                 self.playing[entity] = what
 
     # ------------------------------------------------------------- everything as it was

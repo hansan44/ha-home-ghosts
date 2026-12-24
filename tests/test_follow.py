@@ -21,6 +21,8 @@ def group(kind, *items):
 
 
 class Switch:
+    name = "Home Ghosts"
+
     def __init__(self):
         self.on, self.helper, self.calls = False, "input_boolean.home_ghosts", []
 

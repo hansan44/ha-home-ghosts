@@ -22,6 +22,7 @@ MIN = 60.0
 NORMAL, CLEAN, BED, BEDPREP, WAKE, NIGHT, NIGHT_RETURN, OUT = (
     "normal", "clean", "bed", "bedprep", "wake", "night", "night_return", "out")
 BATH = ("bathroom", "toilet")
+STAY_VISITING = 60            # percent; visitors go to another room there, instead of home
 
 
 class Person:
@@ -45,6 +46,7 @@ class Person:
         self.in_bed = None        # room where the person spends the night, also during a trip to the toilet
         self.checked = set()      # rooms checked before going to bed or out
         self.visited = {}         # room -> last arrival
+        self.own = self.area = frozenset()        # rooms of the zone of the person, and those they may enter besides
 
 
 class Engine:
@@ -88,11 +90,13 @@ class Engine:
         self.music.update_config()
         old, self.people = self.people, {}
         for c in cfg["persons"]:
-            p = old.get(c["id"])
-            if p and p.room in self.rooms:
-                p.cfg = c
-                p.in_bed = p.in_bed if p.in_bed in self.rooms else p.room if p.mode == "sleep" else None
-                p.queue = [q for q in p.queue if q[0] in self.rooms]
+            p, (own, area) = old.get(c["id"]), self._land(c)
+            if not own:
+                continue          # nowhere to live
+            if p and p.room in area:
+                p.cfg, p.own, p.area = c, own, area
+                p.in_bed = p.in_bed if p.in_bed in area else p.room if p.mode == "sleep" else None
+                p.queue = [q for q in p.queue if q[0] in area]
                 if p.path and not self._path_valid(p):
                     p.path, p.target, p.mode, p.until = [], None, "stay", now + 1
                     p.transit = False
@@ -101,17 +105,35 @@ class Engine:
                 elif p.mode == "out":
                     p.until = self._away(p, now) or now
                 self.people[p.id] = p
-            elif self.rooms:
-                self.people[c["id"]] = self._place(Person(c), now)
+            else:
+                p = Person(c)
+                p.own, p.area = own, area
+                self.people[p.id] = self._place(p, now)
+
+    def _land(self, c):
+        """Rooms of the zone of a person, and all that they may enter. Shared rooms belong to each of their zones."""
+        if c["zone"] is None:
+            every = frozenset(self.rooms)
+            return every, every
+        own = frozenset(i for i, r in self.rooms.items() if c["zone"] in r["zones"])
+        return own, own | {i for i, r in self.rooms.items() if any(z in r["zones"] for z in c["visits"])}
+
+    def _mates(self, p):
+        """The others who live in the same zone."""
+        return [o for o in self.people.values() if o is not p and o.cfg["zone"] == p.cfg["zone"]]
+
+    def _users(self, room):
+        """People for whom this room is part of their home."""
+        return [p for p in self.people.values() if room in p.own]
 
     def _path_valid(self, p):
         chain = [p.room, *p.path]
-        return all(b in self.neighbours.get(a, ()) for a, b in zip(chain, chain[1:]))
+        return all(b in self.neighbours.get(a, ()) and b in p.area for a, b in zip(chain, chain[1:]))
 
     def _place(self, p, now):
         """Put a person somewhere sensible when the simulation starts."""
         doors = self._of_type("door")
-        p.room = self._bedroom(p) or max(self.rooms, key=lambda r: (r not in doors, len(self._distances(r))))
+        p.room = self._bedroom(p) or max((r for r in self.rooms if r in p.own), key=lambda r: (r not in doors, len(self._distances(r, p))))
         back = self._away(p, now)
         if back and self._door(p):
             p.room, p.mode, p.until = self._door(p), "out", back
@@ -197,41 +219,50 @@ class Engine:
         return self._dark
 
     # ---------------------------------------------------------------- rooms
-    def _distances(self, start):
-        """Breadth-first search: room -> predecessor for everything reachable."""
+    def _distances(self, start, p):
+        """Breadth-first search: room -> predecessor for everything this person can reach."""
         prev, todo = {start: None}, deque([start])
         while todo:
             room = todo.popleft()
             if room != start and self.rooms[room]["type"] == "door":
                 continue          # no short cut through the front door
             for n in self.neighbours[room]:
-                if n not in prev:
+                if n not in prev and n in p.area:
                     prev[n] = room
                     todo.append(n)
         return prev
 
-    def _route(self, start, goal):
-        prev = self._distances(start)
+    def _route(self, p, goal):
+        """Rooms on the way of a person, None if there is none."""
+        prev = self._distances(p.room, p)
         if goal not in prev:
             return None
         path = []
-        while goal != start:
+        while goal != p.room:
             path.append(goal)
             goal = prev[goal]
         return path[::-1]
 
     def _nearest(self, p, rooms):
-        order = list(self._distances(p.room))  # BFS order = by distance
+        order = list(self._distances(p.room, p))  # BFS order = by distance
         return next((r for r in order if r in rooms), None)
+
+    def _nearest_at_home(self, p, rooms):
+        """Only visitors who find nothing at home use the rooms of others."""
+        return self._nearest(p, rooms & p.own) or self._nearest(p, rooms)
 
     def _of_type(self, *types):
         return {i for i, own in self.kinds.items() if any(k in types for k in own)}
 
     def _bedroom(self, p):
-        if p.cfg["bedroom"] in self.rooms:
+        if p.cfg["bedroom"] in p.own:
             return p.cfg["bedroom"]
-        beds = self._of_type("bedroom")
+        beds = self._of_type("bedroom") & p.own
         return self._nearest(p, beds) if p.room else next((r for r in self.rooms if r in beds), None)
+
+    def _bath(self, p):
+        """Where somebody washes: a bathroom, or a toilet if there is none."""
+        return self._nearest_at_home(p, (self._of_type("bathroom") & p.area) or self._of_type("toilet"))
 
     def _door(self, p):
         return self._nearest(p, self._of_type("door"))
@@ -333,7 +364,7 @@ class Engine:
     def _switch_night_lights(self, now):
         """Night lights are on while somebody is in bed, in bedrooms only for those who sleep there."""
         asleep = {p.in_bed for p in self.people.values() if p.in_bed}
-        due = {e for e, (room, _) in self.night_lights.items() if (room in asleep if room in self.beds else asleep) and self._needs_light(room)}
+        due = {e for e, (room, _) in self.night_lights.items() if (room in asleep if room in self.beds else any(p.in_bed for p in self._users(room))) and self._needs_light(room)}
         rooms = {}
         for entity in sorted(self.duty ^ due):
             room, chance = self.night_lights[entity]
@@ -354,7 +385,7 @@ class Engine:
     def _left_on(self, p, now):
         """Lamps this person leaves on although people are asleep: only those that may be, as often as light is forgotten here."""
         lamps = {l["entity_id"] for l in self._burning(p.room) if l["night"] == "may"}
-        if not lamps or self._awake(p, now) and not any(o.mode == "sleep" for o in self.people.values()):
+        if not lamps or self._awake(p, now) and not any(o.mode == "sleep" for o in self._mates(p)):
             return set()
         return lamps if self.rng.random() * 100 < self._forgets(p.room) else set()
 
@@ -371,28 +402,29 @@ class Engine:
         if not self.settings["night_lights_off"]:
             return False
         if self.settings["night_lights_from"] == "all":
-            return not self._awake(p, now) and all(o is p or o.in_bed or o.mode == "out" for o in self.people.values())
-        return not self._awake(p, now) or any(o.mode == "sleep" for o in self.people.values())
+            return not self._awake(p, now) and all(o.in_bed or o.mode == "out" for o in self._mates(p))
+        return not self._awake(p, now) or any(o.mode == "sleep" for o in self._mates(p))
 
     def _night_lights(self, now):
         """While somebody is asleep no light stays on in an empty room. If need be, one of the sleepers gets up."""
-        sleepers = [p for p in self.people.values() if p.mode == "sleep"]
-        if not sleepers:
+        if not any(p.mode == "sleep" for p in self.people.values()):
             self.got_up.clear()
             return
-        if self.settings["night_lights_from"] == "all" and not all(p.in_bed or p.mode == "out" for p in self.people.values()):
-            return
         for room, due in list(self.forgotten.items()):
+            users = self._users(room)
+            sleepers = [p for p in users if p.mode == "sleep"]
+            if not sleepers or self.settings["night_lights_from"] == "all" and not all(p.in_bed or p.mode == "out" for p in users):
+                continue
             if due > now + 5 * MIN and not self._may_stay(room):
                 due = self.forgotten[room] = now + self.rng.uniform(1, 5) * MIN
             if due > now or self._may_stay(room) or self._awake_in(room) \
                     or any(p.target == room or (room, CLEAN) in p.queue for p in self.people.values() if p.mode != "sleep"):
                 continue
-            up = [p for p in self.people.values() if p.mode not in ("sleep", "out")]
+            up = [p for p in users if p.mode not in ("sleep", "out")]
             free = [p for p in up if p.mode == "stay" and not p.transit and not p.queue and p.purpose == NORMAL and p.until > now]
             if not up and self.got_up.get(room, 0) < 3:         # it may be switched on again and again by something else
                 free, self.got_up[room] = sleepers, self.got_up.get(room, 0) + 1
-            ways = [(len(way), n) for n, p in enumerate(free) for way in [self._route(p.room, room)] if way is not None]
+            ways = [(len(way), n) for n, p in enumerate(free) for way in [self._route(p, room)] if way is not None]
             if not ways:
                 continue
             p = free[min(ways)[1]]
@@ -439,7 +471,7 @@ class Engine:
                 self._go(p, now, *step)
 
     def _go(self, p, now, target, purpose):
-        path = self._route(p.room, target)
+        path = self._route(p, target)
         p.purpose, p.target = purpose, target
         if path is None:          # not reachable: stay a little longer
             p.until = now + self._dwell(p.room, now, p.kind)
@@ -461,9 +493,9 @@ class Engine:
             p.in_bed = None
         if not closing:
             p.checked.clear()
-        alone = not any(o is not p and o.mode not in ("sleep", "out") for o in self.people.values())
+        alone = not any(o.mode not in ("sleep", "out") for o in self._mates(p))
         dirty = {r for r, due in self.forgotten.items()
-                 if (due <= now or closing) and r not in p.checked and self._lit(r) and not self._awake_in(r) and (awake or not self._may_stay(r))
+                 if r in p.own and (due <= now or closing) and r not in p.checked and self._lit(r) and not self._awake_in(r) and (awake or not self._may_stay(r))
                  and not any(o is not p and o.target == r for o in self.people.values() if o.mode != "sleep")}
         if awake:
             p.bed_done = False
@@ -490,11 +522,11 @@ class Engine:
             if shut:
                 return shut, SHUT
         bed = self._bedroom(p)
-        if bed is None or self._route(p.room, bed) is None:
+        if bed is None or self._route(p, bed) is None:
             bed = p.room
         if not p.bed_done:
             p.bed_done = True
-            bath = self._nearest(p, self._of_type("bathroom") or self._of_type("toilet"))
+            bath = self._bath(p)
             if bath and bath != p.room and self.rng.random() < 0.7:
                 p.queue = [(bed, BED)]
                 return bath, BEDPREP
@@ -504,7 +536,7 @@ class Engine:
     def _choose(self, p, now):
         local = datetime.fromtimestamp(now, self.tz)
         rooms, weights = [], []
-        for room in self._distances(p.room):
+        for room in self._distances(p.room, p):
             # In the current room only a change to another of its types counts.
             but = () if room != p.room else (p.kind,) if p.kind in self.kinds[room] else self.kinds[room]
             weight = sum(self._uses(p, room, local, now, but).values())
@@ -512,6 +544,11 @@ class Engine:
             if weight > 0 and not sleeper:
                 rooms.append(room)
                 weights.append(weight)
+        if p.area != p.own:       # a visit to another zone, or back home
+            visit = self.rng.random() * 100 < (p.cfg["visit_percent"] if p.room in p.own else STAY_VISITING)
+            chosen = [(r, w) for r, w in zip(rooms, weights) if (r not in p.own) == visit and not (visit and "bedroom" in self.kinds[r])]
+            chosen = chosen or [(r, w) for r, w in zip(rooms, weights) if r in p.own]
+            rooms, weights = [r for r, _ in chosen], [w for _, w in chosen]
         return self.rng.choices(rooms, weights)[0] if rooms else None
 
     def _uses(self, p, room, local, now, but=()):
@@ -643,11 +680,11 @@ class Engine:
             if not any(o.room == p.room and o.mode == "sleep" for o in self.people.values()):
                 self._adjust_light(p, now)
             p.until = now + self.rng.uniform(3, 10) * MIN
-            bath = self._nearest(p, self._of_type("bathroom") or self._of_type("toilet"))
+            bath = self._bath(p)
             p.queue = [(bath, WAKE)] if bath and bath != p.room and self.rng.random() < 0.8 else []
         elif p.trip_at and p.trip_at <= now:
             p.trip_at = None
-            bath = self._nearest(p, self._of_type("toilet", "bathroom"))
+            bath = self._nearest_at_home(p, self._of_type("toilet", "bathroom"))
             if bath and bath != p.room:
                 p.mode = "stay"
                 p.queue = [(p.room, NIGHT_RETURN)]

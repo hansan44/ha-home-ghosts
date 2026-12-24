@@ -203,7 +203,7 @@ function arrange() {
 function glide() {
   $("world").classList.add("gliding");
   setTimeout(() => $("world").classList.remove("gliding"), 600);
-  for (const r of C.rooms) { roomNode(r.id).style.cssText = tileStyle(r); renderTile(r); }
+  for (const r of C.rooms) { roomNode(r.id).style.cssText = tileStyle(r); drawZones(roomNode(r.id), r); renderTile(r); }
   renderLinks(); renderNotes();
 }
 $("arrange").onclick = arrange;
@@ -236,7 +236,8 @@ function undoPlan() {
     const r = others.get(old.id);
     if (r) return Object.assign(r, { x: old.x, y: old.y, w: old.w, h: old.h, floor: hasType(r, "stairs") ? old.floor ?? 0 : null });
     // A deleted room comes back, but not with what is used elsewhere by now.
-    return { ...old, lamps: old.lamps.filter(l => !lamps.has(l.entity_id)), covers: (old.covers ?? []).filter(c => !covers.has(c)), speaker: speakers.has(old.speaker) ? null : old.speaker };
+    const zones = (old.zones ?? []).filter(zoneOf);
+    return { ...old, zones: zones.length ? zones : C.zones.slice(0, 1).map(z => z.id), lamps: old.lamps.filter(l => !lamps.has(l.entity_id)), covers: (old.covers ?? []).filter(c => !covers.has(c)), speaker: speakers.has(old.speaker) ? null : old.speaker };
   });
   C.links = before.links.filter(l => room(l.a) && room(l.b) && !byStairs(room(l.a), room(l.b)));
   for (const [id, bed] of before.beds) { const p = C.persons.find(x => x.id === id); if (p && !p.bedroom && bed && !others.has(bed) && room(bed)) p.bedroom = bed; }

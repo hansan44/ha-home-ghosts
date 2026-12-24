@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.21.0
+
+- **Zones** for homes with several apartments, or a part that stays lived in (*Options → Zones*). Each zone has its own rooms, people and switch, its own conditions to follow, and uses lamps, shutters and music or not. Rooms in several zones, such as a stairwell, are shared. Who may visit another zone is set for each person. A zone that is off is not touched. Without zones everything is as before
+
 ## 0.20.1
 
 - The power sensor of a lamp is also found by its name, e.g. `sensor.desk_power` for `switch.desk`, if both are not assigned to a device

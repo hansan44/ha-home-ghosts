@@ -97,6 +97,10 @@ class FakeHA:
             return item
         elif kind == "input_boolean/update":
             next(h for h in self.helpers if h["id"] == m["input_boolean_id"])["name"] = m["name"]
+        elif kind == "input_boolean/delete":
+            helper = next(h for h in self.helpers if h["id"] == m["input_boolean_id"])
+            self.helpers.remove(helper)
+            await self.set(helper["entity_id"], None)
         elif kind in ("automation/config", "script/config"):
             return {"config": self.configs[m["entity_id"]]}
         elif kind == "search/related":

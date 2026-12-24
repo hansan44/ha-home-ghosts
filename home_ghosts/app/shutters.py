@@ -35,8 +35,8 @@ class Shutters:
     def __init__(self, engine, covers):
         self.engine, self.covers = engine, covers
         self.active = False
-        self.evening = None       # None: not known yet
-        self.hold = 0.0           # until then it counts as day
+        self.evening = {}         # room -> whether its shutters should be down; missing: not known yet
+        self.hold = {}            # room -> until then it counts as day
         self.due = {}             # room -> time from which somebody takes care of it
         self.moves = {}           # entity_id -> (time, position)
         self.rooms = {}
@@ -49,10 +49,10 @@ class Shutters:
         self.due = {r: t for r, t in self.due.items() if r in self.rooms}
         self.moves = {c: m for c, m in self.moves.items() if c in known}
         self.shaded_rooms &= set(self.rooms)
-        if self.evening is not None:              # new rooms join in
-            for room, r in self.rooms.items():
-                if r["covers"] != before.get(room) and room not in self.due and self._to_move(room):
-                    self.due[room] = self.engine.now + self._delay()
+        self.evening = {r: e for r, e in self.evening.items() if r in self.rooms}
+        for room, r in self.rooms.items():        # new shutters join in
+            if room in self.evening and r["covers"] != before.get(room) and room not in self.due and self._to_move(room):
+                self.due[room] = self.engine.now + self._delay()
 
     @property
     def settings(self):
@@ -77,7 +77,7 @@ class Shutters:
 
     def _to_move(self, room, closed=None):
         """Shutters of a room that are not yet completely closed, or not yet open."""
-        closed = self.evening if closed is None else closed
+        closed = self.evening.get(room) if closed is None else closed
         targets = [(c, self._target(c)) for c in self.rooms[room]["covers"]]
         return [c for c, at in targets if at is not None and (at < CLOSED if closed else at > OPEN + CLOSE_ENOUGH)]
 
@@ -94,14 +94,15 @@ class Shutters:
     def step(self, now):
         self._shade(now)
         if not self.driving:
-            self.evening = None
+            self.evening.clear()
             self.due.clear()
             self.moves.clear()
             return
-        evening = now >= self.hold and elevation(now, self.engine.lat, self.engine.lon) < self.settings["shutter_sun"]
-        if evening != self.evening:
-            known, self.evening = self.evening is not None, evening
-            for room in self.rooms:
+        sunk = elevation(now, self.engine.lat, self.engine.lon) < self.settings["shutter_sun"]
+        for room in self.rooms:
+            evening = sunk and now >= self.hold.get(room, 0)
+            if evening != self.evening.get(room):
+                known, self.evening[room] = room in self.evening, evening
                 left_open = evening and known and self.engine.rng.random() * 100 < self.settings["shutter_skip_percent"]
                 self.due.pop(room, None)
                 if not left_open:
@@ -132,12 +133,12 @@ class Shutters:
         for room in sorted(self._ready(now) - self._cared_for()):
             here = [p for p in engine._awake_in(room) if not p.transit]
             if here:
-                here[0].until = max(here[0].until, self.operate(here[0], room, self.evening, now) + 1)
+                here[0].until = max(here[0].until, self.operate(here[0], room, self.evening[room], now) + 1)
                 continue
             busy = {p.id for p in engine.people.values() if any(c in self.moves for c in self.rooms.get(p.room, {}).get("covers", ()))}
             free = [(len(way), p) for p in engine.people.values() if p.id not in busy
-                    and p.mode == "stay" and not p.transit and not p.queue and p.purpose == "normal" and p.until - now > MIN
-                    for way in [engine._route(p.room, room)] if way]
+                    and p.mode == "stay" and not p.transit and not p.queue and p.purpose == "normal" and p.until - now > MIN and room in p.own
+                    for way in [engine._route(p, room)] if way]
             if free:
                 p = min(free, key=lambda f: f[0])[1]
                 p.queue, p.until = [(room, SHUT), (p.room, "normal")], now
@@ -166,9 +167,9 @@ class Shutters:
     def arrive(self, person, now):
         """Somebody came to take care of the shutters. Returns when they are done."""
         t = now
-        if self.driving and person.room in self.rooms and self.evening is not None:
-            t = self.operate(person, person.room, self.evening, now + self.engine.rng.uniform(1, 5))
-            more = self.engine._nearest(person, self._ready(now) - self._cared_for() - {person.room})
+        if self.driving and person.room in self.evening:
+            t = self.operate(person, person.room, self.evening[person.room], now + self.engine.rng.uniform(1, 5))
+            more = self.engine._nearest(person, (self._ready(now) & person.own) - self._cared_for() - {person.room})
             if more:
                 person.queue.insert(0, (more, SHUT))
         return t + self.engine.rng.uniform(3, 15)
@@ -179,21 +180,24 @@ class Shutters:
             self.operate(person, person.room, True, now + self.engine.rng.uniform(5, 60), partly=False)
 
     def woke(self, person, now):
-        if self.driving and person.room in self.rooms and self.evening is False:
+        if self.driving and self.evening.get(person.room) is False:
             self.due[person.room] = now + self.engine.rng.uniform(1, 15) * MIN
 
     def last_round(self, person, now, leaving):
-        """The last one up or at home does what is still open. Returns the next room or None."""
-        if not self.driving or self.evening is None:
+        """The last one up or at home (in their zone) does what is still open. Returns the next room or None."""
+        if not self.driving:
             return None
-        if leaving and self.evening and datetime.fromtimestamp(now, self.engine.tz).hour < 12 \
+        others = [p for p in self.engine.people.values() if p.cfg["zone"] != person.cfg["zone"]]
+        mine = [r for r in self.evening if r in person.own and not any(r in p.own for p in others)]
+        evening = any(self.evening[r] for r in mine)
+        if leaving and evening and datetime.fromtimestamp(now, self.engine.tz).hour < 12 \
                 and elevation(now + 180 * MIN, self.engine.lat, self.engine.lon) > self.settings["shutter_sun"]:
             # Off to work before sunrise: a home that stays closed all day looks deserted.
-            self.hold, self.evening = now + 180 * MIN, False
-            self.due = dict.fromkeys(self.rooms, now)
-        elif not leaving and not self.evening:
+            for room in mine:
+                self.hold[room], self.evening[room], self.due[room] = now + 180 * MIN, False, now
+        elif not leaving and not evening:
             return None
-        waiting = {r for r in self.due if self._to_move(r)} - {p.room for p in self.engine.people.values() if p.mode == "sleep"}
+        waiting = {r for r in self.due if r in person.own and self._to_move(r)} - {p.room for p in self.engine.people.values() if p.mode == "sleep"}
         goal = self.engine._nearest(person, waiting)
         if goal:
             self.due[goal] = now

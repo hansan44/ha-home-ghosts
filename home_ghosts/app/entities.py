@@ -35,7 +35,8 @@ def describe(app):
 
     add("binary_sensor", "running", t["running"], "on" if engine else "off", "mdi:ghost" if engine else "mdi:ghost-off", device_class="running")
     code = "off" if not engine else "dark" if engine.dark else "day"
-    add("sensor", "status", t["status"], t[code], "mdi:ghost" if engine else "mdi:ghost-off", code=code, lamps=app.enabled, shutters=app.moving, music=app.sounding)
+    add("sensor", "status", t["status"], t[code], "mdi:ghost" if engine else "mdi:ghost-off", code=code, lamps=app.enabled, shutters=app.moving, music=app.sounding,
+        **({"zones": {z["name"]: "running" if app.main.on and z["id"] in app.zones.on else "off" for z in config["zones"]}} if config["zones"] else {}))
     lamps = [(l["entity_id"], r["name"]) for r in config["rooms"] for l in r["lamps"] if engine and app.enabled and app.ha.on(l["entity_id"])]
     add("sensor", "lamps", t["lamps"], len(lamps), "mdi:lightbulb-group", state_class="measurement", lamps=[e for e, _ in lamps], rooms=sorted({r for _, r in lamps}))
     paused = sorted(app.guard.paused)

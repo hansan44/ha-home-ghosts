@@ -87,6 +87,42 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.lamp("light.vitrine"), "on")
         self.assertEqual(self.ha.states["input_boolean.home_ghosts"]["state"], "off")
 
+    async def test_zones(self):
+        await self.configure()
+        config = json.loads(json.dumps(self.app.config))
+        config["zones"] = [{"id": "z1", "name": "Unten"}, {"id": "z2", "name": "Music", "follow": {"on": False, "rule": {"type": "and", "items": [{"entity": "input_boolean.trip"}]}}}]
+        config["rooms"] = [{**config["rooms"][0], "zones": ["z1"]}, {**config["rooms"][1], "zones": ["z2"]}]
+        config["persons"] = [{**config["persons"][0], "id": z, "zone": z} for z in ("z1", "z2")]
+        put = lambda: self.http.put("/api/config", json={"rev": self.app.rev, "config": config})
+        await self.ha.set("input_boolean.trip", "off")
+        self.assertEqual((await put()).status, 200)
+        await until(lambda: all(s.helper for s in self.app.zones.switches.values()))
+        self.assertEqual([h["entity_id"] for h in self.ha.helpers], ["input_boolean.home_ghosts", "input_boolean.home_ghosts_unten", "input_boolean.home_ghosts_music_2"])
+        self.assertEqual(self.ha.helpers[1]["name"], "Anwesenheitssimulation Unten")
+        await until(lambda: self.ha.states["input_boolean.home_ghosts_unten"]["state"] == "on")          # everything goes on as before
+        r = await self.http.post("/api/switch", json={"on": False, "part": "zone:z2"})
+        self.assertEqual(r.status, 200)
+        self.assertEqual((await self.http.post("/api/switch", json={"on": False, "part": "zone:z3"})).status, 400)
+        self.ha.calls.clear()
+        with mock.patch("random.Random.uniform", lambda s, a, b: a):
+            await self.ha.set("input_boolean.home_ghosts", "on")
+            await until(lambda: self.lamp("light.stehlampe") == "on")
+            await asyncio.sleep(2)
+            self.assertFalse([c for c in self.ha.calls if c[0] == "light.kueche"])                       # the other apartment
+            config["zones"][1]["follow"]["on"] = True
+            self.assertEqual((await put()).status, 200)
+            await self.ha.set("input_boolean.trip", "on")
+            await until(lambda: self.lamp("light.kueche") == "on", 12)
+        self.assertEqual(set(self.app.engine.people), {"z1", "z2"})
+        await self.ha.set("input_boolean.home_ghosts_unten", "off")
+        await until(lambda: self.lamp("light.stehlampe") == "off")
+        self.assertEqual(self.lamp("light.kueche"), "on")
+        await until(lambda: self.ha.states.get("sensor.home_ghosts_status", {}).get("attributes", {}).get("zones") == {"Unten": "off", "Music": "running"})
+        config["zones"] = config["zones"][1:]
+        self.assertEqual((await put()).status, 200)
+        await until(lambda: [h["entity_id"] for h in self.ha.helpers] == ["input_boolean.home_ghosts", "input_boolean.home_ghosts_music_2"])
+        self.assertEqual({r["zones"][0] for r in self.app.config["rooms"]}, {"z2"})
+
     async def test_lost_command_is_repeated(self):
         await self.configure()
         self.ha.ignore = {"light.stehlampe": 1, "light.kueche": 1}

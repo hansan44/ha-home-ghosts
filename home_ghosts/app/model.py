@@ -226,7 +226,7 @@ CHOICES = {                                  # the first one is the default
 APP_COLOR = "#5b4bd6"
 
 COLORS = ("#7c6cf0", "#e0719b", "#2fa58c", "#d98a2b", "#3f8fd6", "#a3a02f")
-MAX_ROOMS, MAX_PERSONS, MAX_LINKS, MAX_KINDS = 100, 12, 500, 6
+MAX_ROOMS, MAX_PERSONS, MAX_LINKS, MAX_KINDS, MAX_ZONES = 100, 12, 500, 6, 12
 _ENTITY = re.compile(r"^(light|switch)\.[a-z0-9_]+$")
 _COVER = re.compile(r"^cover\.[a-z0-9_]+$")
 _SPEAKER = re.compile(r"^media_player\.[a-z0-9_]+$")
@@ -379,6 +379,26 @@ def _rule(raw, depth=0):
     return {"type": raw["type"] if raw.get("type") in ("and", "or", "not") else "and", "items": items}
 
 
+def _follow(raw):
+    raw = raw if isinstance(raw, dict) else {}
+    return {"on": raw.get("on") is True, "rule": _rule(raw.get("rule"))}
+
+
+def _zones(raw):
+    """Parts of the home that are simulated independently, e.g. apartments. Without any, the home is one."""
+    zones, ids = [], set()
+    for i, z in enumerate(_items(raw, "zones", MAX_ZONES)):
+        zones.append({"id": _unique_id(z, ids, "zone"), "name": _text(z.get("name"), f"Zone {i + 1}"),
+                      "color": z["color"] if _match(_COLOR, z.get("color")) else COLORS[i % len(COLORS)],
+                      "lamps": z.get("lamps") is not False, "shutters": z.get("shutters") is not False, "music": z.get("music") is not False,      # modules
+                      "follow": _follow(z.get("follow"))})
+    return zones
+
+
+def _chosen(raw, ids):
+    return [i for i in ids if isinstance(raw, list) and i in raw]
+
+
 def default_config():
     return normalize({"persons": [
         {"id": "p1", "name": "Person 1"},
@@ -397,6 +417,8 @@ def normalize(raw):
             days = _days(given[rtype], rtype, suggested_days(rtype))
             if days != suggested_days(rtype):
                 types[rtype] = days
+    zones = _zones(raw)
+    zone_ids = [z["id"] for z in zones]
     rooms, room_ids, used, covered, speaking = [], set(), set(), set(), set()
     for r in _items(raw, "rooms", MAX_ROOMS):
         rid = _unique_id(r, room_ids, "room")
@@ -442,6 +464,7 @@ def normalize(raw):
             "id": rid, "name": _text(r.get("name"), "Room"), "type": rtype,
             "x": round(_num(r.get("x"), 0, -20000, 20000)), "y": round(_num(r.get("y"), 0, -20000, 20000)),
             "w": round(_num(r.get("w"), 180, 60 if door else 100, 2000)), "h": round(_num(r.get("h"), 120, 60 if door else 80, 2000)),
+            "zones": _chosen(r.get("zones"), zone_ids) or zone_ids[:1],        # several: shared, e.g. a stairwell
             "days": days,          # None: values of the room type
             "also": also,          # further types of the room
             "floor": round(_num(r.get("floor"), 0, -9, 99)) if "stairs" in (rtype, *(a["type"] for a in also)) else None,  # stairs only
@@ -467,6 +490,7 @@ def normalize(raw):
     persons, person_ids = [], set()
     for i, p in enumerate(_items(raw, "persons", MAX_PERSONS)):
         days = p["out_days"] if isinstance(p.get("out_days"), list) else [0, 1, 2, 3, 4]
+        zone = p.get("zone")
         persons.append({
             "id": _unique_id(p, person_ids, "person"),
             "name": _text(p.get("name"), f"Person {i + 1}"),
@@ -483,6 +507,9 @@ def normalize(raw):
             "errand_percent": round(_num(p.get("errand_percent"), 0, 0, 100)),
             "jitter": round(_num(p.get("jitter"), 30, 0, 120)),
             "bedroom": p["bedroom"] if isinstance(p.get("bedroom"), str) and p["bedroom"] in room_ids else None,
+            "zone": zone if zone in zone_ids else zone_ids[0] if zones else None,
+            "visits": [z for z in _chosen(p.get("visits"), zone_ids) if z != (zone if zone in zone_ids else zone_ids[0])],      # other zones this person may enter ...
+            "visit_percent": round(_num(p.get("visit_percent"), 15, 0, 100)),                                   # ... and how often
         })
     given = raw.get("settings") if isinstance(raw.get("settings"), dict) else {}
     if "shutter_partial_percent" in given and "shutter_full_percent" not in given:       # 0.9.0 counted the other way round
@@ -494,6 +521,5 @@ def normalize(raw):
     settings["color"] = given["color"] if _match(_COLOR, given.get("color")) else APP_COLOR
     given = raw.get("automations") if isinstance(raw.get("automations"), dict) else {}
     automations = {a: mode for a, mode in list(given.items())[:500] if _match(_AUTOMATION, a) and mode in ("never", "always")}
-    follow = raw["follow"] if isinstance(raw.get("follow"), dict) else {}
-    return {"types": types, "rooms": rooms, "links": links, "persons": persons, "settings": settings, "automations": automations,
-            "follow": {"on": follow.get("on") is True, "rule": _rule(follow.get("rule"))}}
+    return {"types": types, "zones": zones, "rooms": rooms, "links": links, "persons": persons, "settings": settings, "automations": automations,
+            "follow": _follow(raw.get("follow"))}

@@ -17,7 +17,7 @@ from aiohttp import web
 
 from areas import finder, lamp_likeness
 from engine import Engine
-from entities import Entities, slug
+from entities import Entities
 from follow import Follow
 from guard import Guard
 from ha import CommandError, HomeAssistant
@@ -25,9 +25,11 @@ from learnjob import LearnJob
 from livetest import LiveSpeakers, LiveTest
 from model import COLORS, PROFILE_SCALE, PROFILES, ROOM_TYPES, ConfigError, default_config, normalize, suggested_days
 from power import PowerCheck, is_power, sensor_of
+from scope import scoped
 from shutters import RealShutters, VirtualShutters, usable
 from speakers import RealSpeakers, playable
 from sun import elevation
+from switches import Switch, Zones
 from texts import LANGUAGES, texts
 
 LOG = logging.getLogger("main")
@@ -104,65 +106,6 @@ class RealLamps:
         self.app.save_state()
 
 
-class Switch:
-    """An input_boolean in Home Assistant that switches a part of the app."""
-
-    def __init__(self, app, prefix, name):
-        self.app, self.name, self.label = app, name, "switch_" + (prefix.strip("_") or "main")
-        self.key_on, self.key_helper = f"{prefix}enabled", f"{prefix}helper"
-        self.on = bool(app.state.get(self.key_on))
-        self.helper = None        # entity_id
-        self.wish = None          # switched while there was no helper to pass it on to
-        self.needed = lambda: True
-
-    async def find(self):
-        """Find or create the helper."""
-        ha, state = self.app.ha, self.app.state
-        items = await ha.call("input_boolean/list")
-        item = state.get(self.key_helper)
-        known = {i["id"] for i in items}
-        if item not in known and slug(self.name) in known:      # from an earlier installation of the app
-            item = state[self.key_helper] = slug(self.name)
-            self.app.save_state()
-        if item not in known:
-            # The first name decides the entity_id, the second one is only the label.
-            created = await ha.call("input_boolean/create", name=self.name, icon="mdi:ghost")
-            item = state[self.key_helper] = created["id"]
-            self.app.save_state()
-            label = self.app.texts[self.label]
-            if label != self.name:
-                await ha.call("input_boolean/update", input_boolean_id=item, name=label, icon="mdi:ghost")
-        registry = await ha.call("config/entity_registry/list")
-        self.helper = next((e["entity_id"] for e in registry
-                            if e["platform"] == "input_boolean" and e["unique_id"] == item), f"input_boolean.{item}")
-        LOG.info("Switch entity: %s", self.helper)
-        if self.wish is not None:
-            await self.switch(self.wish)
-        else:
-            self.follow()
-
-    def follow(self):
-        current = self.app.ha.on(self.helper)
-        if current is not None:
-            self.set(current)
-
-    def set(self, on):
-        if on != self.on:
-            LOG.info("%s %s", self.name, "on" if on else "off")
-            self.on = on
-            self.app.save_state()
-            self.app.wake.set()
-
-    async def switch(self, on):
-        if self.helper and self.app.ha.connected:
-            await self.app.ha.call("call_service", domain="input_boolean",
-                                   service="turn_on" if on else "turn_off", target={"entity_id": self.helper})
-            self.wish = None
-        else:
-            self.wish = on
-        self.set(on)
-
-
 class PreviewLamps(dict):
     def set(self, entity, on):
         self[entity] = on
@@ -181,13 +124,17 @@ class App:
         self.shutters.needed = lambda: any(r["covers"] for r in self.config["rooms"])
         self.music = Switch(self, "music_", "Home Ghosts Music")
         self.music.needed = lambda: any(r["speaker"] and r["music"] for r in self.config["rooms"])
-        self.switches = (self.main, self.shutters, self.music)
+        self.tasks = set()
+        self.wake = asyncio.Event()
+        self.zones = None
         if not self.state.get("main_switch"):          # before 0.16 every module ran by itself
             self.state["main_switch"] = True
             if not self.main.on and any(s.on and s.needed() for s in self.switches):
                 self.config["settings"]["module_lamps"] = False
                 self._store("config.json", self.config)
                 self.main.on = self.main.wish = True
+        self.zones = Zones(self)
+        self.scope = (None, None)          # what takes part at the moment, see current()
         self.guard = None
         self.ha = HomeAssistant(url, token, self.ha_ready, self.ha_state, lambda *event: self.guard.triggered(*event))
         self.lamps, self.covers, self.speakers = RealLamps(self), RealShutters(self), RealSpeakers(self)
@@ -195,7 +142,7 @@ class App:
         self.power = PowerCheck(self)
         self.entities = Entities(self, url, token)
         self.lit = False          # the simulation has been in charge of the lamps
-        self.engine = self.preview = None
+        self.engine = self.preview = self.simulated = None
         self.learn = LearnJob(self)
         self.livetest = LiveTest(self)
         self.follow = Follow(self)
@@ -203,8 +150,6 @@ class App:
         self.preview_idle = 0
         self.tz, self.lat, self.lon, self.language = ZoneInfo("UTC"), 50.0, 10.0, "en"
         self.clients = set()
-        self.tasks = set()
-        self.wake = asyncio.Event()
         self.helper_lock = asyncio.Lock()
 
     @property
@@ -243,9 +188,25 @@ class App:
         tmp.replace(self.data / name)
 
     @property
+    def switches(self):
+        return (self.main, self.shutters, self.music, *(self.zones.switches.values() if self.zones else ()))
+
+    def current(self):
+        """The setup without the zones that are off."""
+        key = self.rev, self.zones.on
+        if self.scope[0] != key:
+            self.scope = key, scoped(self.config, self.zones.on)
+        return self.scope[1]
+
+    @property
+    def active(self):
+        """Whether anything is to be simulated: the main switch is on, and with zones at least one of them."""
+        return self.main.on and (self.zones.on is None or bool(self.zones.on))
+
+    @property
     def enabled(self):
         """Whether the simulation is in charge of the lamps."""
-        return self.main.on and self.config["settings"]["module_lamps"]
+        return self.active and self.config["settings"]["module_lamps"]
 
     @property
     def helper(self):
@@ -254,7 +215,7 @@ class App:
     @property
     def moving(self):
         """Whether the shutter module is at work."""
-        return self.main.on and self.shutters.on and self.shutters.needed()
+        return self.active and self.shutters.on and self.shutters.needed()
 
     @property
     def running(self):
@@ -263,7 +224,7 @@ class App:
     @property
     def sounding(self):
         """Whether the music module is at work."""
-        return self.main.on and self.music.on and self.music.needed()
+        return self.active and self.music.on and self.music.needed()
 
     def save_state(self):
         self.state.update({s.key_on: s.on for s in self.switches}, owned=sorted(self.lamps.owned), watts=self.power.usual, power_delays=self.power.delays, no_reaction=self.power.failed)
@@ -283,7 +244,9 @@ class App:
             LOG.warning("Unknown time zone %s, using UTC", config.get("time_zone"))
         self.lat, self.lon = config.get("latitude") or 0.0, config.get("longitude") or 0.0
         self.language = (config.get("language") or "en")[:2]
-        self.engine = self.main.helper = self.shutters.helper = self.music.helper = None
+        self.engine = None
+        for switch in self.switches:
+            switch.helper = None
         self.speakers.user = self.ha.user
         self.entities.reset()
         self.power.open.clear()
@@ -315,7 +278,7 @@ class App:
         elif entity.startswith("media_player."):
             self.speakers.changed(entity, state)
         elif entity.startswith("cover."):
-            if state and self.moving and state["state"] in ("opening", "closing", "open", "closed") and any(entity in r["covers"] for r in self.config["rooms"]):
+            if state and self.moving and state["state"] in ("opening", "closing", "open", "closed") and any(entity in r["covers"] for r in self.current()["rooms"]):
                 self.guard.cover_moved(entity, state)
         elif entity in self.lamps.wanted or entity in self.lamps.owned:
             if self.enabled and self.engine and state and state["state"] == "off" and self.lamps.wanted.get(entity, [True])[0] \
@@ -376,6 +339,7 @@ class App:
             now = time.time()
             try:
                 self.follow.check(now)
+                self.zones.check(now)
                 self._drive(now)
                 self.entities.check(now)
                 if self.preview:
@@ -409,6 +373,9 @@ class App:
         if not self.enabled and (self.lit or self.lamps.owned - set(self.lamps.wanted)):
             self.lit, self.engine = False, None
             self.lamps.release()
+        config = self.current()
+        if self.enabled:                   # lamps of zones that have been switched off
+            self.lamps.release(self.lamps.owned - set(self.lamps.wanted) - {l["entity_id"] for r in config["rooms"] for l in r["lamps"]})
         if not self.running:
             if self.engine:
                 self.speakers.release()
@@ -418,7 +385,11 @@ class App:
             # Shutters without light: the people are needed all the same, their lamps are not real.
             self.lit = self.enabled
             self.speakers.release()
-            self.engine = Engine(self.config, self.lamps if self.enabled else PreviewLamps(), self.tz, self.lat, self.lon, now, covers=self.covers, speakers=self.speakers)
+            self.simulated = config
+            self.engine = Engine(config, self.lamps if self.enabled else PreviewLamps(), self.tz, self.lat, self.lon, now, covers=self.covers, speakers=self.speakers)
+        if self.simulated is not config:   # a zone has been switched on or off
+            self.simulated = config
+            self.engine.update_config(config, now)
         self.engine.shutters.active, self.engine.music.active = self.moving, self.sounding
         self.engine.step(now)
 
@@ -464,7 +435,7 @@ class App:
         if day is not None:
             now += timedelta(days=(day - now.weekday()) % 7)
         self.preview_speed, self.preview_idle = speed, 0
-        self.preview = Engine(self.config, PreviewLamps(), self.tz, self.lat, self.lon,
+        self.preview = Engine(scoped(self.config), PreviewLamps(), self.tz, self.lat, self.lon,
                               now.timestamp(), random.Random(), VirtualShutters(
                                   now.hour < 12 and elevation(now.timestamp(), self.lat, self.lon) < self.config["settings"]["shutter_sun"],
                                   self.covers.adjustable), LiveSpeakers())
@@ -478,10 +449,12 @@ class App:
         after = {l["entity_id"] for r in config["rooms"] for l in r["lamps"]}
         self._store("config.json", config)
         self.config, self.rev = config, self.rev + 1
+        self.zones.sync()
         if self.engine:
-            self.engine.update_config(config, time.time())
+            self.simulated = self.current()
+            self.engine.update_config(self.simulated, time.time())
         if self.preview:
-            self.preview.update_config(config, self.preview.now)
+            self.preview.update_config(scoped(config), self.preview.now)
         self.lamps.release(before - after)
         if self.ha.connected and self._missing():
             self.spawn(self._retry_helper())
@@ -493,7 +466,7 @@ class App:
         on = self.preview.lamps.get if self.preview else self.ha.on
         closed = self.preview.shutters.covers.get if self.preview else self.covers.get       # percent
         return {
-            "enabled": self.main.on, "connected": self.ha.connected, "helper": self.helper,
+            "enabled": self.main.on, "zones": self.zones.live(), "connected": self.ha.connected, "helper": self.helper,
             "preview": self.preview_speed if self.preview else None, "live": self.livetest.on, "restoring": self.livetest.ending is not None, "rev": self.rev, "learn": self.learn.status(),
             "on": [e for e in lamps if on(e)],
             "no_reaction": self.power.failed,
@@ -543,12 +516,13 @@ class App:
     async def post_switch(self, request):
         body = await self._json(request)
         on, part = body.get("on"), body.get("part", "main")
-        if part not in ("main", "shutters", "music"):
+        switch = getattr(self, part) if part in ("main", "shutters", "music") else self.zones.switches.get(part.removeprefix("zone:")) if isinstance(part, str) else None
+        if not switch:
             raise web.HTTPBadRequest(text="unknown part")
         if not isinstance(on, bool):
             raise web.HTTPBadRequest(text="on must be true or false")
         try:
-            await getattr(self, part).switch(on)
+            await switch.switch(on)
         except (CommandError, ConnectionError, asyncio.TimeoutError) as err:
             return web.json_response({"error": str(err) or type(err).__name__}, status=502)
         return web.json_response({"on": on})

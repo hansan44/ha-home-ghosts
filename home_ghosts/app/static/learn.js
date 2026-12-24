@@ -40,14 +40,15 @@ function drawLearn() {
 function learnSetup() {
   const { oldest, today, trackers } = learnInfo;
   if (!learnForm || learnForm.today !== today) {
-    learnForm = { today, from: [oldest ?? isoDay(today, -9), isoDay(today, -27)].sort().at(-1), to: today, per_day: false, people: {} };
+    learnForm = { today, zone: C.zones[0]?.id ?? null, from: [oldest ?? isoDay(today, -9), isoDay(today, -27)].sort().at(-1), to: today, per_day: false, people: {} };
     for (const p of C.persons) {        // the same first name or a short form of it is a good guess
       const first = s => s.trim().toLowerCase().split(/\s+/)[0];
       const short = (a, b) => a.length > 2 && b.startsWith(a), mine = first(p.name);
       learnForm.people[p.id] = (trackers.find(x => first(x.name) === mine) ?? trackers.find(x => short(mine, first(x.name)) || short(first(x.name), mine)))?.entity_id ?? "";
     }
   }
-  const f = learnForm, days = () => Math.round((new Date(f.to) - new Date(f.from)) / 864e5) + 1;
+  if (!C.zones.some(z => z.id === learnForm.zone)) learnForm.zone = C.zones[0]?.id ?? null;
+  const f = learnForm, here = C.persons.filter(p => p.zone === f.zone || !C.zones.length), days = () => Math.round((new Date(f.to) - new Date(f.from)) / 864e5) + 1;
   const date = key => el("input", { type: "date", value: f[key], max: today, onchange: e => { if (e.target.value) { f[key] = e.target.value; if (f.from > f.to) f[key === "from" ? "to" : "from"] = f[key]; } drawLearn(); } });
   const quick = [[7, "learn_1w"], [14, "learn_2w"], [28, "learn_4w"]].filter(([n]) => !oldest || isoDay(today, 1 - n) > oldest).map(([n, key]) => [isoDay(today, 1 - n), key]);
   if (oldest) quick.push([[oldest, isoDay(today, -182)].sort().at(-1), "learn_all"]);
@@ -57,21 +58,22 @@ function learnSetup() {
   return [
     ...hints,
     el("p", { textContent: t("learn_intro") }),
+    C.zones.length ? field(t("learn_zone"), select(C.zones.map(z => [z.id, z.name]), f.zone, v => { f.zone = v; drawLearn(); }), t("learn_zone_h")) : null,
     el("h3", { textContent: t("learn_period") }),
     el("div", { className: "row" }, field(t("learn_from"), date("from")), field(t("learn_to"), date("to"))),
     el("div", { className: "chips" }, ...quick.map(([from, key]) => el("button", { textContent: t(key), "aria-pressed": f.from === from && f.to === today, onclick: () => { f.from = from; f.to = today; drawLearn(); } }))),
     el("p", { className: "hint", textContent: `${known} ${oldest && isoDay(today, -20) < oldest ? t("learn_keep") : ""}` }),
     el("p", { className: "hint", textContent: t("learn_which") }),
-    trackers.length && C.persons.length ? el("h3", { textContent: t("learn_people") }) : null,
+    trackers.length && here.length ? el("h3", { textContent: t("learn_people") }) : null,
     trackers.length ? el("p", { className: "hint", textContent: t("learn_people_h") }) : null,
-    ...(trackers.length ? C.persons.map(p => field(p.name, select([["", t("learn_nobody")], ...trackers.map(x => [x.entity_id, x.name])], f.people[p.id] ?? "", v => { f.people[p.id] = v; }))) : []),
+    ...(trackers.length ? here.map(p => field(p.name, select([["", t("learn_nobody")], ...trackers.map(x => [x.entity_id, x.name])], f.people[p.id] ?? "", v => { f.people[p.id] = v; }))) : []),
     el("label", { className: "check" }, el("input", { type: "checkbox", checked: f.per_day, onchange: e => { f.per_day = e.target.checked; } }),
       el("span", {}, t("learn_per_day"), el("span", { className: "hint", textContent: t("learn_per_day_h") }))),
     el("div", { className: "learn-buttons" },
-      el("button", { className: "primary", textContent: t("learn_start"), disabled: !oldest || !C.persons.length || f.to < oldest || days() > 183, onclick: async e => {
+      el("button", { className: "primary", textContent: t("learn_start"), disabled: !oldest || !here.length || f.to < oldest || days() > 183, onclick: async e => {
         e.target.disabled = true;
         try {
-          await api("POST", "learn", { from: f.from, to: f.to, per_day: f.per_day, people: Object.fromEntries(Object.entries(f.people).filter(([id, v]) => v && C.persons.some(p => p.id === id))) });
+          await api("POST", "learn", { from: f.from, to: f.to, per_day: f.per_day, zone: f.zone, people: Object.fromEntries(Object.entries(f.people).filter(([id, v]) => v && here.some(p => p.id === id))) });
           await refreshLearn();
         } catch (err) { toast(t("failed", { e: err.message })); e.target.disabled = false; }
       } }),

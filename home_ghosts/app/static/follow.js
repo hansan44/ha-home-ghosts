@@ -1,20 +1,23 @@
 "use strict";
-/* The main switch follows other entities of Home Assistant. Shares the helpers of app.js. */
+/* The main switch, or that of a zone, follows other entities of Home Assistant. Shares the helpers of app.js. */
 let allEntities = null, adding = null;       // adding: the group that gets a new condition
 
 const stateName = s => L.states[s] ?? s;
-function followSettings() {
-  const f = C.follow, box = el("div");
+const followSettings = () => [el("h3", { textContent: t("follow") }), el("p", { className: "hint", textContent: t("follow_h") }), ...followEditor(C.follow, "")];
+/** f: { on, rule } of the main switch or, with its id, of a zone. */
+function followEditor(f, zone) {
+  const box = el("div", { className: "follow" });
+  box.dataset.zone = zone;
   const redraw = () => {
     box.replaceChildren(
       el("label", { className: "check" }, el("input", { type: "checkbox", checked: f.on, onchange: e => { f.on = e.target.checked; changed(); liveFollow(); } }),
         el("span", {}, t("follow_on"), el("span", { className: "hint", textContent: t("follow_on_h") }))),
-      ruleGroup(f.rule, "", null, redraw), el("p", { className: "follow-result", id: "follow-result" }));
+      ruleGroup(f.rule, "", null, redraw), el("p", { className: "follow-result" }));
     liveFollow();
   };
   redraw();
   if (!allEntities) api("GET", "entities").then(list => { allEntities = list; if (box.isConnected) redraw(); }).catch(e => toast(t("failed", { e: e.message })));
-  return [el("h3", { textContent: t("follow") }), el("p", { className: "hint", textContent: t("follow_h") }), box];
+  return [box];
 }
 const mark = position => { const m = el("span", { className: "met" }); m.dataset.part = position; return m; };
 
@@ -77,13 +80,16 @@ function entityPicker(done, cancel) {
 }
 /** Called with every live message: what is met at the moment. */
 function liveFollow() {
-  const line = $("follow-result");
-  if (!line) return;
-  document.querySelectorAll(".met").forEach(m => {
-    const met = live.follow.parts[m.dataset.part] ?? null, about = t(met === null ? "met_unknown" : met ? "met_yes" : "met_no");
+  for (const box of document.querySelectorAll(".follow")) showFollow(box, box.dataset.zone ? zoneOf(box.dataset.zone)?.follow : C.follow, box.dataset.zone ? live.zones[box.dataset.zone]?.follow : live.follow);
+}
+function showFollow(box, setup, now) {
+  if (!setup || !now) return;
+  const line = box.querySelector(".follow-result");
+  box.querySelectorAll(".met").forEach(m => {
+    const met = now.parts[m.dataset.part] ?? null, about = t(met === null ? "met_unknown" : met ? "met_yes" : "met_no");
     m.className = `met ${met === null ? "unknown" : met ? "yes" : "no"}`; m.textContent = met === null ? "?" : met ? "✓" : "–";
     if (m.title !== about) { m.title = about; m.setAttribute("aria-label", about); }
   });
-  const result = live.follow.result;
-  line.textContent = C.follow.rule.items.length ? t(result === null ? "follow_unknown" : C.follow.on ? result ? "follow_yes" : "follow_no" : result ? "follow_would_yes" : "follow_would_no") : "";
+  const result = now.result;
+  line.textContent = setup.rule.items.length ? t((box.dataset.zone ? "zone_" : "") + (result === null ? "follow_unknown" : setup.on ? result ? "follow_yes" : "follow_no" : result ? "follow_would_yes" : "follow_would_no")) : "";
 }
