@@ -307,6 +307,14 @@ function fit() {
   view = { k, x: (cw - w * k) / 2 - x0 * k, y: (ch - h * k) / 2 - y0 * k };
   applyView();
 }
+// If a tile outside the visible part gets the focus, the browser scrolls. Everything else counts on the view only.
+$("canvas").addEventListener("scroll", e => {
+  const { scrollLeft, scrollTop } = e.target;
+  if (!scrollLeft && !scrollTop) return;
+  view.x -= scrollLeft; view.y -= scrollTop;
+  e.target.scrollTo(0, 0);
+  applyView();
+});
 const pointers = new Map();
 function local(e) { const b = $("canvas").getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; }
 const snap = v => Math.round(v / GRID) * GRID;

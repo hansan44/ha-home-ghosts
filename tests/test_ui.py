@@ -160,6 +160,24 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
                         await page.evaluate("i => { picked.key = i ? 'curve' : 'stay'; renderPanel(); document.querySelectorAll('details').forEach(d => d.open = true); }", i)
             await page.close()
 
+    async def test_tab_to_a_room_outside_the_visible_part(self):
+        config = json.loads(json.dumps(self.app.config))
+        config["rooms"][0].update(x=0, y=0)
+        config["rooms"][1].update(x=3000, y=2000)
+        config["rooms"][2].update(x=100, y=300)
+        self.app.set_config(normalize(config))
+        page = await self.open()
+        await page.evaluate("view = { x: 40, y: 40, k: 1 }; applyView(); roomNode('a').focus()")
+        place = lambda: page.evaluate("""() => { const c = $("canvas"), a = c.getBoundingClientRect(), b = document.activeElement.getBoundingClientRect();
+            return [document.activeElement.dataset.id, c.scrollLeft, c.scrollTop, Math.round(b.left - a.left - c.clientLeft - document.activeElement.offsetLeft * view.k - view.x),
+                    Math.round(b.top - a.top - c.clientTop - document.activeElement.offsetTop * view.k - view.y), b.left > a.left - 1 && b.right < a.right + 1 && b.top > a.top - 1 && b.bottom < a.bottom + 1]; }""")
+        self.assertEqual(await place(), ["a", 0, 0, 0, 0, True])
+        await page.keyboard.press("Tab")
+        await page.wait_for_timeout(200)
+        self.assertEqual(await place(), ["b", 0, 0, 0, 0, True])
+        await page.evaluate("zoom(1.25)")                              # around the middle, so it stays where it is
+        self.assertEqual((await place())[1:5], [0, 0, 0, 0])
+
     async def rename(self, page, name):
         await page.evaluate("name => { C.rooms[0].name = name; changed(); }", name)
 
