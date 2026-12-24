@@ -557,6 +557,8 @@ class App:
         if self.preview:
             self.preview.update_config(self.plan(), self.preview.now)
         self.lamps.release(before - after)
+        if self.ha.connected:
+            self.presence.look()
         if self.ha.connected and self._missing():
             self.spawn(self._retry_helper())
 

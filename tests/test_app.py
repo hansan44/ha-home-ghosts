@@ -290,6 +290,19 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.app.presence.hands, {"light.stehlampe"})
         self.assertEqual(self.app._load("state.json")["hands"], ["light.stehlampe"])
 
+    async def test_first_time_by_hand_after_the_start(self):
+        await self.respecting_hands()
+        await self.stop()
+        await self.launch()
+        await until(lambda: self.app.engine is not None)
+        await self.ha.set("light.stehlampe", "on", "a", "anna")
+        await until(lambda: self.app.presence.hands == {"light.stehlampe"}, 2)
+        config = json.loads(json.dumps(self.app.config))
+        config["rooms"][0]["lamps"].append({"entity_id": "light.vitrine"})               # the same for a new one
+        self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+        await self.ha.set("light.vitrine", "on", "b", "anna")
+        await until(lambda: "light.vitrine" in self.app.presence.hands, 2)
+
     async def test_darkness_sensor(self):
         await self.configure()
         config = json.loads(json.dumps(self.app.config))

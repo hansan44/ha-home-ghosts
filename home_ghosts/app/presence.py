@@ -49,7 +49,8 @@ class Presence:
         self.app.save_state()
 
     def look(self):
-        """How the lamps are now, after connecting: what happened before is not known."""
+        """How the lamps are now, after connecting or a change of the setup: what happened before is not known."""
+        self.lit = {e: self.ha.on(e) for e in self.app.power.lamps}
         gone = {e for e in self.hands if self.ha.on(e) is False}
         if gone:
             self.hands -= gone
