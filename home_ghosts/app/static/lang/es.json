@@ -381,6 +381,7 @@
   "zone_rules": "Oscuridad y horarios de esta zona",
   "st_window": "En marcha, sin lámparas a esta hora",
   "l_off_window": "Fin del horario de lámparas, luz apagada: {room}",
+  "l_off_cut": "Separada de las demás habitaciones, luz apagada: {room}",
   "entity_none": "todavía no disponible",
   "no_log": "Todavía no ha pasado nada. Activa la simulación o inicia la vista previa.",
   "l_enter": "{person} entra: {room}",

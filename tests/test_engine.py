@@ -586,6 +586,41 @@ class EngineTest(unittest.TestCase):
                     "persons": cfg["persons"][:rng.randint(0, 2)]}), now)
         run(cfg, days=2, each=change)
 
+    def test_light_in_a_room_that_is_cut_off(self):
+        cfg = flat(2)
+        cut = normalize({**cfg, "links": [l for l in cfg["links"] if l["b"] not in ("living", "office")]})
+        state = {"kept": 0}
+
+        def each(e, lamps, now):
+            lit = {r for r in ("living", "kitchen", "office") if e._lit(r)}
+            if "at" not in state:
+                if not lit and e.dark and not {p.room for p in e.people.values()} & {"living", "kitchen", "office"}:
+                    lamps["light.living_0"] = lamps["light.office_0"] = lamps["light.kitchen_1"] = True
+                    state["at"], state["events"] = now, len(lamps.events)
+                    e.occupied = frozenset(["living"])               # a real person looks after the light there
+                    e.update_config(cut, now)
+                    e.occupied = frozenset()
+                    self.assertEqual({n["room"] for n in e.log if n["code"] == "off_cut"}, {"kitchen", "office"})
+            elif now > state["at"] + 200:
+                self.assertFalse(e._lit("office") or e._lit("kitchen"))
+                state["kept"] += e._lit("living")
+        e, lamps = run(cfg, days=2, each=each)
+        self.assertTrue(state["kept"])
+        self.assertGreater(len(lamps.events), state["events"] + 20)      # life goes on in the other rooms
+
+    def test_nobody_is_left(self):
+        cfg = flat(2, forget_percent=100)
+        nobody, state = normalize({**cfg, "persons": []}), {}
+
+        def each(e, lamps, now):
+            if "at" not in state and sum(map(e._lit, e.rooms)) > 2:
+                state["at"] = now
+                e.update_config(nobody, now)
+            elif now > state.get("at", now) + 200:
+                self.assertFalse(any(map(e._lit, e.rooms)))
+        run(cfg, days=1, each=each)
+        self.assertIn("at", state)
+
     def test_rooms_without_a_working_lamp_are_no_destination(self):
         cfg = flat(2, night_trip_percent=0)
         for r in cfg["rooms"]:

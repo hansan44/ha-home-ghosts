@@ -381,6 +381,7 @@
   "zone_rules": "Darkness and hours of this zone",
   "st_window": "Running, no lamps at this hour",
   "l_off_window": "Hours for lamps are over, light off: {room}",
+  "l_off_cut": "Cut off from the other rooms, light off: {room}",
   "entity_none": "not available yet",
   "no_log": "Nothing has happened yet. Switch on the simulation or start the preview.",
   "l_enter": "{person} enters {room}",

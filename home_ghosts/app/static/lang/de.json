@@ -381,6 +381,7 @@
   "zone_rules": "Dunkelheit und Zeiten dieser Zone",
   "st_window": "Läuft, Lampen haben gerade Pause",
   "l_off_window": "Zeit für Lampen vorbei, Licht aus: {room}",
+  "l_off_cut": "Von den anderen Räumen getrennt, Licht aus: {room}",
   "entity_none": "noch nicht verfügbar",
   "no_log": "Noch ist nichts passiert. Schalte die Simulation ein oder starte die Vorschau.",
   "l_enter": "{person} kommt herein: {room}",

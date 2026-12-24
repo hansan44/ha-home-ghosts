@@ -381,6 +381,7 @@
   "zone_rules": "Buio e orari di questa zona",
   "st_window": "In funzione, niente lampade a quest’ora",
   "l_off_window": "Fine dell’orario delle lampade, luce spenta: {room}",
+  "l_off_cut": "Separata dalle altre stanze, luce spenta: {room}",
   "entity_none": "non ancora disponibile",
   "no_log": "Non è ancora successo nulla. Attiva la simulazione o avvia l’anteprima.",
   "l_enter": "{person} entra: {room}",

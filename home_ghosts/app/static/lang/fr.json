@@ -381,6 +381,7 @@
   "zone_rules": "Obscurité et horaires de cette zone",
   "st_window": "En marche, pas de lampes à cette heure",
   "l_off_window": "Fin des heures d’éclairage, lumière éteinte : {room}",
+  "l_off_cut": "Séparée des autres pièces, lumière éteinte : {room}",
   "entity_none": "pas encore disponible",
   "no_log": "Il ne s’est encore rien passé. Activez la simulation ou lancez l’aperçu.",
   "l_enter": "{person} entre : {room}",

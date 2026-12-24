@@ -85,6 +85,7 @@ class Engine:
 
     # ---------------------------------------------------------------- setup
     def update_config(self, cfg, now):
+        reach = self._reach()
         self.settings = cfg["settings"]
         self.rooms = {r["id"]: r for r in cfg["rooms"]}
         self.kinds = {r["id"]: kinds(r) for r in cfg["rooms"]}
@@ -128,6 +129,20 @@ class Engine:
                 p = Person(c)
                 p.own, p.area = own, area
                 self.people[p.id] = self._place(p, now)
+        for room in reach - self._reach():        # nobody can come and switch off the light any more
+            if room in self.rooms and room not in self.occupied and self._lit(room):
+                self._all_off(room, now)
+                self._note(now, "off_cut", None, room)
+
+    def _reach(self):
+        """Rooms somebody can get to, as soon as no real people are in the way."""
+        return {r for p in self.people.values() for r in self._distances(p.room, p, frozenset())}
+
+    def _all_off(self, room, now):
+        """Nobody is there to do it, so not all rooms at the same moment."""
+        for lamp in self._burning(room):
+            self.pending[lamp["entity_id"]] = (now + self.rng.uniform(0, 3 * MIN), False)
+        self.forgotten.pop(room, None)
 
     def _land(self, c):
         """Rooms of the zone of a person, and all that they may enter. Shared rooms belong to each of their zones."""
@@ -259,9 +274,7 @@ class Engine:
                 p.recheck = now + self.rng.uniform(0, 15 * MIN)
         for room in self.rooms:
             if not self._open(room) and changed.intersection(self._zones_of(room)) and self._lit(room) and room not in self.occupied:
-                for lamp in self._burning(room):
-                    self.pending[lamp["entity_id"]] = (now + self.rng.uniform(0, 3 * MIN), False)
-                self.forgotten.pop(room, None)
+                self._all_off(room, now)
                 self._note(now, "off_window", None, room)
 
     def _is_dark(self, now):
@@ -271,15 +284,15 @@ class Engine:
         return self._dark
 
     # ---------------------------------------------------------------- rooms
-    def _distances(self, start, p):
+    def _distances(self, start, p, closed=None):
         """Breadth-first search: room -> predecessor for everything this person can reach."""
-        prev, todo = {start: None}, deque([start])
+        prev, todo, closed = {start: None}, deque([start]), self.occupied if closed is None else closed
         while todo:
             room = todo.popleft()
             if room != start and self.rooms[room]["type"] == "door":
                 continue          # no short cut through the front door
             for n in self.neighbours[room]:
-                if n not in prev and n in p.area and n not in self.occupied:
+                if n not in prev and n in p.area and n not in closed:
                     prev[n] = room
                     todo.append(n)
         return prev
