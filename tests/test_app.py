@@ -734,6 +734,23 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
                 await self.stop()
         await self.launch()
 
+    async def test_helpers_with_special_letters_are_found_again(self):
+        config = {**ROOMS, "zones": [{"id": "z1", "name": "Küche"}, {"id": "z2", "name": "Straße 1/Süd"}, {"id": "z3", "name": "Kuche"}]}
+        ids = ["home_ghosts", "home_ghosts_kuche", "home_ghosts_strasse_1_sud", "home_ghosts_kuche_2"]
+        for again in (False, True):
+            if again:                                                          # the app is installed anew, the helpers are still there
+                await self.stop()
+                for file in os.listdir(self.dir.name):
+                    os.remove(os.path.join(self.dir.name, file))
+                await self.launch()
+            await until(lambda: self.app.helper)
+            self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+            await until(lambda: all(s.helper for s in self.app.zones.switches.values()))
+            self.assertEqual([h["id"] for h in self.ha.helpers], ids)
+            self.assertEqual([s.helper for s in self.app.zones.switches.values()], [f"input_boolean.{i}" for i in ids[1:]])
+        made = [(await (await self.http.post("/api/lamp_switch", json={"lamp": "light.kueche"})).json())["entity"] for _ in range(3)]
+        self.assertEqual((set(made), len(self.ha.helpers)), ({"input_boolean.home_ghosts_kuchenlicht"}, 5))
+
     async def test_lamp_that_does_not_react(self):
         await self.configure()
         self.ha.states["sensor.watt"] = {"entity_id": "sensor.watt", "state": "0.0", "attributes": {"device_class": "power", "unit_of_measurement": "W"}}

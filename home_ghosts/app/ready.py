@@ -7,7 +7,7 @@ import asyncio
 import logging
 import time
 
-from entities import slug
+from entities import helper_id
 from ha import CommandError
 
 LOG = logging.getLogger("ready")
@@ -49,11 +49,11 @@ class Ready:
         """A switch that tells whether a lamp is set up. Returns its entity_id."""
         ha, name = self.app.ha, self.app.name_of(lamp)
         used = {l["enabled"]: l["entity_id"] for r in self.app.config["rooms"] for l in r["lamps"]}
-        taken = {slug(s.name) for s in self.app.switches} | {i for e, i in self.made.items() if used.get(e, self.owner.get(e)) != lamp}       # another lamp of the same name
+        taken = {helper_id(s.name) for s in self.app.switches} | {i for e, i in self.made.items() if used.get(e, self.owner.get(e)) != lamp}       # another lamp of the same name
         wanted, number = f"Home Ghosts {name}", 2
-        while slug(wanted) in taken:
+        while helper_id(wanted) in taken:
             wanted, number = f"Home Ghosts {name} {number}", number + 1
-        found = next((i["id"] for i in await ha.call("input_boolean/list") if i["id"] == slug(wanted)), None)
+        found = next((i["id"] for i in await ha.call("input_boolean/list") if i["id"] == helper_id(wanted)), None)
         item = found or (await ha.call("input_boolean/create", name=wanted, icon="mdi:floor-lamp"))["id"]
         if not found:
             await ha.call("input_boolean/update", input_boolean_id=item, name=self.app.texts["switch_lamp"].format(name=name), icon="mdi:floor-lamp")

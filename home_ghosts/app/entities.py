@@ -24,6 +24,14 @@ def slug(name):
     return re.sub(r"[^a-z0-9]+", "_", unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()).strip("_")
 
 
+LETTERS = str.maketrans({"ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i"})
+
+
+def helper_id(name):
+    """The id Home Assistant gives a new helper of this name. Unlike in the names of our sensors, ü becomes u there, not ue."""
+    return re.sub(r"[^a-z0-9]+", "_", unicodedata.normalize("NFKD", name.lower().translate(LETTERS)).encode("ascii", "ignore").decode()).strip("_")
+
+
 def describe(app):
     """{entity_id: (state, attributes)} as they should be now."""
     t = app.texts

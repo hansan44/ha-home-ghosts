@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from entities import slug
+from entities import helper_id
 from follow import Follow
 from ha import CommandError
 
@@ -30,12 +30,12 @@ class Switch:
         items = await ha.call("input_boolean/list")
         item = state.get(self.key_helper)
         known = {i["id"] for i in items}
-        taken = {state.get(s.key_helper) for s in self.app.switches if s is not self} | {slug(s.name) for s in self.app.switches if s is not self and not s.default}
+        taken = {state.get(s.key_helper) for s in self.app.switches if s is not self} | {helper_id(s.name) for s in self.app.switches if s is not self and not s.default}
         name, number = self.name, 2
-        while slug(name) in taken:              # two zones with the same name, or one called "Music"
+        while helper_id(name) in taken:              # two zones with the same name, or one called "Music"
             name, number = f"{self.name} {number}", number + 1
-        if item not in known and slug(name) in known:           # from an earlier installation of the app
-            item = state[self.key_helper] = slug(name)
+        if item not in known and helper_id(name) in known:           # from an earlier installation of the app
+            item = state[self.key_helper] = helper_id(name)
             self.app.save_state()
         if item not in known:
             # The first name decides the entity_id, the second one is only the label.

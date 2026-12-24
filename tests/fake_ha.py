@@ -1,7 +1,9 @@
 """A tiny fake Home Assistant for development: python tests/fake_ha.py [port]"""
 import asyncio
 import json
+import re
 import sys
+import unicodedata
 from datetime import datetime
 
 from aiohttp import WSMsgType, web
@@ -102,7 +104,10 @@ class FakeHA:
         elif kind == "input_boolean/list":
             return self.helpers
         elif kind == "input_boolean/create":
-            slug = m["name"].lower().replace(" ", "_")
+            # Like the real one: "Küche" becomes "kuche", and the second one "kuche_2".
+            slug = first = re.sub(r"[^a-z0-9]+", "_", "".join(c for c in unicodedata.normalize("NFKD", m["name"].lower().replace("ß", "ss")) if not unicodedata.combining(c))).strip("_")
+            while any(h["id"] == slug for h in self.helpers):
+                slug = f"{first}_{int(slug[len(first) + 1:] or 1) + 1}"
             item = {"id": slug, "name": m["name"], "entity_id": f"input_boolean.{slug}"}
             self.helpers.append(item)
             await self.set(item["entity_id"], "off")
