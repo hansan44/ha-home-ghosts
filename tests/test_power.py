@@ -210,7 +210,14 @@ class PowerTest(unittest.TestCase):
                   "switch.tv": {"state": "off"}, "sensor.tv_power": sensor(0), "sensor.tv_box_power": sensor(0), "light.lamp": {"state": "off"}, "sensor.lamp_power": sensor(0)}
         self.assertEqual(sensor_of("switch.desk", states, {}), "sensor.desk_power")
         self.assertEqual(sensor_of("light.lamp", states, {"light.lamp": {"device_id": "x"}}), "sensor.lamp_power")
-        self.assertIsNone(sensor_of("switch.tv", states, {}))
+        self.assertEqual(sensor_of("switch.tv", states, {}), "sensor.tv_power")                         # the box is something else
+
+    def test_other_devices_with_a_similar_name(self):
+        for name, own in (("fridge_power", False), ("fridge", False), ("max_power", False), ("power_strip_power", False), ("power", True), ("power_2", True), ("active_power", True), ("leistung", True), ("aktuelle_leistung", True),
+                          ("power_consumption", True), ("current_consumption", True), ("energy_power", True), ("stromverbrauch", True), ("puissance", True), ("potencia", True), ("potenza", True), ("vermogen", True), ("w", True)):
+            for entries in ({}, {"light.kitchen": {"device_id": "x"}}):
+                states = {"light.kitchen": {"state": "on"}, f"sensor.kitchen_{name}": sensor(80)}
+                self.assertEqual(sensor_of("light.kitchen", states, entries), f"sensor.kitchen_{name}" if own else None, name)
 
     def test_units(self):
         self.assertEqual([watts(s) for s in (sensor(5), sensor(0.02, "kW"), sensor("unknown"), sensor(3, "kWh", "energy"), None, {"state": "1"}, sensor("nan"))],

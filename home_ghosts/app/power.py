@@ -19,6 +19,11 @@ KNOWN = 3                     # reactions seen until the usual delay is known
 RISE = 0.3                    # watts; less than any lamp needs
 DOUBT = 2                     # failures in a row before a lamp is reported, unless it clearly uses nothing and its sensor is known to be fast
 QUICK = 120                   # seconds; a sensor that has always been faster than that is fast
+# What the name of a sensor may add to that of the lamp. Anything else is another device: light.kitchen and sensor.kitchen_fridge_power.
+MEASURES = set("""power active actual current currently instantaneous electric electrical electricity energy consumption consumed usage load measurement meter w watt watts
+    leistung wirkleistung momentanleistung leistungsaufnahme leistungsmessung aktuell aktuelle aktueller momentan momentane verbrauch stromverbrauch strom energie
+    puissance actuelle instantanee electrique consommation potencia activa instantanea electrica consumo potenza attiva attuale istantanea elettrica
+    vermogen huidig actueel verbruik stroomverbruik energieverbruik""".split())
 UNITS = {"mW": 0.001, "W": 1.0, "kW": 1000.0, "MW": 1e6}
 
 
@@ -40,10 +45,10 @@ def is_power(state):
 
 def sensor_of(entity, states, entries):
     """The power sensor that measures this lamp, or None. With several on one device the names have to tell which one.
-    Without a common device the name of the sensor has to begin with that of the lamp, e.g. switch.desk and sensor.desk_power."""
+    Without a common device the name of the sensor has to be that of the lamp and what it measures, e.g. switch.desk and sensor.desk_power."""
     device = (entries.get(entity) or {}).get("device_id")
     own = entity.partition(".")[2]
-    named = [e for e, state in states.items() if e.startswith(f"sensor.{own}_") and is_power(state)]
+    named = [e for e, state in states.items() if e.startswith(f"sensor.{own}_") and is_power(state) and all(w in MEASURES or w.isdigit() for w in e[len(f"sensor.{own}_"):].split("_"))]
     if not device:
         return named[0] if len(named) == 1 else None
     found = [e for e, entry in entries.items() if e.startswith("sensor.") and entry.get("device_id") == device and is_power(states.get(e))]
