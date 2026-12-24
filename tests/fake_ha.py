@@ -156,7 +156,9 @@ class FakeHA:
         elif kind == "call_service" and m["domain"] == "script":
             self.told.append((m["target"]["entity_id"], m["service_data"]["variables"]))
         elif kind == "call_service" and m["domain"] == "light":
-            self.dimmed.append((m["target"]["entity_id"], m["service_data"]))
+            data = m["service_data"]
+            self.dimmed.append((m["target"]["entity_id"], data))
+            self.states[m["target"]["entity_id"]]["attributes"]["brightness"] = data.get("brightness", round(data.get("brightness_pct", 100) * 2.55))
             await self.set(m["target"]["entity_id"], "on")
         elif kind == "call_service" and m["service"] == "stop_cover":
             self.calls.append((m["target"]["entity_id"], "stop"))

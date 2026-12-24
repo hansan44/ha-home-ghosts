@@ -517,7 +517,7 @@ def normalize(raw):
                 role = lamp["role"] if lamp.get("role") in ROLES else None
                 night = lamp["night"] if lamp.get("night") in NIGHT_USES and not role else None
                 # 0 is for night lights that have no other use.
-                lamps.append({"entity_id": eid, "chance": round(_num(lamp.get("chance"), 80, 0 if night == "on" else 1, 100)), "night": night,
+                lamps.append({"entity_id": eid, "chance": round(_num(lamp.get("chance"), 80, 0 if night == "on" or role == "tv" else 1, 100)), "night": night,
                               "role": role, "until": lamp["until"] if _match(_TIME, lamp.get("until")) else "23:00", "flicker": lamp.get("flicker") is not False,
                               "enabled": lamp["enabled"] if _match(_ANY_ENTITY, lamp.get("enabled")) or lamp.get("enabled") == "off" else None,        # takes part while this entity is on; None: always
                               "power": _sensors(lamp.get("power"))})

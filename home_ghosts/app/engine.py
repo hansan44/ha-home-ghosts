@@ -99,12 +99,12 @@ class Engine:
         self.forgotten = {r: t for r, t in self.forgotten.items() if r in self.rooms}
         known = {lamp["entity_id"] for r in self.rooms.values() for lamp in r["lamps"]}
         self.pending = {e: v for e, v in self.pending.items() if e in known}
-        before, self.roles = self.roles, {lamp["entity_id"]: (i, lamp["role"] or "night", 0 if lamp["role"] else lamp["chance"]) for i, r in self.rooms.items() for lamp in r["lamps"] if lamp["role"] or lamp["night"] == "on"}
+        before, self.roles = self.roles, {lamp["entity_id"]: (i, lamp["role"] or "night", 0 if lamp["role"] == "ambient" else lamp["chance"]) for i, r in self.rooms.items() for lamp in r["lamps"] if lamp["role"] or lamp["night"] == "on"}
         self.until = {lamp["entity_id"]: _evening(lamp["until"]) for r in self.rooms.values() for lamp in r["lamps"] if lamp["role"] == "ambient"}
         self.screens = {room for room, role, _ in self.roles.values() if role == "tv"}
         self.beds = self._of_type("bedroom") | {c["bedroom"] for c in cfg["persons"]}
-        # Ambient and television lights that are on already: if it is not their time, they go off.
-        self.duty = {e for e in self.duty if e in self.roles} | {e for e, (_, role, _) in self.roles.items() if role != "night" and before.get(e, (0, 0))[1] != role and self.is_on(e)}
+        # Lamps with no use besides their role that are on already: if it is not their time, they go off.
+        self.duty = {e for e in self.duty if e in self.roles} | {e for e, (_, role, chance) in self.roles.items() if role != "night" and not chance and before.get(e, (0, 0))[1] != role and self.is_on(e)}
         self.shutters.update_config()
         self.music.update_config()
         old, self.people = self.people, {}
@@ -341,7 +341,7 @@ class Engine:
     def _burning(self, room):
         """Lamps that are on, apart from night lights on duty and lamps nobody switches: those neither replace the light nor count as forgotten.
         Lamps switched on by real people are none of our business either."""
-        return [l for l in self.rooms[room]["lamps"] if not l["role"] and l["entity_id"] not in self.duty and l["entity_id"] not in self.hands and self.is_on(l["entity_id"])]
+        return [l for l in self.rooms[room]["lamps"] if (l["chance"] or not l["role"]) and l["role"] != "ambient" and l["entity_id"] not in self.duty and l["entity_id"] not in self.hands and self.is_on(l["entity_id"])]
 
     def _lit(self, room):
         return bool(self._burning(room))
@@ -365,7 +365,7 @@ class Engine:
         return any(hours and (dark or inside) for dark, hours in (self.light[z] for z in self._zones_of(room))) and not self.shutters.shaded(room)
 
     def _switch_on(self, room, now, person):
-        lamps = [l for l in self.rooms[room]["lamps"] if room not in self.occupied and l["chance"] and not l["role"] and l["entity_id"] not in self.duty and l["entity_id"] not in self.hands and self.lamps.get(l["entity_id"]) is not None]
+        lamps = [l for l in self.rooms[room]["lamps"] if room not in self.occupied and l["chance"] and l["role"] != "ambient" and l["entity_id"] not in self.duty and l["entity_id"] not in self.hands and self.lamps.get(l["entity_id"]) is not None]
         if not lamps:
             return now
         chosen = [l for l in lamps if self.rng.random() * 100 < l["chance"]]

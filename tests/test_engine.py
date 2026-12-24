@@ -263,7 +263,7 @@ class RoleTest(unittest.TestCase):
 
     def test_television(self):
         cfg, seen = flat(2, tv_percent=60), {"on": 0, "watching": 0, "wrong": 0, "someone": 0}
-        self.lamp(cfg, "living", 1, role="tv")
+        self.lamp(cfg, "living", 1, role="tv", chance=0)
         last = {"at": 0}
 
         def each(e, lamps, now):
@@ -280,6 +280,23 @@ class RoleTest(unittest.TestCase):
         self.assertGreater(seen["on"], 3600)
         self.assertEqual(seen["wrong"], 0)
         self.assertLess(seen["watching"], seen["someone"])
+
+    def test_television_light_is_an_ordinary_lamp_as_well(self):
+        cfg, seen = flat(2, tv_percent=50, forget_percent=0), {"tv": 0, "normal": 0, "alone": 0}
+        room = next(r for r in cfg["rooms"] if r["id"] == "living")
+        room["lamps"] = [{**room["lamps"][0], "role": "tv", "chance": 80}]             # the only one there
+
+        def each(e, lamps, now):
+            here = [p for p in e.people.values() if p.room == "living" and p.mode == "stay" and not p.transit]
+            if lamps["light.living_0"]:
+                watching = any(p.tv for p in here)
+                seen["tv" if watching else "normal"] += bool(here)
+                seen["alone"] += not any(p.room == "living" for p in e.people.values())
+        _, lamps = run(cfg, days=4, each=each)
+        self.assertGreater(seen["tv"], 1800)
+        self.assertGreater(seen["normal"], 1800)                   # somebody reads
+        self.assertLess(seen["alone"], 120)                        # not left on
+        self.assertEqual(normalize({"rooms": [{"id": "a", "type": "living", "lamps": [{"entity_id": "switch.tv", "role": "tv", "chance": 0}]}]})["rooms"][0]["lamps"][0]["chance"], 0)
 
     def test_roles_are_cleaned(self):
         lamps = normalize({"rooms": [{"id": "a", "type": "living", "lamps": [{"entity_id": "light.a", "role": "ambient", "night": "on", "until": "25:00"}, {"entity_id": "light.b", "role": "x", "flicker": False}]}]})["rooms"][0]["lamps"]

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.23.0
+
+- **A television light can be an ordinary lamp as well**: how often is set with the slider, as for a night light. At 0 % it is only on while somebody watches TV, which suits the plug of a television
+- After flickering, a television light gets its own brightness and colour back
+
 ## 0.22.1
 
 - The field *Check with* of a lamp is only shown while *Check whether lamps react* is on. A choice is kept, and the lamp check goes on using it

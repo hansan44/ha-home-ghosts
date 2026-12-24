@@ -322,7 +322,7 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_television_light_flickers(self):
         await self.configure()
-        self.ha.states["light.stehlampe"]["attributes"].update(supported_color_modes=["color_temp", "xy"])
+        self.ha.states["light.stehlampe"]["attributes"].update(supported_color_modes=["color_temp", "xy"], color_mode="color_temp", color_temp_kelvin=2700, brightness=230)
         await self.ha.set("light.stehlampe", "off")
         config = json.loads(json.dumps(self.app.config))
         config["rooms"][0]["lamps"][0]["role"] = "tv"
@@ -336,6 +336,19 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(35 <= d["brightness_pct"] <= 75 and len(d["hs_color"]) == 2 for _, d in self.ha.dimmed))
         await self.ha.set("input_boolean.home_ghosts", "off")
         await until(lambda: self.lamp("light.stehlampe") == "off" and not self.app.flicker.next)
+        own = {"brightness": 230, "color_temp_kelvin": 2700, "transition": 1}
+        self.assertEqual(self.app.state["flicker"]["light.stehlampe"]["look"], {k: own[k] for k in ("brightness", "color_temp_kelvin")})
+        self.assertNotIn(own, [d for _, d in self.ha.dimmed])                  # it is off: later
+        with mock.patch("flicker.SETTLE", 0):
+            await self.ha.set("light.stehlampe", "on")
+            await until(lambda: self.ha.dimmed[-1][1] == own)
+            self.assertEqual(self.app.flicker.before, {})
+            # Somebody has chosen another brightness: that one stays.
+            count = len(self.ha.dimmed)
+            self.app.flicker.before["light.stehlampe"] = {"look": {"brightness": 100}, "told": 90, "at": 0}
+            await until(lambda: not self.app.flicker.before)
+            self.assertEqual(len(self.ha.dimmed), count)
+        await self.ha.set("light.stehlampe", "off")
         boot = await (await self.http.get("/api/bootstrap")).json()
         self.assertEqual({e["entity_id"]: e["dim"] for e in boot["entities"] if e["entity_id"] in ("light.stehlampe", "light.kueche")}, {"light.stehlampe": True, "light.kueche": False})
 

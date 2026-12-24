@@ -568,13 +568,14 @@ function lampRows(r, update) {
     } });
     const row = el("div", { className: lamp && (live.missing.includes(e.entity_id) || live.out[e.entity_id]) ? "lamp absent" : "lamp" }, el("label", {}, box, el("span", {}, e.name, el("span", { className: "hint", textContent: notes.join(" · ") }))));
     if (lamp) {
-      const share = () => t(lamp.chance ? "chance" : "chance_0", { n: lamp.chance });
+      const share = () => t(lamp.chance ? "chance" : lamp.role === "tv" ? "chance_0_tv" : "chance_0", { n: lamp.chance });
+      const least = () => lamp.night === "on" || lamp.role === "tv" ? 0 : 5;       // 0: no use besides the role
       const out = el("span", { textContent: share() });
-      const slider = el("input", { type: "range", min: lamp.night === "on" ? 0 : 5, max: 100, step: 5, value: lamp.chance,
+      const slider = el("input", { type: "range", min: least(), max: 100, step: 5, value: lamp.chance,
         oninput: ev => { lamp.chance = +ev.target.value; out.textContent = share(); changed(); } });
       const use = el("label", { className: "chance" }, slider, out), more = el("div");
       const extra = () => {                     // what belongs to the role
-        use.hidden = !!lamp.role;
+        use.hidden = lamp.role === "ambient";
         const kind = lamp.role ?? lamp.night;
         more.replaceChildren(kind ? el("p", { className: "hint chance role-hint", textContent: t(`role_${kind}_h`) }) : "", ...(lamp.role === "ambient" ? [el("label", { className: "chance" }, t("ambient_until"), el("input", { type: "time", value: lamp.until, onchange: ev => { if (ev.target.value) { lamp.until = ev.target.value; changed(); } else ev.target.value = lamp.until; } }))]
           : lamp.role !== "tv" ? [] : e.dim ? [el("label", { className: "chance" }, el("input", { type: "checkbox", checked: lamp.flicker, onchange: ev => { lamp.flicker = ev.target.checked; changed(); } }), t("tv_flicker"))]
@@ -583,7 +584,9 @@ function lampRows(r, update) {
       const night = select(lampRoles(), lamp.role ?? lamp.night ?? "", v => {
         lamp.role = v === "ambient" || v === "tv" ? v : null;
         lamp.night = lamp.role ? null : v || null;
-        slider.min = v === "on" ? 0 : 5;
+        slider.min = least();
+        if (v === "tv" && !e.dim) slider.value = 0;        // probably the plug of the television
+        else if (!lamp.chance && least()) slider.value = 80;
         extra();
         lamp.chance = +slider.value;            // the slider has corrected it
         out.textContent = share();
