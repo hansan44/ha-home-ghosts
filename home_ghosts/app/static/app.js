@@ -520,7 +520,7 @@ function enabledRow(entity, lamp, update) {
 const whyOut = e => live.out[e] && t("out_" + live.out[e]);
 /** Which sensor shows whether the lamp reacts; only for lamps that have one, or by hand. */
 function powerRow(entity, lamp) {
-  if (!D.power.length) return "";
+  if (!D.power.length || !C.settings.check_power) return "";       // the choice is kept, and the lamp check goes on using it
   const nameOf = id => D.power.find(s => s.entity_id === id)?.name ?? id;
   const box = el("div", { className: "chance" });
   const draw = open => {

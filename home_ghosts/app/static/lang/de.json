@@ -313,7 +313,7 @@
   "night_lights_from_one_h": "Sobald die erste Person schläft, passen auch alle auf, die noch wach sind: Wer einen Raum verlässt, macht das Licht aus.",
   "night_lights_from_all_h": "Wer noch wach ist, kann weiterhin ab und zu ein Licht vergessen, auch wenn andere schon schlafen. Die letzte Person macht vor dem Schlafengehen alles aus. Danach wird nichts mehr vergessen, bis die erste wieder aufsteht. Wer außer Haus ist, zählt nicht mit.",
   "check_power": "Prüfen, ob Lampen reagieren",
-  "check_power_h": "Für Lampen, deren Gerät auch den Verbrauch in Watt misst: Nach dem Schalten muss er steigen oder fallen. Tut sich nichts, wird der Befehl wiederholt. Hilft auch das nicht, erscheint hier eine Meldung, und binary_sensor.home_ghosts_no_reaction geht an.",
+  "check_power_h": "Für Lampen, deren Gerät auch den Verbrauch in Watt misst: Nach dem Schalten muss er steigen oder fallen. Tut sich nichts, wird der Befehl wiederholt. Hilft auch das nicht, erscheint hier eine Meldung, und binary_sensor.home_ghosts_no_reaction geht an. Ist die Option aus, fehlt bei den Lampen das Feld „Prüfen mit“; eine Auswahl bleibt gespeichert, und „Lampen testen“ nutzt sie weiter.",
   "check": "Funktionieren die Lampen?",
   "check_h": "Der Lampentest schaltet alle Lampen kurz gemeinsam ein, sieht nach, ob sie an sind und Strom verbrauchen, und stellt danach alles zurück. Er dauert etwa eine halbe Minute und ist von außen zu sehen.",
   "check_start": "Lampen testen",

@@ -313,7 +313,7 @@
   "night_lights_from_one_h": "Zodra de eerste persoon slaapt, letten ook degenen op die nog wakker zijn: wie een ruimte verlaat, doet het licht uit.",
   "night_lights_from_all_h": "Zolang nog niet iedereen slaapt, vergeet wie nog wakker is af en toe een licht. Pas als de laatste persoon naar bed gaat, gaat alles uit en wordt er de rest van de nacht niets meer vergeten. Wie van huis is, telt niet mee.",
   "check_power": "Controleren of lampen reageren",
-  "check_power_h": "Voor lampen waarvan het apparaat ook het vermogen in watt meet: dat moet na het schakelen stijgen of dalen. Gebeurt er niets, dan wordt de opdracht herhaald. Helpt dat niet, dan verschijnt hier een melding en gaat binary_sensor.home_ghosts_no_reaction aan.",
+  "check_power_h": "Voor lampen waarvan het apparaat ook het vermogen in watt meet: dat moet na het schakelen stijgen of dalen. Gebeurt er niets, dan wordt de opdracht herhaald. Helpt dat niet, dan verschijnt hier een melding en gaat binary_sensor.home_ghosts_no_reaction aan. Staat de optie uit, dan ontbreekt bij de lampen het veld ‘Controleren met’; een keuze blijft bewaard en ‘Lampen testen’ blijft die gebruiken.",
   "check": "Werken de lampen?",
   "check_h": "De lampentest zet alle lampen even samen aan, kijkt of ze aan zijn en stroom verbruiken en zet daarna alles terug. Hij duurt ongeveer een halve minuut en is van buiten te zien.",
   "check_start": "Lampen testen",

@@ -313,7 +313,7 @@
   "night_lights_from_one_h": "Appena dorme la prima persona, sta attento anche chi è ancora sveglio: chi lascia una stanza spegne la luce.",
   "night_lights_from_all_h": "Finché dorme solo una parte, chi è ancora sveglio dimentica ancora ogni tanto una luce. Quando va a letto l’ultima persona si spegne tutto, e per il resto della notte non si dimentica più nulla. Chi è fuori casa non conta.",
   "check_power": "Controlla se le luci reagiscono",
-  "check_power_h": "Per le luci il cui dispositivo misura anche la potenza in watt: dopo il comando deve salire o scendere. Se non succede nulla, il comando viene ripetuto. Se non basta, qui compare un avviso e binary_sensor.home_ghosts_no_reaction si attiva.",
+  "check_power_h": "Per le luci il cui dispositivo misura anche la potenza in watt: dopo il comando deve salire o scendere. Se non succede nulla, il comando viene ripetuto. Se non basta, qui compare un avviso e binary_sensor.home_ghosts_no_reaction si attiva. Se l’opzione è disattivata, il campo «Controlla con» non compare; la scelta resta salvata e «Prova lampade» continua a usarla.",
   "check": "Le lampade funzionano?",
   "check_h": "Il test accende per un attimo tutte le lampade insieme, controlla se sono accese e consumano corrente, poi rimette tutto com'era. Dura circa mezzo minuto e si vede da fuori.",
   "check_start": "Prova lampade",

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.22.1
+
+- The field *Check with* of a lamp is only shown while *Check whether lamps react* is on. A choice is kept, and the lamp check goes on using it
+
 ## 0.22.0
 
 - **Save setups under a name** (*Options → Save setups*): keep the whole setup, e.g. for holiday and everyday life, load it again, download it as a file and import one. An imported file only joins the list until you load it. What was there before loading is kept as well
