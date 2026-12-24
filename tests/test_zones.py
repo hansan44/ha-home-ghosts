@@ -7,7 +7,7 @@ from datetime import datetime
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "home_ghosts", "app")]
 from engine import Engine  # noqa: E402
-from model import normalize  # noqa: E402
+from model import in_window, normalize  # noqa: E402
 from scope import scoped  # noqa: E402
 from test_engine import TZ, Lamps, flat, run  # noqa: E402
 
@@ -153,6 +153,65 @@ class ZoneTest(unittest.TestCase):
         only_here(cfg, "a", proposal)
         self.assertEqual(proposal, {"types": {"office": {"curve": 2}}, "rooms": {"a_living": {"curve": 1}}, "settings": {}})
 
+
+class RulesTest(unittest.TestCase):
+    def test_hours_for_lamps(self):
+        """Nothing is on outside the hours, and what is on at the end goes off within minutes, forgotten or not."""
+        cfg = flat(2, forget_percent=80, forget_minutes=300)
+        cfg["rules"]["window"] = {"days": [3, 4, 5], "from": ["17:30"] * 7, "to": ["21:00"] * 5 + ["01:00"] + ["21:00"]}      # Thursday to Saturday
+        used = set()
+
+        def each(e, lamps, now):
+            at = datetime.fromtimestamp(now, TZ)
+            if any(lamps.values()):
+                used.add((at.weekday(), at.hour, at.minute))
+        run(cfg, days=5, each=each)
+        self.assertLessEqual({d for d, _, _ in used}, {3, 4, 5, 6})
+        for day, hour, minute in used:
+            clock = hour * 60 + minute
+            if day in (3, 4):
+                self.assertTrue(17 * 60 + 30 <= clock <= 21 * 60 + 4, (day, hour, minute))
+            elif day == 5:
+                self.assertGreaterEqual(clock, 17 * 60 + 30)
+            else:
+                self.assertLessEqual(clock, 64)               # Saturday night
+        self.assertIn(21, {h for d, h, _ in used if d == 5})
+
+    def test_window(self):
+        window = {"days": [0], "from": ["22:00"] * 7, "to": ["02:00"] * 7}
+        at = lambda day, hour: in_window(window, datetime(2026, 12, 13 + day, hour, tzinfo=TZ))         # day 1 is a Monday
+        self.assertEqual([at(1, 1), at(1, 21), at(1, 23), at(2, 1), at(2, 2), at(2, 23)], [False, False, True, True, False, False])
+        self.assertTrue(in_window(None, datetime.now()))
+
+    def test_darkness_sensor_replaces_the_sun(self):
+        cfg = flat(2)
+        cfg["rules"]["darkness"] = {"entity": "sensor.lux", "op": "below", "value": "50"}
+        state = {"dark": True}
+        e, lamps = run(cfg, days=0.2, start=(2026, 6, 15, 11), each=lambda e, lamps, now: setattr(e, "sense", lambda zone: state["dark"]))
+        self.assertTrue(any(on and "bath" not in lamp for _, lamp, on in lamps.events))              # around noon in June
+        state["dark"] = None                                               # not known: the sun decides
+        now = e.now
+        for i in range(3600):
+            e.step(now + i)
+        self.assertFalse(e.dark)
+
+    def test_zones_have_their_own_hours(self):
+        cfg = house()
+        cfg["zones"][1]["rules"] = {"window": {"days": list(range(7)), "from": ["19:00"] * 7, "to": ["20:00"] * 7}}
+        cfg = normalize(cfg)
+        self.assertEqual(cfg["zones"][0]["rules"], {})
+        _, lamps = run(cfg, 2)
+        hours = {z: {datetime.fromtimestamp(t, TZ).hour for t, e, on in lamps.events if on and e.startswith(f"light.{z}_")} for z in "ab"}
+        self.assertEqual(hours["b"], {19})
+        self.assertGreater(len(hours["a"]), 4)
+        shared = {datetime.fromtimestamp(t, TZ).hour for t, e, on in lamps.events if on and "stairwell" in e}
+        self.assertTrue(shared - {19})                        # goes by the zone that allows more
+
+    def test_rules_are_cleaned(self):
+        rules = normalize({"rules": {"darkness": {"entity": "nonsense"}, "window": {"from": "17:00", "days": [9, 1]}}, "zones": [{"id": "z", "rules": {"window": None, "x": 1}}]})
+        self.assertIsNone(rules["rules"]["darkness"])
+        self.assertEqual((rules["rules"]["window"]["days"], rules["rules"]["window"]["from"][3], rules["rules"]["window"]["to"][3]), ([1], "17:00", "23:30"))
+        self.assertEqual(rules["zones"][0]["rules"], {"window": None})
 
 if __name__ == "__main__":
     unittest.main()

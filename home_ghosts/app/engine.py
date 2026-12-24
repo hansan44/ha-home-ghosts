@@ -5,7 +5,7 @@ backend with get(entity_id) -> True/False/None (None = unavailable) and
 set(entity_id, on). The same engine drives the real lamps and the preview.
 
 Rule kept throughout: a lamp is only switched while an awake person is in its room.
-The only exception are night lights, which go on and off by themselves.
+Exceptions are night lights, which go on and off by themselves, and the end of the hours in which lamps may be on.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import random
 from collections import deque
 from datetime import datetime, time, timedelta
 
-from model import ROOM_TYPES, connections, effective_days, kinds, parts, stay, weight as room_weight
+from model import ROOM_TYPES, connections, effective_days, in_window, kinds, parts, stay, weight as room_weight, zone_rules
 from music import Music, VirtualSpeakers
 from shutters import SHUT, Shutters, VirtualShutters
 from sun import elevation
@@ -50,7 +50,8 @@ class Person:
 
 
 class Engine:
-    def __init__(self, cfg, lamps, tz, lat, lon, now, rng=None, covers=None, speakers=None):
+    def __init__(self, cfg, lamps, tz, lat, lon, now, rng=None, covers=None, speakers=None, sense=lambda zone: None):
+        """sense(zone id): whether it is dark there according to a sensor, None if that is not known."""
         self.lamps, self.tz, self.lat, self.lon = lamps, tz, lat, lon
         self.rng = rng or random.Random()
         self.seed = self.rng.random()
@@ -65,11 +66,11 @@ class Engine:
         self.people = {}
         self.now = now
         self._dark_at = None
-        self.dark = False
+        self.sense = sense
+        self.light = {}           # zone id -> (whether it is dark, whether lamps may be on at this hour)
         self.shutters = Shutters(self, covers if covers is not None else VirtualShutters())
         self.music = Music(self, speakers or VirtualSpeakers())
         self.update_config(cfg, now)
-        self.dark = self._is_dark(now)
 
     # ---------------------------------------------------------------- setup
     def update_config(self, cfg, now):
@@ -82,6 +83,8 @@ class Engine:
             self.neighbours[a].append(b)
             self.neighbours[b].append(a)
         self._dark_at = None
+        self.rules = zone_rules(cfg)
+        self.light = {z: self.light[z] if z in self.light else self._light(z, now) for z in self.rules}       # changes take effect with the next step
         self.forgotten = {r: t for r, t in self.forgotten.items() if r in self.rooms}
         known = {lamp["entity_id"] for r in self.rooms.values() for lamp in r["lamps"]}
         self.pending = {e: v for e, v in self.pending.items() if e in known}
@@ -214,6 +217,39 @@ class Engine:
         wakes = (self._moment(p, today + timedelta(days=d), "wake") for d in range(-1, 3))
         return min(w for w in wakes if w > now)
 
+    @property
+    def dark(self):
+        """Whether it is dark anywhere."""
+        return any(dark for dark, _ in self.light.values())
+
+    def _zones_of(self, room):
+        return self.rooms[room]["zones"] or (None,)
+
+    def _light(self, zone, now):
+        rules = self.rules[zone]
+        dark = self.sense(zone) if rules["darkness"] else None
+        return self._is_dark(now) if dark is None else dark, not rules["window"] or in_window(rules["window"], datetime.fromtimestamp(now, self.tz))
+
+    def _open(self, room):
+        """Whether lamps may be on in the room at this hour. A shared room goes by the zone that allows more."""
+        return any(self.light[z][1] for z in self._zones_of(room))
+
+    def _light_changes(self, now):
+        """Dusk, dawn, or the hours for lamps begin or end somewhere."""
+        before, self.light = self.light, {z: self._light(z, now) for z in self.rules}
+        changed = {z for z, state in self.light.items() if state != before.get(z, state)}
+        if not changed:
+            return
+        for p in self.people.values():
+            if changed.intersection(self._zones_of(p.room)):
+                p.recheck = now + self.rng.uniform(0, 15 * MIN)
+        for room in self.rooms:
+            if not self._open(room) and changed.intersection(self._zones_of(room)) and self._lit(room) and room not in self.occupied:
+                for lamp in self._burning(room):
+                    self.pending[lamp["entity_id"]] = (now + self.rng.uniform(0, 3 * MIN), False)
+                self.forgotten.pop(room, None)
+                self._note(now, "off_window", None, room)
+
     def _is_dark(self, now):
         if self._dark_at is None or abs(now - self._dark_at) >= MIN:
             self._dark_at = now
@@ -311,7 +347,8 @@ class Engine:
         return all(l["night"] == "may" for l in self._burning(room))
 
     def _needs_light(self, room):
-        return (self.dark or self.rooms[room]["windowless"]) and not self.shutters.shaded(room)
+        inside = self.rooms[room]["windowless"]
+        return any(hours and (dark or inside) for dark, hours in (self.light[z] for z in self._zones_of(room))) and not self.shutters.shaded(room)
 
     def _switch_on(self, room, now, person):
         lamps = [l for l in self.rooms[room]["lamps"] if room not in self.occupied and l["chance"] and l["entity_id"] not in self.duty and l["entity_id"] not in self.hands and self.lamps.get(l["entity_id"]) is not None]
@@ -352,11 +389,7 @@ class Engine:
     # ----------------------------------------------------------- behaviour
     def step(self, now):
         self.now = now
-        dark = self._is_dark(now)
-        if dark != self.dark:
-            self.dark = dark
-            for p in self.people.values():
-                p.recheck = now + self.rng.uniform(0, 15 * MIN)
+        self._light_changes(now)
         self._flush(now)
         self.shutters.step(now)
         for p in self.people.values():
@@ -736,7 +769,7 @@ class Engine:
     # -------------------------------------------------------------- output
     def snapshot(self):
         return {
-            "now": self.now, "dark": self.dark,
+            "now": self.now, "dark": self.dark, "hours": any(hours for _, hours in self.light.values()),
             "people": [{"id": p.id, "room": p.room, "kind": p.kind, "sleep": p.mode == "sleep", "out": p.mode == "out", "until": p.until}
                        for p in self.people.values()],
             "forgotten": [r for r in self.forgotten if self._lit(r)],

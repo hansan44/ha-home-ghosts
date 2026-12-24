@@ -6,7 +6,7 @@ const openZones = new Set();                // cards whose conditions are shown
 
 /** Two at once: a single zone would be the same as none. */
 function addZones() {
-  const make = () => { const n = C.zones.length; const z = { id: newId(), name: `${t("zone")} ${n + 1}`, color: D.colors[n % D.colors.length], lamps: true, shutters: true, music: true, home: [], follow: { on: false, rule: { type: "and", items: [] } } }; C.zones.push(z); return z; };
+  const make = () => { const n = C.zones.length; const z = { id: newId(), name: `${t("zone")} ${n + 1}`, color: D.colors[n % D.colors.length], lamps: true, shutters: true, music: true, home: [], rules: {}, follow: { on: false, rule: { type: "and", items: [] } } }; C.zones.push(z); return z; };
   if (!C.zones.length) {
     const first = make();
     for (const r of C.rooms) r.zones = [first.id];
@@ -45,6 +45,8 @@ function zoneCard(z) {
   const people = C.persons.filter(p => p.zone === z.id).map(p => p.name).join(", ");
   const follow = el("details", { className: "copy", open: openZones.has(z.id), ontoggle: e => { if (e.target.open) openZones.add(z.id); else openZones.delete(z.id); } },
     el("summary", { textContent: t("zone_follow") }), ...followEditor(z.follow, z.id));
+  const rules = el("details", { className: "copy", open: openZones.has(z.id + " rules"), ontoggle: e => { if (e.target.open) openZones.add(z.id + " rules"); else openZones.delete(z.id + " rules"); } },
+    el("summary", { textContent: t("zone_rules") }), ...lightRules(z));
   return el("div", { className: "zone", style: `--zone:${z.color}` },
     el("div", { className: "head" },
       el("input", { type: "color", value: z.color, "aria-label": t("color_source"), oninput: e => { z.color = e.target.value; e.target.closest(".zone").style.setProperty("--zone", z.color); changed(); renderZones(); } }),
@@ -55,7 +57,7 @@ function zoneCard(z) {
     el("div", { className: "chips" }, module("lamps"), module("shutters"), module("music")),
     el("b", { className: "label", textContent: t("zone_rooms") }), toggles(t("zone_rooms"), C.rooms, r => r.zones.includes(z.id), r => toggleZone(r, z)),
     el("div", { className: "field" }, el("span", { textContent: t("home_pause") }), homeList(z)),
-    el("p", { className: "hint", textContent: people ? t("zone_people", { people }) : t("zone_nobody") }), checkButton(z.id), follow);
+    el("p", { className: "hint", textContent: people ? t("zone_people", { people }) : t("zone_nobody") }), checkButton(z.id), follow, rules);
 }
 function zoneSettings() {
   return [el("h3", { textContent: t("zones") }), el("p", { className: "hint", textContent: t(C.zones.length ? "zones_on_h" : "zones_h") }), ...C.zones.map(zoneCard),

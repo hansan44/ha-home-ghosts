@@ -267,6 +267,23 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.3)
         self.assertEqual(self.app.live()["hands"], [])                       # that was an automation
 
+    async def test_darkness_sensor(self):
+        await self.configure()
+        config = json.loads(json.dumps(self.app.config))
+        config["rules"] = {"darkness": {"entity": "sensor.lux", "op": "below", "value": "50"}}
+        await self.ha.set("sensor.lux", "20")
+        self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+        await self.ha.set("input_boolean.home_ghosts", "on")
+        await until(lambda: self.app.engine and self.app.engine.dark)
+        self.app.engine.settings["sun_elevation"] = -90            # what the sun says does not matter
+        await self.ha.set("sensor.lux", "900")
+        await until(lambda: self.app.darkness.answers and [a[1] for a in self.app.darkness.answers.values()] == [False])
+        self.assertEqual(self.app.live()["darkness"], {"": True})      # may be a passing cloud
+        with mock.patch("darkness.STEADY", 0):
+            await until(lambda: self.app.live()["darkness"] == {"": False} and not self.app.engine.dark)
+            await self.ha.set("sensor.lux", "unavailable")
+            await until(lambda: self.app.live()["darkness"] == {"": None})
+
     async def test_lost_command_is_repeated(self):
         await self.configure()
         self.ha.ignore = {"light.stehlampe": 1, "light.kueche": 1}

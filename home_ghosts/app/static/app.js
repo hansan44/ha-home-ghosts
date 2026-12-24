@@ -369,9 +369,9 @@ function renderLive() {
   $("pv-hint").textContent = running && sim ? `${weekday(sim.now, "short", D.time_zone)} ${clock(sim.now)} · ${t(live.live ? "live_on" : "preview_on")}` : t(live.restoring ? "live_end" : $("pv-live").checked ? "live_hint" : "preview_hint");
   const others = live.shutters.on && hasCovers() || live.music.on && hasMusic(), lamps = C.settings.module_lamps;
   $("status").textContent = !live.connected ? t("st_offline") : !live.enabled ? t("st_off") : live.home && !running ? t("st_home") : !lamps ? t(others ? "st_shutters" : "st_nothing")
-    : running || !sim ? "" : t(sim.dark ? "st_dark" : "st_light");
+    : running || !sim ? "" : t(sim.hours === false ? "st_window" : sim.dark ? "st_dark" : "st_light");
   if (live.connected && C.follow.on) $("status").textContent += ` · ${t("st_follows")}`;
-  liveModules(); liveFollow(); liveZones();
+  liveModules(); liveFollow(); liveZones(); liveRules();
   for (const r of C.rooms) renderTile(r, on);
   liveCheck();
   if (tab === "log") renderLog();
@@ -970,7 +970,7 @@ function labelSetting() {
 }
 function settingsPanel() {
   const s = C.settings, f = (key, min, max) => field(t(key), number(s, key, min, max), t(key + "_h"));
-  return [...moduleSwitches(), ...followSettings(), ...zoneSettings(), ...presenceSettings(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), ...nightSettings(), ...labelSetting(), f("sun_elevation", -18, 20), ...checkSettings(),
+  return [...moduleSwitches(), ...followSettings(), ...zoneSettings(), ...presenceSettings(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), ...nightSettings(), ...labelSetting(), ...lightRules(C), f("sun_elevation", -18, 20), ...checkSettings(),
     ...shutterSettings(), ...musicSettings(), ...lookSettings(), ...entitySettings(), ...automationSettings()];
 }
 

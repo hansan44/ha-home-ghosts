@@ -401,6 +401,41 @@ def _follow(raw):
     return {"on": raw.get("on") is True, "rule": _rule(raw.get("rule"))}
 
 
+def _darkness(raw):
+    """A condition that tells whether it is dark. None: the sun decides."""
+    if not isinstance(raw, dict) or not _match(_ANY_ENTITY, raw.get("entity")):
+        return None
+    return {k: v for k, v in _rule({"items": [raw]})["items"][0].items() if k != "minutes"}
+
+
+def _window(raw):
+    """Hours in which lamps may be on, for each weekday. None: always."""
+    if not isinstance(raw, dict):
+        return None
+    days = raw["days"] if isinstance(raw.get("days"), list) else range(7)
+    return {"days": [d for d in range(7) if d in days], "from": _times(raw, "from", "16:30"), "to": _times(raw, "to", "23:30")}
+
+
+RULES = {"darkness": _darkness, "window": _window}        # for the whole home, and different ones for zones
+
+
+def in_window(window, moment):
+    """Whether lamps may be on at a local time. Hours after midnight belong to the evening before."""
+    if not window:
+        return True
+    clock, today = f"{moment.hour:02d}:{moment.minute:02d}", moment.weekday()
+    for day in (today, (today - 1) % 7):
+        begin, end = window["from"][day], window["to"][day]
+        if day in window["days"] and (begin <= clock < end if begin < end else clock >= begin if day == today else clock < end):
+            return True
+    return False
+
+
+def zone_rules(cfg):
+    """{zone id: rules that apply there}; without zones the only id is None."""
+    return {z["id"]: {**cfg["rules"], **z["rules"]} for z in cfg["zones"]} or {None: cfg["rules"]}
+
+
 def _zones(raw):
     """Parts of the home that are simulated independently, e.g. apartments. Without any, the home is one."""
     zones, ids = [], set()
@@ -409,6 +444,7 @@ def _zones(raw):
                       "color": z["color"] if _match(_COLOR, z.get("color")) else COLORS[i % len(COLORS)],
                       "lamps": z.get("lamps") is not False, "shutters": z.get("shutters") is not False, "music": z.get("music") is not False,      # modules
                       "home": _entities(z.get("home")),        # pauses while one of them is at home
+                      "rules": {k: clean(z["rules"][k]) for k, clean in RULES.items() if k in z["rules"]} if isinstance(z.get("rules"), dict) else {},      # missing: like the whole home
                       "follow": _follow(z.get("follow"))})
     return zones
 
@@ -540,7 +576,9 @@ def normalize(raw):
     settings.update({k: given[k] if given.get(k) in v else v[0] for k, v in CHOICES.items()})
     settings["lamp_label"] = _text(given.get("lamp_label"), "", 100)       # only lamps with this label of Home Assistant take part; empty: all
     settings["color"] = given["color"] if _match(_COLOR, given.get("color")) else APP_COLOR
+    rules = raw["rules"] if isinstance(raw.get("rules"), dict) else {}
     given = raw.get("automations") if isinstance(raw.get("automations"), dict) else {}
     automations = {a: mode for a, mode in list(given.items())[:500] if _match(_AUTOMATION, a) and mode in ("never", "always")}
     return {"types": types, "zones": zones, "rooms": rooms, "links": links, "persons": persons, "settings": settings, "automations": automations,
-            "follow": _follow(raw.get("follow")), "home": _entities(raw.get("home"))}
+            "follow": _follow(raw.get("follow")), "home": _entities(raw.get("home")),
+            "rules": {k: clean(rules.get(k)) for k, clean in RULES.items()}}

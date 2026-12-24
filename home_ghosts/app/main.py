@@ -16,6 +16,7 @@ import aiohttp
 from aiohttp import web
 
 from areas import finder, lamp_likeness
+from darkness import Darkness
 from engine import Engine
 from entities import Entities
 from follow import Follow
@@ -163,7 +164,7 @@ class App:
         self.lamps, self.covers, self.speakers = RealLamps(self), RealShutters(self), RealSpeakers(self)
         self.guard = Guard(self)
         self.power = PowerCheck(self)
-        self.ready, self.presence = Ready(self), Presence(self)
+        self.ready, self.presence, self.darkness = Ready(self), Presence(self), Darkness(self)
         self.entities = Entities(self, url, token)
         self.labels = []
         self.registry_old = None           # since when what is known of the entity registry is out of date
@@ -439,6 +440,7 @@ class App:
         self.covers.check(now)
         self.speakers.check(now)
         self.presence.check(now)
+        self.darkness.now = now
         self.guard.check(now)
         self._begin()
         if self.livetest.busy:
@@ -459,7 +461,7 @@ class App:
             self.lit = self.enabled
             self.speakers.release()
             self.simulated = config
-            self.engine = Engine(config, self.lamps if self.enabled else PreviewLamps(), self.tz, self.lat, self.lon, now, covers=self.covers, speakers=self.speakers)
+            self.engine = Engine(config, self.lamps if self.enabled else PreviewLamps(), self.tz, self.lat, self.lon, now, covers=self.covers, speakers=self.speakers, sense=self.darkness)
         if self.simulated is not config:   # a zone has been switched on or off
             self.simulated = config
             self.engine.update_config(config, now)
@@ -553,7 +555,7 @@ class App:
             "preview": self.preview_speed if self.preview else None, "live": self.livetest.on, "restoring": self.livetest.ending is not None, "rev": self.rev, "learn": self.learn.status(),
             "on": [e for e in lamps if on(e)],
             "no_reaction": self.power.failed, "out": self.ready.out(), "check": self.check.live(),
-            "occupied": sorted(self.presence.rooms), "hands": sorted(self.presence.hands), "home": "" in self.presence.homes,
+            "occupied": sorted(self.presence.rooms), "hands": sorted(self.presence.hands), "home": "" in self.presence.homes, "darkness": self.darkness.live(),
             "shutters": {"on": self.shutters.on, "helper": self.shutters.helper},
             "closed": {c: closed(c) for r in self.config["rooms"] for c in r["covers"]},
             "moving": {} if self.preview else self.covers.moving(),

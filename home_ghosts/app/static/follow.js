@@ -47,6 +47,7 @@ function ruleGroup(node, position, parent, redraw) {
       depth < 3 ? el("button", { textContent: t("rule_add_group"), onclick: () => { const next = { type: node.type === "and" ? "or" : "and", items: [] }; node.items.push(next); edit(); } }) : null,
       !parent && !node.items.length && people.length ? el("button", { textContent: t("rule_nobody"), onclick: () => { node.type = "and"; node.items = people.map(p => ({ entity: p.entity_id, op: "not", value: "home", minutes: 10 })); edit(); } }) : null));
 }
+/** parent: the group it is in, null for a condition on its own, which cannot be removed and has no minimum time. */
 function ruleCondition(c, position, parent, redraw) {
   const known = allEntities?.find(e => e.entity_id === c.entity), numeric = c.op === "above" || c.op === "below", edit = () => { changed(); redraw(); };
   const op = select([["is", t("op_is")], ["not", t("op_not")], ["above", t("op_above")], ["below", t("op_below")]], c.op, v => {
@@ -66,10 +67,10 @@ function ruleCondition(c, position, parent, redraw) {
   });
   value.setAttribute("aria-label", t("rule_value"));
   return el("div", { className: "condition" },
-    el("div", { className: "rule-head" }, mark(position), el("span", {}, known?.name ?? c.entity, el("span", { className: "hint", textContent: known ? `${c.entity} · ${t("rule_now", { state: stateName(known.state) })}${known.unit ? " " + known.unit : ""}` : `${c.entity}${allEntities ? ` (${t("missing")})` : ""}` })),
-      el("button", { className: "danger", textContent: "×", "aria-label": `${t("remove")}: ${known?.name ?? c.entity}`, onclick: () => { parent.items.splice(parent.items.indexOf(c), 1); edit(); } })),
+    el("div", { className: "rule-head" }, parent && mark(position), el("span", {}, known?.name ?? c.entity, el("span", { className: "hint", textContent: known ? `${c.entity} · ${t("rule_now", { state: stateName(known.state) })}${known.unit ? " " + known.unit : ""}` : `${c.entity}${allEntities ? ` (${t("missing")})` : ""}` })),
+      parent && el("button", { className: "danger", textContent: "×", "aria-label": `${t("remove")}: ${known?.name ?? c.entity}`, onclick: () => { parent.items.splice(parent.items.indexOf(c), 1); edit(); } })),
     el("div", { className: "row" }, op, value),
-    el("label", { className: "rule-for" }, t("rule_for"), number(c, "minutes", 0, 10080), t("rule_minutes")));
+    parent && el("label", { className: "rule-for" }, t("rule_for"), number(c, "minutes", 0, 10080), t("rule_minutes")));
 }
 /** wanted(e): what is offered before anything is typed. */
 function entityPicker(done, cancel, wanted = e => ["person", "group", "input_boolean", "alarm_control_panel"].includes(e.entity_id.split(".")[0])) {

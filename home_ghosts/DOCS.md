@@ -33,6 +33,7 @@ For a house with several apartments, or if part of the home stays lived in, **Op
 - **Switch this zone automatically** offers the same conditions as for the main switch, but for this zone only. Example: the main switch is always on, and each apartment follows its own residents.
 - The modules lamps, shutters and music can be left out for a zone.
 - Whether everybody sleeps, or the last one leaves, is decided for each zone. Automations that only concern a zone that is off are not paused. A live test only moves devices of zones that are switched on.
+- **Darkness and hours of this zone**: a zone goes by the same [light sensor and hours](#darkness-and-hours) as the whole home, or has its own.
 - *Learn from everyday life* looks at one zone at a time.
 
 ## Learn from everyday life
@@ -100,6 +101,12 @@ With **Live** ticked, your real devices follow the preview at its speed. It can 
 - Music stays silent during the quiet hours, going by the real time and not by that of the preview.
 - *Learn from everyday life* skips the times of live tests.
 
+### Darkness and hours
+
+- **When is it dark?** By default the position of the sun decides, with the angle below. You can choose a sensor instead: a light sensor with a threshold, a `binary_sensor`, or any other entity with the state that means dark. The sun is then ignored. A new value has to last for 5 minutes. While the sensor is unavailable, and in the preview, the sun decides after all.
+- **Lamps may be on** always when it is dark, or **only at certain hours**, for example from 16:30 to 23:30, for each weekday. Outside these hours all lamps stay off, whoever is awake. What is still on at the end goes off one by one within about three minutes, forgotten lamps and night lights as well.
+- Both are under **Options → Lamps**. Each [zone](#zones) can have its own. In a room shared by several zones lamps may be on as soon as one of them allows it.
+
 ## Shutters
 
 A module of its own. Choose the shutters of a room in its panel, then switch the module on under **Options → Modules**; its switch is also available as `input_boolean.home_ghosts_shutters`. It works while the main switch is on, with or without the lamps.
@@ -159,7 +166,7 @@ The app creates everything by itself, you do not need any helpers. **Options →
 | `binary_sensor.home_ghosts_running` | On while the simulation is running |
 | `binary_sensor.home_ghosts_no_reaction` | On if a lamp does not react (see [below](#lamps-that-do-not-react)); attributes `lamps` and `names`. Only if at least one lamp has a power sensor |
 | `binary_sensor.home_ghosts_lamp_check` | On if the last [lamp check](#lamp-check) found a problem |
-| `sensor.home_ghosts_status` | Status as text; attribute `code`: `off`, `day`, `dark` or `home` (paused, somebody is at home); with zones also `zones` |
+| `sensor.home_ghosts_status` | Status as text; attribute `code`: `off`, `day`, `dark`, `window` (no lamps at this hour) or `home` (paused, somebody is at home); with zones also `zones` |
 | `sensor.home_ghosts_lamps` | Number of lamps of the floor plan that are on; attributes with lamps and rooms |
 | `sensor.home_ghosts_paused_automations` | Number of paused automations; attribute with their entity IDs |
 | `sensor.home_ghosts_music` | What is playing where, if a room has music |
@@ -219,7 +226,7 @@ The **window** in a tile shows how far each shutter of the room is down, an arro
 - The countdown next to a ghost runs until it moves on, gets up or comes home. It can change, e.g. when the setup is edited.
 - Times to get up, go to bed and go out are set for each weekday. A bedtime belongs to the evening of its day, even after midnight.
 - Whoever goes out walks to the front door and is away until the time to come back; times vary like the others. The last one to leave checks the lights. While everyone is out, no lamp is switched.
-- Lamps are only used when it is dark outside. Rooms marked **No/small windows** use them all day.
+- Lamps are only used when it is [dark outside](#darkness-and-hours). Rooms marked **No/small windows** use them all day.
 - In hallways and on stairs the light goes on when passing through. Other rooms are crossed in the dark.
 - When the last person leaves a room, the light goes off, unless they forget it. How often is set under **Options**, or for a single room in its panel. Later somebody comes by to switch it off. The last one to go to bed checks all lights. As long as somebody is asleep, no light is forgotten, unless you switch off **No light left on while sleeping**. There you also choose whether this applies as soon as one person is asleep or only when everybody at home is.
 - Each lamp can have a role **while sleeping**, set in the panel of its room. **On as a night light**: it goes on by itself as soon as somebody sleeps and off when nobody sleeps any more or it gets light outside. In a bedroom only those count who sleep there. Otherwise it is used like any other lamp; at 0 % it is only a night light. People still switch on the proper light when they get up at night. **May be left on**: an exception to *No light left on while sleeping*. This lamp can be forgotten all night, as often as light is forgotten in this room, and nobody gets up for it.
@@ -273,6 +280,7 @@ Für ein Haus mit mehreren Wohnungen, oder wenn ein Teil bewohnt bleibt, teilt *
 - **Zone automatisch schalten** bietet dieselben Bedingungen wie der Hauptschalter, aber nur für diese Zone. Beispiel: Der Hauptschalter ist immer an, und jede Wohnung richtet sich nach ihren eigenen Bewohnern.
 - Lampen, Rollläden und Musik lassen sich je Zone weglassen.
 - Ob alle schlafen oder der Letzte geht, wird je Zone entschieden. Automationen, die nur eine ausgeschaltete Zone betreffen, werden nicht pausiert. Ein Live-Test bewegt nur Geräte eingeschalteter Zonen.
+- **Dunkelheit und Zeiten dieser Zone**: Eine Zone richtet sich nach demselben [Helligkeitssensor und denselben Zeiten](#dunkelheit-und-zeiten) wie das ganze Zuhause oder hat eigene.
 - *Aus dem Alltag lernen* betrachtet eine Zone nach der anderen.
 
 ## Aus dem Alltag lernen
@@ -318,6 +326,12 @@ Ist **Live** gesetzt, folgen deine echten Geräte der Vorschau in ihrem Tempo. D
 - Bei hohem Tempo schaltet eine Lampe höchstens alle zwei Sekunden, damit Bridges nicht überlastet werden; sehr kurze Besuche können dadurch ausfallen. Rollläden brauchen ihre Zeit, wähle für sie ein niedriges Tempo. Ein Lautsprecher startet nach drei Sekunden.
 - Musik bleibt in der Ruhezeit still. Dafür zählt die echte Uhrzeit, nicht die der Vorschau.
 - *Aus dem Alltag lernen* überspringt die Zeiten von Live-Tests.
+
+### Dunkelheit und Zeiten
+
+- **Wann ist es dunkel?** Normalerweise entscheidet der Stand der Sonne, mit dem Winkel darunter. Du kannst stattdessen einen Sensor wählen: einen Helligkeitssensor mit Grenzwert, einen `binary_sensor` oder jede andere Entität mit dem Zustand, der dunkel bedeutet. Der Sonnenstand zählt dann nicht. Ein neuer Wert muss 5 Minuten anhalten. Solange der Sensor nicht verfügbar ist, und in der Vorschau, entscheidet doch die Sonne.
+- **Lampen dürfen an sein**, immer wenn es dunkel ist, oder **nur zu bestimmten Zeiten**, zum Beispiel von 16:30 bis 23:30 Uhr, je Wochentag. Außerhalb bleiben alle Lampen aus, egal wer wach ist. Was am Ende noch brennt, geht in etwa drei Minuten nach und nach aus, auch vergessene Lampen und Nachtlichter.
+- Beides steht unter **Optionen → Lampen**. Jede [Zone](#zonen) kann eigene Werte haben. In einem Raum mehrerer Zonen dürfen Lampen an sein, sobald eine davon es erlaubt.
 
 ## Rollläden
 
@@ -378,7 +392,7 @@ Die App legt alles selbst an, du brauchst keine Helfer zu erstellen. **Optionen 
 | `binary_sensor.home_ghosts_running` | An, solange die Simulation läuft |
 | `binary_sensor.home_ghosts_no_reaction` | An, wenn eine Lampe nicht reagiert (siehe [unten](#lampen-die-nicht-reagieren)); Attribute `lamps` und `names`. Nur, wenn mindestens eine Lampe einen Leistungssensor hat |
 | `binary_sensor.home_ghosts_lamp_check` | An, wenn der letzte [Lampentest](#lampentest) ein Problem gefunden hat |
-| `sensor.home_ghosts_status` | Status als Text; Attribut `code`: `off`, `day`, `dark` oder `home` (pausiert, jemand ist zu Hause); mit Zonen auch `zones` |
+| `sensor.home_ghosts_status` | Status als Text; Attribut `code`: `off`, `day`, `dark`, `window` (Lampen haben gerade Pause) oder `home` (pausiert, jemand ist zu Hause); mit Zonen auch `zones` |
 | `sensor.home_ghosts_lamps` | Anzahl brennender Lampen aus dem Grundriss; Lampen und Räume als Attribute |
 | `sensor.home_ghosts_paused_automations` | Anzahl pausierter Automationen; Entitäts-IDs als Attribut |
 | `sensor.home_ghosts_music` | Was wo läuft, falls ein Raum Musik hat |
@@ -431,7 +445,7 @@ Das **Fenster** in einer Kachel zeigt, wie weit jeder Rollladen des Raums unten 
 - Der Countdown neben einem Geist läuft, bis er weitergeht, aufsteht oder nach Hause kommt. Er kann sich ändern, z. B. wenn die Einrichtung bearbeitet wird.
 - Aufstehen, Bettzeit und Außer-Haus-Zeiten gelten je Wochentag. Die Bettzeit gehört zum Abend ihres Tages, auch nach Mitternacht.
 - Wer rausgeht, läuft zur Haustür und ist bis zur Rückkehr weg; die Zeiten schwanken wie die übrigen. Wer zuletzt geht, kontrolliert die Lichter. Solange alle weg sind, wird keine Lampe geschaltet.
-- Lampen werden nur benutzt, wenn es draußen dunkel ist. Räume mit **Keine/kleine Fenster** nutzen sie ganztags.
+- Lampen werden nur benutzt, wenn es [draußen dunkel](#dunkelheit-und-zeiten) ist. Räume mit **Keine/kleine Fenster** nutzen sie ganztags.
 - In Flur und Treppe geht das Licht beim Durchgehen an. Andere Räume werden im Dunkeln durchquert.
 - Verlässt die letzte Person einen Raum, geht das Licht aus, außer sie vergisst es. Wie oft, steht unter **Optionen** oder für einzelne Räume im Raum-Panel. Später kommt jemand vorbei und macht es aus. Wer zuletzt ins Bett geht, kontrolliert alle Lichter. Solange jemand schläft, wird kein Licht vergessen, außer du schaltest **Beim Schlafen kein Licht vergessen** aus. Dort wählst du auch, ob das gilt, sobald einer schläft, oder erst, wenn alle schlafen, die zu Hause sind.
 - Jede Lampe kann **beim Schlafen** eine Aufgabe haben, einstellbar im Raum-Panel. **Als Nachtlicht an**: Sie geht von selbst an, sobald jemand schläft, und aus, wenn niemand mehr schläft oder es draußen hell wird. Im Schlafzimmer zählen nur die Personen, die dort schlafen. Sonst wird sie benutzt wie jede andere Lampe; bei 0 % ist sie nur Nachtlicht. Wer nachts aufsteht, macht trotzdem das normale Licht an. **Darf anbleiben**: eine Ausnahme von *Beim Schlafen kein Licht vergessen*. Diese Lampe kann die ganze Nacht vergessen werden, so oft wie in diesem Raum Licht vergessen wird, und niemand steht dafür auf.
