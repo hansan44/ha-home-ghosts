@@ -236,6 +236,12 @@ nav button[aria-selected=true] { border-color: var(--accent); font-weight: 600; 
 .days.narrow input:not([type=checkbox]) { padding: 4px; font-size: 13px; }
 .days input:not([type=checkbox]), .days select { width: 100%; min-width: 0; min-height: 34px; padding: 4px 6px; font-size: 14px; }
 .days :disabled { opacity: .55; }
+/* iOS only: it gives time and date fields a width of its own and adds padding and border to it, so they stuck out of their cells. It also shows nothing at all in empty ones. */
+@supports (-webkit-touch-callout: none) {
+  input[type=time], input[type=date] { -webkit-appearance: none; appearance: none; }
+  .days td, .days input.empty { position: relative; }
+  .days input.empty::before { content: "…"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
+}
 .days tr.all > * { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
 .days th label { display: flex; align-items: center; gap: 6px; }
 .days input[type=checkbox] { width: 17px; height: 17px; margin: 0; flex: none; }

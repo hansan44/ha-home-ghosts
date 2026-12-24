@@ -875,7 +875,10 @@ function dayTable(data, columns, onchange, { disabled = false, check = null } = 
   fill();
   return table;
 }
-const timeCell = (value, set) => el("input", { type: "time", value: value ?? "", onchange: e => { if (e.target.value) set(value = e.target.value); else e.target.value = value ?? ""; } });
+const timeCell = (value, set) => el("input", { type: "time", value: value ?? "", className: value ? "" : "empty", onchange: e => {
+  if (e.target.value) set(value = e.target.value); else e.target.value = value ?? "";
+  e.target.classList.toggle("empty", !e.target.value);
+} });
 const numberCell = (min, max) => (value, set) => el("input", { type: "number", min, max, step: "any", inputMode: "decimal", value: value ?? "", placeholder: "…",
   onchange: e => { const v = e.target.valueAsNumber; if (Number.isFinite(v)) set(Math.min(max, Math.max(min, v))); else e.target.value = value ?? ""; } });
 const USAGE = [[0, "u0"], [0.5, "u05"], [1, "u1"], [1.5, "u15"], [2, "u2"], [3, "u3"]];

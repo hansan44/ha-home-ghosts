@@ -208,6 +208,37 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
                 await until(lambda: self.app.config["rooms"][0]["name"] == f"Last {busy}", 3)
                 await page.close()
 
+    async def test_time_fields_stay_in_their_cells_on_an_iphone(self):
+        """WebKit on iOS adds padding and border to the width of time and date fields, unless they have no appearance of their own. Chromium has to imitate that."""
+        config = json.loads(json.dumps(self.app.config))
+        config["persons"][0]["wake"] = ["07:15"] * 5 + ["08:40"] * 2
+        self.app.set_config(normalize(config))
+        page = await (await self.browser.new_context(viewport={"width": 390, "height": 800}, is_mobile=True, has_touch=True)).new_page()
+
+        async def style(route):
+            answer = await route.fetch()
+            await route.fulfill(response=answer, body=(await answer.text()).replace("@supports (-webkit-touch-callout: none)", "@supports (display: block)"))
+        await page.route("**/style.css", style)
+        await page.goto(self.url)
+        await self.loaded(page)
+        for tab, tables in (("persons", 2), ("settings", 2), ("room", 0)):
+            await page.evaluate("selected = 'a'")
+            await self.show(page, tab)
+            self.assertEqual(await page.locator("table.days").count(), tables)
+            outside = await page.evaluate("""() => {
+                const fields = [...document.querySelectorAll("#content input[type=time], #content input[type=date]")];
+                for (const f of fields) if (getComputedStyle(f).appearance !== "none") f.style.setProperty("box-sizing", "content-box", "important");
+                return fields.filter(f => f.getBoundingClientRect().right > f.parentElement.getBoundingClientRect().right + 0.5).map(f => f.getAttribute("aria-label"));
+            }""")
+            self.assertEqual(outside, [], tab)
+        await self.show(page, "persons")
+        cells = page.locator("table.days").first.locator("input[type=time]")
+        empty = lambda: cells.evaluate_all("all => all.map((c, i) => c.classList.contains('empty') ? i : -1).filter(i => i >= 0)")
+        self.assertEqual(await empty(), [0])                           # "all days" says nothing while they differ
+        await cells.first.fill("06:30")
+        await page.wait_for_timeout(200)
+        self.assertEqual(await empty(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

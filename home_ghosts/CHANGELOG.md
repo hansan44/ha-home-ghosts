@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.23.3
+
+- iPhone and iPad: time fields no longer overlap and stick out of the tables. **All days** shows *…* while the days differ, instead of nothing
+
 ## 0.23.2
 
 More bug fixes:
