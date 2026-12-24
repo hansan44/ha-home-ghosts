@@ -123,6 +123,56 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         await until(lambda: [h["entity_id"] for h in self.ha.helpers] == ["input_boolean.home_ghosts", "input_boolean.home_ghosts_music_2"])
         self.assertEqual({r["zones"][0] for r in self.app.config["rooms"]}, {"z2"})
 
+    async def test_lamp_that_is_not_set_up(self):
+        await self.configure()
+        r = await self.http.post("/api/lamp_switch", json={"lamp": "light.stehlampe"})
+        entity = (await r.json())["entity"]
+        self.assertEqual((entity, self.ha.helpers[-1]["name"]), ("input_boolean.home_ghosts_stehlampe", "Stehlampe steht bereit"))
+        self.assertEqual((await self.http.post("/api/lamp_switch", json={"lamp": "light.other"})).status, 400)
+        config = json.loads(json.dumps(self.app.config))
+        config["rooms"][0]["lamps"][0]["enabled"] = entity
+        put = lambda: self.http.put("/api/config", json={"rev": self.app.rev, "config": config})
+        self.assertEqual((await put()).status, 200)
+        await until(lambda: self.ha.states[entity]["state"] == "on" and not self.app.ready.out())
+        with mock.patch("random.Random.uniform", lambda s, a, b: a), mock.patch("engine.Engine._choose", lambda s, p, now: "a"):
+            await self.ha.set("input_boolean.home_ghosts", "on")
+            await until(lambda: self.lamp("light.stehlampe") == "on")
+        await self.ha.set(entity, "off")
+        await until(lambda: self.lamp("light.stehlampe") == "off")
+        self.assertEqual(self.app.live()["out"], {"light.stehlampe": "not_set_up"})
+        self.assertFalse(self.app.engine._usable("a"))
+        await self.ha.set(entity, "unavailable")                # says nothing new
+        await asyncio.sleep(0.2)
+        self.assertEqual(self.app.live()["out"], {"light.stehlampe": "not_set_up"})
+        config["rooms"][0]["lamps"][0]["enabled"] = None
+        config["settings"]["lamp_label"] = "vacation"
+        self.assertEqual((await put()).status, 200)
+        await until(lambda: all(h["entity_id"] != entity for h in self.ha.helpers))       # nobody needs it any more
+        await until(lambda: set(self.app.ready.out().values()) == {"no_label"})
+        self.ha.labels["light.kueche"] = ["vacation"]
+        await self.ha.event("entity_registry_updated", action="update")
+        await until(lambda: self.app.ready.out() == {"light.stehlampe": "no_label"})
+
+    async def test_unavailable_lamp_is_not_bombarded(self):
+        await self.configure()
+        await self.light_on()
+        lamp = next(e for e in ("light.stehlampe", "light.kueche") if self.lamp(e) == "on")
+        await until(lambda: lamp not in self.app.lamps.wanted)
+        await self.ha.set(lamp, "unavailable")
+        await until(lambda: self.app.ha.on(lamp) is None)
+        self.ha.calls.clear()
+        self.app.lamps.set(lamp, False)
+        await asyncio.sleep(2.5)                                 # longer than all retries
+        self.assertEqual([c for c in self.ha.calls if c[0] == lamp], [])
+        await self.ha.set(lamp, "on")
+        await until(lambda: self.lamp(lamp) == "off")
+        self.assertEqual([c for c in self.ha.calls if c[0] == lamp][0], (lamp, False))
+        await self.ha.set(lamp, "unavailable")
+        await until(lambda: self.app.ha.on(lamp) is None)
+        with mock.patch.object(app_module, "LATE", 0.5):
+            self.app.lamps.set(lamp, True)
+            await until(lambda: lamp not in self.app.lamps.wanted)           # nobody waits for the light any more
+
     async def test_lost_command_is_repeated(self):
         await self.configure()
         self.ha.ignore = {"light.stehlampe": 1, "light.kueche": 1}

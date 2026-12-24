@@ -25,6 +25,7 @@ from learnjob import LearnJob
 from livetest import LiveSpeakers, LiveTest
 from model import COLORS, PROFILE_SCALE, PROFILES, ROOM_TYPES, ConfigError, default_config, normalize, suggested_days
 from power import PowerCheck, is_power, sensor_of
+from ready import Ready
 from scope import scoped
 from shutters import RealShutters, VirtualShutters, usable
 from speakers import RealSpeakers, playable
@@ -37,6 +38,7 @@ STATIC = Path(__file__).parent / "static"
 INGRESS_PROXY = "172.30.32.2"
 RETRY_DELAYS = (10, 30, 90)
 HELPER_RETRY = 15
+LATE, FORGET = 300, 86400     # seconds a lamp may be unavailable until it is no longer switched on, or off
 PREVIEW_SPEEDS = (1, 30, 120, 600)
 
 
@@ -46,7 +48,7 @@ class RealLamps:
     def __init__(self, app):
         self.app, self.ha = app, app.ha
         self.owned = set(app.state.get("owned", []))
-        self.wanted = {}          # entity -> [on, attempt, time of next check]
+        self.wanted = {}          # entity -> [on, attempt, time of next check, since when it is unavailable]
 
     def get(self, entity):
         current = self.ha.on(entity)
@@ -56,11 +58,13 @@ class RealLamps:
 
     def set(self, entity, on):
         self.app.power.expect(entity, on, time.time())
-        self.wanted[entity] = [on, 0, time.time() + RETRY_DELAYS[0]]
+        there = self.ha.on(entity) is not None
+        self.wanted[entity] = [on, 0, time.time() + RETRY_DELAYS[0], None if there else time.time()]
         if on:
             self.owned.add(entity)
             self.app.save_state()  # before switching: survives a crash
-        self._send(entity, on)
+        if there:
+            self._send(entity, on)
 
     def _send(self, entity, on):
         self.app.spawn(self.call(entity, on))
@@ -84,9 +88,19 @@ class RealLamps:
 
     def check(self, now):
         for entity, entry in list(self.wanted.items()):
-            on, attempt, due = entry
-            if self.ha.on(entity) == on:
+            on, attempt, due, gone = entry
+            current = self.ha.on(entity)
+            if current == on:
                 self.changed(entity)
+            elif current is None:          # no use in sending anything until it is back
+                entry[3] = gone or now
+                if now - entry[3] > (LATE if on else FORGET):
+                    del self.wanted[entity]
+                    if not on:
+                        self.owned.discard(entity)
+            elif gone:                     # one more try
+                entry[1:] = [len(RETRY_DELAYS) - 1, now + RETRY_DELAYS[-1], None]
+                self._send(entity, on)
             elif due <= now:
                 if attempt + 1 >= len(RETRY_DELAYS):
                     LOG.warning("%s does not react, giving up", entity)
@@ -134,13 +148,18 @@ class App:
                 self._store("config.json", self.config)
                 self.main.on = self.main.wish = True
         self.zones = Zones(self)
+        self.ready = None
+        self.lost = set()                  # lamps that are unavailable
         self.scope = (None, None)          # what takes part at the moment, see current()
         self.guard = None
-        self.ha = HomeAssistant(url, token, self.ha_ready, self.ha_state, lambda *event: self.guard.triggered(*event))
+        self.ha = HomeAssistant(url, token, self.ha_ready, self.ha_state, lambda *event: self.guard.triggered(*event), self.ha_event)
         self.lamps, self.covers, self.speakers = RealLamps(self), RealShutters(self), RealSpeakers(self)
         self.guard = Guard(self)
         self.power = PowerCheck(self)
+        self.ready = Ready(self)
         self.entities = Entities(self, url, token)
+        self.labels = []
+        self.registry_old = None           # since when what is known of the entity registry is out of date
         self.lit = False          # the simulation has been in charge of the lamps
         self.engine = self.preview = self.simulated = None
         self.learn = LearnJob(self)
@@ -192,10 +211,11 @@ class App:
         return (self.main, self.shutters, self.music, *(self.zones.switches.values() if self.zones else ()))
 
     def current(self):
-        """The setup without the zones that are off."""
-        key = self.rev, self.zones.on
+        """The setup without the zones that are off and the lamps that are not in use."""
+        out = frozenset(self.ready.out())
+        key = self.rev, self.zones.on, out
         if self.scope[0] != key:
-            self.scope = key, scoped(self.config, self.zones.on)
+            self.scope = key, scoped(self.config, self.zones.on, out)
         return self.scope[1]
 
     @property
@@ -280,12 +300,34 @@ class App:
         elif entity.startswith("cover."):
             if state and self.moving and state["state"] in ("opening", "closing", "open", "closed") and any(entity in r["covers"] for r in self.current()["rooms"]):
                 self.guard.cover_moved(entity, state)
-        elif entity in self.lamps.wanted or entity in self.lamps.owned:
+        self.lamp_lost(entity)
+        if entity in self.lamps.wanted or entity in self.lamps.owned:
             if self.enabled and self.engine and state and state["state"] == "off" and self.lamps.wanted.get(entity, [True])[0] \
                     and self.guard.lamp_off(entity, state):
                 self.engine.repair(entity)
             self.lamps.changed(entity)
         self.wake.set()
+
+    def ha_event(self, kind, data):
+        if kind == "entity_registry_updated":          # e.g. a label
+            self.registry_old = self.registry_old or time.time()
+
+    async def _read_registry(self):
+        try:
+            self.power.entries = {e["entity_id"]: e for e in await self.ha.call("config/entity_registry/list")}
+            self.wake.set()
+        except (CommandError, ConnectionError, asyncio.TimeoutError) as err:
+            LOG.warning("Reading the entity registry failed: %s", err or type(err).__name__)
+
+    def lamp_lost(self, entity):
+        """Who is in the room of a lamp that is available again may want to use it."""
+        if entity.startswith(("light.", "switch.")):
+            if self.ha.on(entity) is None:
+                self.lost.add(entity)
+            elif entity in self.lost:
+                self.lost.discard(entity)
+                if self.enabled and self.engine:
+                    self.engine.repair(entity)
 
     async def lamp_choices(self):
         entities = self.power.entries = {e["entity_id"]: e for e in await self.ha.call("config/entity_registry/list")}
@@ -325,6 +367,10 @@ class App:
             "platform": entities.get(eid, {}).get("platform"), "volume": (state.get("attributes", {}).get("volume_level"))}
             for eid, state in self.ha.states.items() if eid.startswith("media_player.") and state["state"] != "unavailable" and playable(state) and not entities.get(eid, {}).get("hidden_by")),
             key=lambda e: e["name"].casefold())
+        try:
+            self.labels = [{"id": l["label_id"], "name": l["name"]} for l in await self.ha.call("config/label_registry/list")]
+        except CommandError:                  # before 2024.4
+            self.labels = []
         return result, covers, speakers, [{"id": a["area_id"], "name": a["name"], "floor": levels.get(a.get("floor_id"))} for a in areas]
 
     # ----------------------------------------------------------------- loop
@@ -345,6 +391,9 @@ class App:
                 if self.preview:
                     self._drive_preview(min(now - last, 1))
                 self.livetest.check(now)
+                if self.ha.connected and self.registry_old and now - self.registry_old > 3:       # changes come in bunches
+                    self.registry_old = None
+                    self.spawn(self._read_registry())
                 if self.ha.connected and self._missing() and now > retry_helper:
                     retry_helper = now + HELPER_RETRY
                     self.spawn(self._retry_helper())
@@ -435,7 +484,7 @@ class App:
         if day is not None:
             now += timedelta(days=(day - now.weekday()) % 7)
         self.preview_speed, self.preview_idle = speed, 0
-        self.preview = Engine(scoped(self.config), PreviewLamps(), self.tz, self.lat, self.lon,
+        self.preview = Engine(scoped(self.config, None, frozenset(self.ready.out())), PreviewLamps(), self.tz, self.lat, self.lon,
                               now.timestamp(), random.Random(), VirtualShutters(
                                   now.hour < 12 and elevation(now.timestamp(), self.lat, self.lon) < self.config["settings"]["shutter_sun"],
                                   self.covers.adjustable), LiveSpeakers())
@@ -450,11 +499,12 @@ class App:
         self._store("config.json", config)
         self.config, self.rev = config, self.rev + 1
         self.zones.sync()
+        self.ready.tidy()
         if self.engine:
             self.simulated = self.current()
             self.engine.update_config(self.simulated, time.time())
         if self.preview:
-            self.preview.update_config(scoped(config), self.preview.now)
+            self.preview.update_config(scoped(config, None, frozenset(self.ready.out())), self.preview.now)
         self.lamps.release(before - after)
         if self.ha.connected and self._missing():
             self.spawn(self._retry_helper())
@@ -469,7 +519,7 @@ class App:
             "enabled": self.main.on, "zones": self.zones.live(), "connected": self.ha.connected, "helper": self.helper,
             "preview": self.preview_speed if self.preview else None, "live": self.livetest.on, "restoring": self.livetest.ending is not None, "rev": self.rev, "learn": self.learn.status(),
             "on": [e for e in lamps if on(e)],
-            "no_reaction": self.power.failed,
+            "no_reaction": self.power.failed, "out": self.ready.out(),
             "shutters": {"on": self.shutters.on, "helper": self.shutters.helper},
             "closed": {c: closed(c) for r in self.config["rooms"] for c in r["covers"]},
             "moving": {} if self.preview else self.covers.moving(),
@@ -498,7 +548,7 @@ class App:
         return web.json_response({
             "config": self.config, "rev": self.rev, "types": {t: suggested_days(t) for t in ROOM_TYPES}, "colors": COLORS,
             "profiles": {t: [v / PROFILE_SCALE for v in p] for t, p in PROFILES.items()},
-            "entities": entities, "covers": covers, "speakers": speakers, "areas": areas, "power": sorted(({"entity_id": e, "name": self.name_of(e)} for e, s in self.ha.states.items() if is_power(s)), key=lambda s: s["name"].casefold()), "error": error, "language": self.language, "languages": LANGUAGES,
+            "entities": entities, "covers": covers, "speakers": speakers, "areas": areas, "labels": self.labels, "power": sorted(({"entity_id": e, "name": self.name_of(e)} for e, s in self.ha.states.items() if is_power(s)), key=lambda s: s["name"].casefold()), "error": error, "language": self.language, "languages": LANGUAGES,
             "time_zone": str(self.tz), "speeds": PREVIEW_SPEEDS, "live": self.live()})
 
     async def put_config(self, request):
@@ -526,6 +576,16 @@ class App:
         except (CommandError, ConnectionError, asyncio.TimeoutError) as err:
             return web.json_response({"error": str(err) or type(err).__name__}, status=502)
         return web.json_response({"on": on})
+
+    async def post_lamp_switch(self, request):
+        """Creates a switch that tells whether a lamp is set up."""
+        lamp = (await self._json(request)).get("lamp")
+        if not isinstance(lamp, str) or not any(l["entity_id"] == lamp for r in self.config["rooms"] for l in r["lamps"]):
+            raise web.HTTPBadRequest(text="unknown lamp")
+        try:
+            return web.json_response({"entity": await self.ready.create(lamp)})
+        except (CommandError, ConnectionError, asyncio.TimeoutError) as err:
+            return web.json_response({"error": str(err) or type(err).__name__}, status=502)
 
     async def post_preview(self, request):
         body = await self._json(request)
@@ -588,7 +648,7 @@ class App:
         app = web.Application(middlewares=[guard], client_max_size=2 * 1024 * 1024)
         app.add_routes([
             web.get("/", index), web.get("/health", health), web.get("/api/bootstrap", self.get_bootstrap),
-            web.put("/api/config", self.put_config), web.post("/api/switch", self.post_switch),
+            web.put("/api/config", self.put_config), web.post("/api/switch", self.post_switch), web.post("/api/lamp_switch", self.post_lamp_switch),
             web.post("/api/preview", self.post_preview), web.get("/api/live", self.get_live),
             web.get("/api/automations", self.guard.get), web.get("/api/entities", self.follow.get_entities), *self.learn.routes(), *self.speakers.routes(), web.static("/static", STATIC)])
         return app

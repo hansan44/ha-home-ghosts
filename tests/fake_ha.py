@@ -37,7 +37,13 @@ class FakeHA:
         self.helper_ready = True
         self.related = {}         # entity -> automations
         self.configs = {}         # automation or script -> what is stored for it
+        self.labels = {}          # entity -> labels
         self.history = {}         # entity -> [[time, state], ...]
+
+    async def event(self, kind, **data):
+        for (ws, wanted), number in list(self.clients.items()):
+            if wanted == kind:
+                await ws.send_json({"id": number, "type": "event", "event": {"event_type": kind, "data": data}})
 
     async def trigger(self, automation, source, context):
         """An automation starts."""
@@ -69,10 +75,12 @@ class FakeHA:
             return [{"area_id": k, "name": v, "floor_id": "og" if k in ("schlafzimmer", "bad") else "eg"} for k, v in AREAS.items()]
         elif kind == "config/floor_registry/list":
             return [{"floor_id": "eg", "name": "EG", "level": 0}, {"floor_id": "og", "name": "OG", "level": 1}]
+        elif kind == "config/label_registry/list":
+            return [{"label_id": "vacation", "name": "Urlaub"}]
         elif kind == "config/device_registry/list":
             return []
         elif kind == "config/entity_registry/list":
-            return [{"entity_id": e, "area_id": a, "device_id": None, "platform": "x", "unique_id": e} for e, (_, a) in LAMPS.items()] + [
+            return [{"entity_id": e, "area_id": a, "device_id": None, "platform": "x", "unique_id": e, "labels": self.labels.get(e, [])} for e, (_, a) in LAMPS.items()] + [
                 {"entity_id": f"media_player.{e}", "area_id": a, "platform": "fake", "unique_id": e} for e, _, a, _ in SPEAKERS] + [
                 {"entity_id": h["entity_id"], "platform": "input_boolean", "unique_id": h["id"]} for h in self.helpers]
         elif kind.startswith("input_boolean/") and not self.helper_ready:

@@ -1,0 +1,75 @@
+"""Which lamps are in use at the moment. Some are only set up now and then, e.g. a floor lamp on a smart plug.
+
+Such a lamp can depend on an entity, on a switch the app creates for it, or on a label of Home Assistant."""
+from __future__ import annotations
+
+import asyncio
+import logging
+
+from entities import slug
+from ha import CommandError
+
+LOG = logging.getLogger("ready")
+NOT_ON = ("off", "not_home", "closed", "idle", "standby", "disarmed", "below_horizon", "false", "0")
+UNKNOWN = (None, "unavailable", "unknown")
+
+
+class Ready:
+    def __init__(self, app):
+        self.app = app
+        self.known = {}           # entity -> last known answer; it may be unavailable for a moment
+        self.made = dict(app.state.get("lamp_switches") or {})      # entity_id of a switch we created -> id of the helper
+
+    def _on(self, entity):
+        state = (self.app.ha.states.get(entity) or {}).get("state")
+        if state not in UNKNOWN:
+            self.known[entity] = state.casefold() not in NOT_ON
+        return self.known.get(entity, True)
+
+    def out(self):
+        """{lamp: why it takes no part}"""
+        label, entries, result = self.app.config["settings"]["lamp_label"], self.app.power.entries, {}
+        for lamp in (l for r in self.app.config["rooms"] for l in r["lamps"]):
+            entity, by = lamp["entity_id"], lamp["enabled"]
+            if by == "off" or by and not self._on(by):
+                result[entity] = "not_set_up"
+            elif label and entries and label not in ((entries.get(entity) or {}).get("labels") or ()):
+                result[entity] = "no_label"
+        return result
+
+    def _save(self):
+        self.app.state["lamp_switches"] = self.made
+        self.app.save_state()
+
+    async def create(self, lamp):
+        """A switch that tells whether a lamp is set up. Returns its entity_id."""
+        ha, name = self.app.ha, self.app.name_of(lamp)
+        wanted = f"Home Ghosts {name}"
+        taken = {s.name for s in self.app.switches}
+        if wanted in taken:
+            wanted += " 2"
+        found = next((i["id"] for i in await ha.call("input_boolean/list") if i["id"] == slug(wanted)), None)
+        item = found or (await ha.call("input_boolean/create", name=wanted, icon="mdi:floor-lamp"))["id"]
+        if not found:
+            await ha.call("input_boolean/update", input_boolean_id=item, name=self.app.texts["switch_lamp"].format(name=name), icon="mdi:floor-lamp")
+        entity = next((e["entity_id"] for e in await ha.call("config/entity_registry/list") if e["platform"] == "input_boolean" and e["unique_id"] == item), f"input_boolean.{item}")
+        self.made[entity] = item
+        self._save()
+        await ha.call("call_service", domain="input_boolean", service="turn_on", target={"entity_id": entity})
+        return entity
+
+    def tidy(self):
+        """Removes switches no lamp uses any more."""
+        used = {l["enabled"] for r in self.app.config["rooms"] for l in r["lamps"]}
+        for entity in [e for e in self.made if e not in used]:
+            self.app.spawn(self._remove(entity))
+
+    async def _remove(self, entity):
+        try:
+            await self.app.ha.call("input_boolean/delete", input_boolean_id=self.made[entity])
+        except (CommandError, KeyError):
+            pass                  # already gone
+        except (ConnectionError, asyncio.TimeoutError):
+            return                # next time
+        self.made.pop(entity, None)
+        self._save()

@@ -7,6 +7,7 @@ import logging
 import aiohttp
 
 LOG = logging.getLogger("ha")
+EVENTS = ("entity_registry_updated",)         # further events the app wants to know about
 
 
 class CommandError(Exception):
@@ -18,9 +19,9 @@ class CommandError(Exception):
 class HomeAssistant:
     CommandError = CommandError
 
-    def __init__(self, url, token, on_ready, on_state, on_automation):
+    def __init__(self, url, token, on_ready, on_state, on_automation, on_event=lambda kind, data: None):
         self.url, self.token = url, token
-        self.on_ready, self.on_state, self.on_automation = on_ready, on_state, on_automation
+        self.on_ready, self.on_state, self.on_automation, self.on_event = on_ready, on_state, on_automation, on_event
         self.states = {}
         self.connected = False
         self.user = None          # our own user id
@@ -79,6 +80,8 @@ class HomeAssistant:
         # Subscribe first, so no change between the two calls is lost.
         await self.call("subscribe_events", event_type="state_changed")
         await self.call("subscribe_events", event_type="automation_triggered")
+        for kind in EVENTS:
+            await self.call("subscribe_events", event_type=kind)
         for state in await self.call("get_states"):
             self.states[state["entity_id"]] = state
         try:
@@ -93,6 +96,9 @@ class HomeAssistant:
         data = event.get("data", {})
         if event.get("event_type") == "automation_triggered":
             self.on_automation(data, event.get("context") or {})
+            return
+        if event.get("event_type") in EVENTS:
+            self.on_event(event["event_type"], data)
             return
         entity, new = data.get("entity_id"), data.get("new_state")
         if not entity:

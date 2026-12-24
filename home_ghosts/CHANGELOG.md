@@ -3,6 +3,8 @@
 ## 0.21.0
 
 - **Zones** for homes with several apartments, or a part that stays lived in (*Options → Zones*). Each zone has its own rooms, people and switch, its own conditions to follow, and uses lamps, shutters and music or not. Rooms in several zones, such as a stairwell, are shared. Who may visit another zone is set for each person. A zone that is off is not touched. Without zones everything is as before
+- **Lamps that are not always there**, such as a floor lamp on a smart plug: a lamp can take part only while an entity is on. The app creates a switch for it if you like. Or choose a label of Home Assistant under *Options → Lamps*; then only lamps with this label are used
+- Nobody goes into a room any more whose lamps are all missing or unavailable. An unavailable lamp gets no commands until it is back
 
 ## 0.20.1
 

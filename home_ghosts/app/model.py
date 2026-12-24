@@ -432,6 +432,7 @@ def normalize(raw):
                 night = lamp["night"] if lamp.get("night") in NIGHT_USES else None
                 # 0 is for night lights that have no other use.
                 lamps.append({"entity_id": eid, "chance": round(_num(lamp.get("chance"), 80, 0 if night == "on" else 1, 100)), "night": night,
+                              "enabled": lamp["enabled"] if _match(_ANY_ENTITY, lamp.get("enabled")) or lamp.get("enabled") == "off" else None,        # takes part while this entity is on; None: always
                               "power": lamp["power"] if lamp.get("power") == "none" or _match(_SENSOR, lamp.get("power")) else None})   # None: found by itself
         covers = []
         for eid in r["covers"][:50] if isinstance(r.get("covers"), list) and not door else ():
@@ -518,6 +519,7 @@ def normalize(raw):
     settings.update({k: given[k] if isinstance(given.get(k), bool) else v for k, v in FLAGS.items()})
     settings.update({k: given[k] if _match(_TIME, given.get(k)) else v for k, v in CLOCKS.items()})
     settings.update({k: given[k] if given.get(k) in v else v[0] for k, v in CHOICES.items()})
+    settings["lamp_label"] = _text(given.get("lamp_label"), "", 100)       # only lamps with this label of Home Assistant take part; empty: all
     settings["color"] = given["color"] if _match(_COLOR, given.get("color")) else APP_COLOR
     given = raw.get("automations") if isinstance(raw.get("automations"), dict) else {}
     automations = {a: mode for a, mode in list(given.items())[:500] if _match(_AUTOMATION, a) and mode in ("never", "always")}

@@ -127,4 +127,5 @@ class Entities:
     def listing(self):
         """For the settings: everything that was added."""
         switches = [{"entity_id": s.helper, "name": self.app.ha.states.get(s.helper, {}).get("attributes", {}).get("friendly_name") or s.name} for s in self.app.switches if s.helper]
+        switches += [{"entity_id": e, "name": self.app.name_of(e)} for e in self.app.ready.made]
         return switches + [{"entity_id": e, "name": a["friendly_name"]} for e, (_, a) in self.sent.items()]

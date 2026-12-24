@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "home_ghosts", "app"))
 from engine import Engine  # noqa: E402
+from scope import scoped  # noqa: E402
 from model import CURVES, PROFILES, ROOM_TYPES, STAYS, ConfigError, connections, curve_at, default_config, normalize, suggested_days  # noqa: E402
 from sun import elevation  # noqa: E402
 
@@ -485,6 +486,23 @@ class EngineTest(unittest.TestCase):
                     "rooms": [r for r in cfg["rooms"] if r["id"] in keep], "links": cfg["links"],
                     "persons": cfg["persons"][:rng.randint(0, 2)]}), now)
         run(cfg, days=2, each=change)
+
+    def test_rooms_without_a_working_lamp_are_no_destination(self):
+        cfg = flat(2, night_trip_percent=0)
+        for r in cfg["rooms"]:
+            for l in r["lamps"] if r["id"] == "office" else ():
+                l["enabled"] = "off"
+        cfg = scoped(normalize(cfg), None, {l["entity_id"] for r in cfg["rooms"] for l in r["lamps"] if l["enabled"] == "off"})
+        self.assertTrue(next(r for r in cfg["rooms"] if r["id"] == "office")["unused"])
+        visits = {}
+
+        def each(e, lamps, now):
+            for p in e.people.values():
+                if p.mode == "stay" and not p.transit:
+                    visits[p.room] = visits.get(p.room, 0) + 1
+        _, lamps = run(cfg, days=3, each=each, prepare=lambda lamps: lamps.update({"light.kitchen_0": None, "light.kitchen_1": None}))
+        self.assertEqual(set(visits) & {"office", "kitchen"}, set())
+        self.assertGreater(len([1 for _, e, on in lamps.events if on]), 20)         # life goes on in the other rooms
 
     def test_unavailable_lamps(self):
         _, lamps = run(flat(), days=1, prepare=lambda l: l.update({k: None for k in l if "living" in k}))

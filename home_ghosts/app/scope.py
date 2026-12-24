@@ -2,10 +2,20 @@
 from __future__ import annotations
 
 
-def scoped(config, zones=None):
-    """The setup without the zones that are off. zones: ids of those that are on, None: all.
+def _without(room, out):
+    lamps = [l for l in room["lamps"] if l["entity_id"] not in out]
+    if len(lamps) == len(room["lamps"]):
+        return room
+    return {**room, "lamps": lamps, **({} if lamps else {"unused": True})}        # nobody goes where no lamp would show it
+
+
+def scoped(config, zones=None, out=frozenset()):
+    """The setup without the zones that are off, and without lamps that are not in use at the moment (out).
+    zones: ids of those that are on, None: all.
 
     A shared room takes part if one of its zones does. What is in it is used if one of these zones uses that module."""
+    if out:
+        config = {**config, "rooms": [_without(r, out) for r in config["rooms"]]}
     if not config["zones"]:
         return config
     on = {z["id"]: z for z in config["zones"] if zones is None or z["id"] in zones}

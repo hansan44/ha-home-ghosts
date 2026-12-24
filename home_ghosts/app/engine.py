@@ -249,7 +249,13 @@ class Engine:
 
     def _nearest_at_home(self, p, rooms):
         """Only visitors who find nothing at home use the rooms of others."""
-        return self._nearest(p, rooms & p.own) or self._nearest(p, rooms)
+        useful = {r for r in rooms if self._usable(r)}
+        return self._nearest(p, useful & p.own) or self._nearest(p, useful) or self._nearest(p, rooms & p.own) or self._nearest(p, rooms)
+
+    def _usable(self, room):
+        """Whether a visit would show: not if all lamps of the room are missing at the moment."""
+        r = self.rooms[room]
+        return not r.get("unused") and (not r["lamps"] or any(self.lamps.get(l["entity_id"]) is not None for l in r["lamps"]))
 
     def _of_type(self, *types):
         return {i for i, own in self.kinds.items() if any(k in types for k in own)}
@@ -541,7 +547,7 @@ class Engine:
             but = () if room != p.room else (p.kind,) if p.kind in self.kinds[room] else self.kinds[room]
             weight = sum(self._uses(p, room, local, now, but).values())
             sleeper = any(o is not p and o.room == room and o.mode == "sleep" for o in self.people.values())
-            if weight > 0 and not sleeper:
+            if weight > 0 and not sleeper and self._usable(room):
                 rooms.append(room)
                 weights.append(weight)
         if p.area != p.own:       # a visit to another zone, or back home

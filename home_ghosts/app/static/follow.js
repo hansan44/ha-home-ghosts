@@ -16,9 +16,14 @@ function followEditor(f, zone) {
     liveFollow();
   };
   redraw();
-  if (!allEntities) api("GET", "entities").then(list => { allEntities = list; if (box.isConnected) redraw(); }).catch(e => toast(t("failed", { e: e.message })));
+  if (!allEntities) loadEntities().then(() => { if (box.isConnected) redraw(); });
   return [box];
 }
+/** Everything there is in Home Assistant, with the states to choose from. */
+async function loadEntities() {
+  try { allEntities = await api("GET", "entities"); } catch (e) { toast(t("failed", { e: e.message })); }
+}
+const entityName = id => [...allEntities ?? [], ...live.entities].find(e => e.entity_id === id)?.name ?? id;
 const mark = position => { const m = el("span", { className: "met" }); m.dataset.part = position; return m; };
 
 /** A group of conditions, with groups inside. */
@@ -66,11 +71,12 @@ function ruleCondition(c, position, parent, redraw) {
     el("div", { className: "row" }, op, value),
     el("label", { className: "rule-for" }, t("rule_for"), number(c, "minutes", 0, 10080), t("rule_minutes")));
 }
-function entityPicker(done, cancel) {
+/** wanted(e): what is offered before anything is typed. */
+function entityPicker(done, cancel, wanted = e => ["person", "group", "input_boolean", "alarm_control_panel"].includes(e.entity_id.split(".")[0])) {
   const list = el("div", { className: "entity-hits" }), search = el("input", { type: "search", id: "entity-search", placeholder: t("rule_search"), "aria-label": t("rule_search") });
   const fill = () => {
-    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean), first = ["person", "group", "input_boolean", "alarm_control_panel"];
-    const hits = allEntities.filter(e => words.length ? words.every(w => `${e.name} ${e.entity_id}`.toLowerCase().includes(w)) : first.includes(e.entity_id.split(".")[0]));
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const hits = allEntities.filter(e => words.length ? words.every(w => `${e.name} ${e.entity_id}`.toLowerCase().includes(w)) : wanted(e));
     list.replaceChildren(...hits.slice(0, 40).map(e => el("button", { onclick: () => done(e) }, el("span", {}, e.name, el("span", { className: "hint", textContent: `${e.entity_id} · ${stateName(e.state)}` })))),
       hits.length ? "" : el("p", { className: "hint", textContent: t("no_match") }), hits.length > 40 ? el("p", { className: "hint", textContent: t("more_lamps", { n: hits.length - 40 }) }) : "");
   };

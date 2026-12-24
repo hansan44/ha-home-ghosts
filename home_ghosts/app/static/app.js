@@ -102,6 +102,7 @@ function listen() {
     if (live.connected && (!before.connected || (D.error && !D.retried))) { D.retried = true; if (!dirty && !saving) load(); }
     renderLive();
     if (JSON.stringify(live.no_reaction) !== JSON.stringify(before.no_reaction)) renderNotes();
+    if (JSON.stringify([live.out, live.missing]) !== JSON.stringify([before.out, before.missing]) && tab === "room" && room(selected) && !$("content").contains(document.activeElement)) renderPanel();
   };
   ws.onclose = () => {
     $("status").textContent = t("st_server");
@@ -379,7 +380,7 @@ function renderTile(r, on = new Set(live.on)) {
   if (!node) return;
   const burning = r.lamps.filter(l => on.has(l.entity_id));
   node.classList.toggle("lit", burning.length > 0);
-  node.querySelector(".forgot").textContent = sim?.forgotten.includes(r.id) ? t("forgotten") : "";
+  node.querySelector(".forgot").textContent = sim?.forgotten.includes(r.id) ? t("forgotten") : r.lamps.length && r.lamps.every(l => live.out[l.entity_id] || live.missing.includes(l.entity_id)) ? t("room_unused") : "";
   const here = (sim?.people ?? []).filter(p => p.room === r.id).map(p => [p, C.persons.find(c => c.id === p.id)]).filter(x => x[1]);
   drawPeople(node.querySelector(".people"), here, r);
   drawLamps(node, r, C.settings.tile_lamps ? burning : [], here.length);
@@ -490,6 +491,31 @@ function roomPanel() {
     ...connections,
   ].filter(Boolean);
 }
+/** Whether a lamp takes part: always, not for the time being, or while an entity is on. The app can create a switch for it. */
+function enabledRow(entity, lamp, update) {
+  const box = el("div", { className: "chance" });
+  const set = v => { lamp.enabled = v; changed(); draw(true); renderPlan(); };
+  const draw = open => {
+    if (!open && !lamp.enabled) { box.replaceChildren(el("button", { textContent: t("enabled_add"), onclick: () => draw(true) })); return; }
+    const own = lamp.enabled && lamp.enabled !== "off" ? [[lamp.enabled, t("enabled_while", { name: entityName(lamp.enabled) })]] : [];
+    const pick = select([["", t("enabled_always")], ["off", t("enabled_off")], ...own, ["+new", t("enabled_new")], ["+pick", t("enabled_pick")]], lamp.enabled ?? "", async v => {
+      if (v === "+new") {
+        try { await save(); const made = (await api("POST", "lamp_switch", { lamp: lamp.entity_id })).entity; await loadEntities(); set(made); toast(t("enabled_made", { entity: made })); }
+        catch (e) { toast(t("failed", { e: e.message })); draw(true); }
+      } else if (v === "+pick") {
+        if (!allEntities) await loadEntities();
+        if (!allEntities) { draw(true); return; }
+        box.replaceChildren(entityPicker(e => set(e.entity_id), () => draw(true), e => e.entity_id.startsWith("input_boolean.")));
+        box.querySelector("input").focus();
+      } else set(v || null);
+    });
+    box.replaceChildren(el("label", {}, t("enabled"), pick));
+    if (own.length && !allEntities) loadEntities().then(() => { if (box.isConnected && allEntities) draw(true); });
+  };
+  draw(false);
+  return box;
+}
+const whyOut = e => live.out[e] && t("out_" + live.out[e]);
 /** Which sensor shows whether the lamp reacts; only for lamps that have one, or by hand. */
 function powerRow(entity, lamp) {
   if (!C.settings.check_power || !D.power.length) return "";
@@ -515,7 +541,7 @@ function lampRows(r, update) {
     .sort((a, b) => rank(a) - rank(b));
   const rows = hits.slice(0, 40).map(e => {
     const lamp = chosen.get(e.entity_id), other = elsewhere.get(e.entity_id);
-    const notes = [e.entity_id, e.group && t("group"), other && t("used_in", { room: other.name }), lamp && live.missing.includes(e.entity_id) && t("missing"), lamp && e.entity_id in live.no_reaction && t(live.no_reaction[e.entity_id] ? "no_reaction_on" : "no_reaction_off")].filter(Boolean);
+    const notes = [e.entity_id, e.group && t("group"), other && t("used_in", { room: other.name }), lamp && live.missing.includes(e.entity_id) && t("missing"), lamp && whyOut(e.entity_id), lamp && e.entity_id in live.no_reaction && t(live.no_reaction[e.entity_id] ? "no_reaction_on" : "no_reaction_off")].filter(Boolean);
     const box = el("input", { type: "checkbox", checked: !!lamp, onchange: () => {
       if (lamp) r.lamps = r.lamps.filter(l => l !== lamp);
       else {
@@ -523,11 +549,11 @@ function lampRows(r, update) {
           other.lamps = other.lamps.filter(l => l.entity_id !== e.entity_id);
           roomNode(other.id).querySelector("small").textContent = tileInfo(other);
         }
-        r.lamps.push({ entity_id: e.entity_id, chance: 80, night: null, power: null });
+        r.lamps.push({ entity_id: e.entity_id, chance: 80, night: null, enabled: null, power: null });
       }
       update();
     } });
-    const row = el("div", { className: "lamp" }, el("label", {}, box, el("span", {}, e.name, el("span", { className: "hint", textContent: notes.join(" · ") }))));
+    const row = el("div", { className: lamp && (live.missing.includes(e.entity_id) || live.out[e.entity_id]) ? "lamp absent" : "lamp" }, el("label", {}, box, el("span", {}, e.name, el("span", { className: "hint", textContent: notes.join(" · ") }))));
     if (lamp) {
       const share = () => t(lamp.chance ? "chance" : "chance_0", { n: lamp.chance });
       const out = el("span", { textContent: share() });
@@ -541,7 +567,7 @@ function lampRows(r, update) {
         changed();
       });
       night.setAttribute("aria-label", `${e.name}: ${t("night_use")}`);
-      row.append(el("label", { className: "chance" }, slider, out), el("label", { className: "chance" }, t("night_use"), night), powerRow(e, lamp));
+      row.append(el("label", { className: "chance" }, slider, out), el("label", { className: "chance" }, t("night_use"), night), enabledRow(e, lamp, update), powerRow(e, lamp));
     }
     return row;
   });
@@ -927,9 +953,15 @@ function nightSettings() {
   show();
   return [flag("night_lights_off", show), box, flag("check_power", () => renderNotes())];
 }
+/** Only lamps with a label take part. */
+function labelSetting() {
+  const s = C.settings, known = D.labels.some(l => l.id === s.lamp_label);
+  if (!D.labels.length && !s.lamp_label) return [];
+  return [field(t("lamp_label"), select([["", t("lamp_label_all")], ...(s.lamp_label && !known ? [[s.lamp_label, s.lamp_label]] : []), ...D.labels.map(l => [l.id, l.name])], s.lamp_label, v => { s.lamp_label = v; changed(); }), t("lamp_label_h"))];
+}
 function settingsPanel() {
   const s = C.settings, f = (key, min, max) => field(t(key), number(s, key, min, max), t(key + "_h"));
-  return [...moduleSwitches(), ...followSettings(), ...zoneSettings(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), ...nightSettings(), f("sun_elevation", -18, 20),
+  return [...moduleSwitches(), ...followSettings(), ...zoneSettings(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), ...nightSettings(), ...labelSetting(), f("sun_elevation", -18, 20),
     ...shutterSettings(), ...musicSettings(), ...lookSettings(), ...entitySettings(), ...automationSettings()];
 }
 
