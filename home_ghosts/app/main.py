@@ -266,7 +266,7 @@ class App:
         return self.main.on and self.music.on and self.music.needed()
 
     def save_state(self):
-        self.state.update({s.key_on: s.on for s in self.switches}, owned=sorted(self.lamps.owned), watts=self.power.usual, no_reaction=self.power.failed)
+        self.state.update({s.key_on: s.on for s in self.switches}, owned=sorted(self.lamps.owned), watts=self.power.usual, power_delays=self.power.delays, no_reaction=self.power.failed)
         self._store("state.json", self.state)
 
     def spawn(self, coro):

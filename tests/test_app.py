@@ -118,7 +118,7 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         for r in config["rooms"]:
             r["lamps"][0]["power"] = "sensor.watt"
         self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
-        with mock.patch("power.WAIT", 0.5), mock.patch("power.DOUBT", 1):
+        with mock.patch("power.UNSURE", 0.5), mock.patch("power.DOUBT", 1):
             await self.light_on()
             lamp = next(e for e in ("light.stehlampe", "light.kueche") if self.ha.states[e]["state"] == "on")
             await until(lambda: lamp in self.app.power.failed)

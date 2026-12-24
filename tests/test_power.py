@@ -33,45 +33,70 @@ class PowerTest(unittest.TestCase):
         self.check.entries = {"switch.a": {"device_id": "d"}, "sensor.a_power": {"device_id": "d"}}
         self.now = 0.0
 
-    def switch(self, on, after, seconds=2 * WAIT + 5):
+    def switch(self, on, after, seconds=600, delay=40):
         self.check.expect("switch.a", on, self.now)
         self.ha.states["switch.a"]["state"] = "on" if on else "off"
         for i in range(int(seconds)):
             self.now += 1
-            if i == 40 and after is not None:
+            if i == delay and after is not None:
                 self.ha.states["sensor.a_power"]["state"] = str(after)
             self.check.check(self.now)
 
+    def learned(self, delay=20):
+        for _ in range(4):
+            self.switch(True, 7.5, delay=delay, seconds=delay + 200)
+            self.switch(False, 0, delay=delay, seconds=delay + 200)
+
     def test_working_lamp(self):
-        for _ in range(3):
-            self.switch(True, 7.5)
-            self.switch(False, 0.4)
+        self.learned()
         self.assertEqual((self.sent, self.told, self.check.failed, self.check.open), ([], [], {}, {}))
-        self.assertEqual(self.check.usual["switch.a"], 7.1)
+        self.assertEqual((self.check.usual["switch.a"], self.check.patience("switch.a", True)), (7.5, WAIT))
 
     def test_broken_lamp_is_reported_and_forgiven(self):
-        self.switch(True, 7.5)
-        self.switch(False, 0)
+        self.learned()
         self.switch(True, None)
-        self.assertEqual((self.sent, self.told, self.check.failed), ([("switch.a", True)], ["switch.a"], {"switch.a": True}))
+        self.assertEqual((self.sent, self.told), ([("switch.a", True)], []))           # may happen once
         self.switch(False, None)                    # nothing to be measured
+        self.switch(True, None)
+        self.assertEqual((self.told, self.check.failed), (["switch.a"], {"switch.a": True}))
+        self.switch(False, None)
         self.switch(True, None)
         self.assertEqual(self.told, ["switch.a"])   # not again and again
         self.switch(False, None)
         self.switch(True, 7.5)
         self.assertEqual(self.check.failed, {})
 
-    def test_never_seen_consumption_needs_several_failures(self):
-        for n in range(3):
+    def test_slow_sensor(self):
+        """Homematic: with small loads the new value comes after up to an hour."""
+        for delay in (2500, 5, 2100, 900, 2900, 30, 1400, 2700, 5, 5, 5, 3000, 2000):
+            self.switch(True, 2.8, delay=delay, seconds=delay + 1500)
+            self.switch(False, None, seconds=600)               # not reported before the lamp is on again
+            self.switch(True, None, seconds=900)
+            self.switch(False, 0, delay=delay, seconds=delay + 1500)
+        self.assertEqual((self.told, self.check.failed), ([], {}))
+
+    def test_suddenly_slow(self):
+        self.learned(delay=5)
+        for _ in range(4):
+            self.switch(True, 7.5, delay=2000, seconds=2500)
+            self.switch(False, 0, delay=5)
+        self.assertEqual((self.told, self.check.failed), ([], {}))
+        self.assertGreater(self.check.patience("switch.a", True), 3600)
+
+    def test_broken_from_the_start(self):
+        for n in range(2):
             self.assertEqual(self.told, [])
-            self.switch(True, None)
+            self.switch(True, None, seconds=2 * 3600 + 60)
             self.switch(False, None)
         self.assertEqual(self.told, ["switch.a"])
 
     def test_lamp_that_stays_on(self):
-        self.switch(True, 60)
-        self.switch(False, None)
-        self.assertEqual((self.sent, self.check.failed), ([("switch.a", False)], {"switch.a": False}))
+        self.learned()
+        for _ in range(2):
+            self.switch(True, 7.5)
+            self.switch(False, None)
+            self.ha.states["sensor.a_power"]["state"] = "0"
+        self.assertEqual((self.sent, self.check.failed), ([("switch.a", False)] * 2, {"switch.a": False}))
 
     def test_other_load_on_the_same_sensor(self):
         self.ha.states["sensor.a_power"] = sensor(100)
@@ -80,6 +105,7 @@ class PowerTest(unittest.TestCase):
         self.assertEqual((self.sent, self.told), ([], []))
 
     def test_says_nothing_without_a_clear_case(self):
+        self.learned()
         self.switch(True, None, seconds=30)
         self.ha.states["switch.a"]["state"] = "off"             # somebody else switches it off
         for _ in range(300):
@@ -111,6 +137,13 @@ class PowerTest(unittest.TestCase):
         found = {e: sensor_of(e, states, entries) for e in entries if not e.startswith("sensor.")}
         self.assertEqual(found, {"switch.relay_1": "sensor.relay_1_power", "switch.relay_2": "sensor.relay_2_power", "switch.relay_child_lock": None,
                                  "light.desk": None, "light.plug": "sensor.whatever", "light.hue": None})
+
+    def test_finds_the_sensor_by_name(self):
+        states = {"switch.desk": {"state": "off"}, "sensor.desk_power": sensor(0), "sensor.desk_voltage": sensor(230, "V", "voltage"), "sensor.desktop_power": sensor(90),
+                  "switch.tv": {"state": "off"}, "sensor.tv_power": sensor(0), "sensor.tv_box_power": sensor(0), "light.lamp": {"state": "off"}, "sensor.lamp_power": sensor(0)}
+        self.assertEqual(sensor_of("switch.desk", states, {}), "sensor.desk_power")
+        self.assertEqual(sensor_of("light.lamp", states, {"light.lamp": {"device_id": "x"}}), "sensor.lamp_power")
+        self.assertIsNone(sensor_of("switch.tv", states, {}))
 
     def test_units(self):
         self.assertEqual([watts(s) for s in (sensor(5), sensor(0.02, "kW"), sensor("unknown"), sensor(3, "kWh", "energy"), None, {"state": "1"}, sensor("nan"))],

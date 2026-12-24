@@ -1,7 +1,9 @@
 """Checks with power sensors whether lamps really react.
 
 Home Assistant often only knows what a lamp was told. If its device also measures power, the consumption has to rise when
-it goes on and fall when it goes off. If not, the command is sent once more, then the lamp is reported.
+it goes on and fall when it goes off. If not, the command is sent once more, and if this happens again and again, the
+lamp is reported. Some sensors report within a second, others only once an hour if the load is small. So the time to wait
+is learned for each lamp.
 """
 from __future__ import annotations
 
@@ -10,9 +12,12 @@ import os.path
 import time
 
 LOG = logging.getLogger("power")
-WAIT = 90.0                   # seconds; many sensors only report once a minute
+WAIT = 90.0                   # seconds to wait at least; many sensors only report once a minute
+UNSURE = 3600.0               # as long as it is not known how fast the sensor of a lamp reports
+LONGEST = 3 * 3600.0
+KNOWN = 3                     # reactions seen until the usual delay is known
 RISE = 0.3                    # watts; less than any lamp needs
-DOUBT = 3                     # failures in a row before a lamp is reported whose consumption has never been seen
+DOUBT = 2                     # failures in a row before a lamp is reported
 UNITS = {"mW": 0.001, "W": 1.0, "kW": 1000.0, "MW": 1e6}
 
 
@@ -33,14 +38,16 @@ def is_power(state):
 
 
 def sensor_of(entity, states, entries):
-    """The power sensor that measures this lamp, or None. With several on one device the names have to tell which one."""
+    """The power sensor that measures this lamp, or None. With several on one device the names have to tell which one.
+    Without a common device the name of the sensor has to begin with that of the lamp, e.g. switch.desk and sensor.desk_power."""
     device = (entries.get(entity) or {}).get("device_id")
+    own = entity.partition(".")[2]
+    named = [e for e, state in states.items() if e.startswith(f"sensor.{own}_") and is_power(state)]
     if not device:
-        return None
+        return named[0] if len(named) == 1 else None
     found = [e for e, entry in entries.items() if e.startswith("sensor.") and entry.get("device_id") == device and is_power(states.get(e))]
     if len(found) < 2:
-        return found[0] if found else None
-    own = entity.partition(".")[2]
+        return found[0] if found else named[0] if len(named) == 1 else None
     others = [e.partition(".")[2] for e, entry in entries.items() if e != entity and e.startswith(("light.", "switch.")) and entry.get("device_id") == device and not entry.get("entity_category")]
     alike = lambda a, b: len(os.path.commonprefix((a, b)))
     scores = {}
@@ -58,6 +65,7 @@ class PowerCheck:
         self.entries = {}         # entity registry
         self.open = {}            # entity -> what is expected
         self.usual = dict(app.state.get("watts") or {})           # entity -> watts seen when it was switched on
+        self.delays = {k: list(v) for k, v in (app.state.get("power_delays") or {}).items()}      # "entity on/off" -> latest delays in seconds
         self.failed = dict(app.state.get("no_reaction") or {})    # entity -> whether it should have gone on
         self.misses = {}
         self.found, self.until = {}, 0.0        # sensors found by themselves, kept for a minute
@@ -86,9 +94,20 @@ class PowerCheck:
             return                # already as wanted: nothing will change
         sensor = self.sensor(entity)
         before = self.value(sensor)
+        usual = self.usual.get(entity)
         if before is None or not on and before < 2 * RISE:
             return
-        self.open[entity] = {"on": on, "sensor": sensor, "before": before, "due": now + WAIT, "again": False}
+        if usual and (before > usual / 2 if on else before < usual / 2):
+            return                # the sensor has not even reported the last change yet
+        self.open[entity] = {"on": on, "sensor": sensor, "before": before, "since": now, "due": now + self.patience(entity, on), "again": False}
+
+    def patience(self, entity, on):
+        seen = self.delays.get(self._key(entity, on), [])
+        return UNSURE if len(seen) < KNOWN else min(LONGEST, max(WAIT, 3 * max(seen)))
+
+    @staticmethod
+    def _key(entity, on):
+        return f"{entity} {'on' if on else 'off'}"
 
     def _reacted(self, entity, entry, value):
         if entry["on"]:
@@ -110,22 +129,27 @@ class PowerCheck:
             value = self.value(entry["sensor"])
             if value is not None and self._reacted(entity, entry, value):
                 del self.open[entity]
-                self.misses.pop(entity, None)
+                key = self._key(entity, entry["on"])
+                self.misses.pop(key, None)
+                self.delays[key] = [*self.delays.get(key, []), round(now - entry["since"])][-8:]
                 if entry["on"]:
                     self.usual[entity] = round(value - entry["before"], 1)
                 self.failed.pop(entity, None)
                 self.app.save_state()
+            elif now - entry["since"] > 30 and self.ha.on(entity) is not entry["on"]:
+                del self.open[entity]                 # somebody else has switched it: says nothing
             elif entry["due"] > now:
                 continue
-            elif value is None or self.ha.on(entity) is not entry["on"]:
-                del self.open[entity]                 # no reading, or somebody else has switched it: says nothing
+            elif value is None:
+                del self.open[entity]
             elif not entry["again"]:
-                entry["again"], entry["due"] = True, now + WAIT
+                entry["again"], entry["due"] = True, now + self.patience(entity, entry["on"])
                 self.app.spawn(self.app.lamps.call(entity, entry["on"]))
             else:
-                del self.open[entity]
-                self.misses[entity] = self.misses.get(entity, 0) + 1
-                if entity not in self.failed and (entity in self.usual or self.misses[entity] >= DOUBT):
+                entry["due"] = float("inf")           # keep watching: it may just be slower than usual
+                key = self._key(entity, entry["on"])
+                self.misses[key] = self.misses.get(key, 0) + 1
+                if entity not in self.failed and self.misses[key] >= DOUBT:
                     LOG.warning("%s was switched %s, but its consumption has not changed", entity, "on" if entry["on"] else "off")
                     self.failed[entity] = entry["on"]
                     self.app.save_state()

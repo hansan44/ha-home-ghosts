@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.20.1
+
+- The power sensor of a lamp is also found by its name, e.g. `sensor.desk_power` for `switch.desk`, if both are not assigned to a device
+- The app learns how fast the sensor of each lamp reports. Slow ones, which only send small loads after up to an hour, no longer lead to false alarms
+
 ## 0.20.0
 
 - **Checks whether lamps react**: if the device of a lamp also measures power, the consumption has to change after switching. If not, the command is repeated, then the lamp is reported in the app and by `binary_sensor.home_ghosts_no_reaction`. The sensor is found by itself and can be changed for each lamp

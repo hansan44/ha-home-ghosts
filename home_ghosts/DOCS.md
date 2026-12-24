@@ -144,9 +144,9 @@ The sensors can be switched off there. They come from the app directly, without 
 
 ## Lamps that do not react
 
-Home Assistant often only knows what a lamp was told, not whether it shines. If the device of a lamp also measures **power in watts**, such as many smart plugs and relays, the app checks after switching whether the consumption rises or falls. If nothing happens within 90 seconds, it repeats the command. If that does not help either, the lamp is listed below the floor plan, in the activity log and in `binary_sensor.home_ghosts_no_reaction`, which you can use for a notification. As soon as the lamp reacts again, the message disappears.
+Home Assistant often only knows what a lamp was told, not whether it shines. If the device of a lamp also measures **power in watts**, such as many smart plugs and relays, the app checks after switching whether the consumption rises or falls. If nothing happens, it repeats the command. If that does not help either, twice in a row, the lamp is listed below the floor plan, in the activity log and in `binary_sensor.home_ghosts_no_reaction`, which you can use for a notification. As soon as the lamp reacts again, the message disappears.
 
-The sensor is found by itself. In the panel of the room you can choose another one, for example that of a plug the lamp is connected to, or switch the check off for a lamp. Sensors that only count energy in kWh are too slow for this. If the consumption of a lamp has never been seen, it is reported after three failures, as some lamps need less than the sensor can measure. Switch it off for all lamps under **Options → Check whether lamps react**. Live tests are not checked.
+The sensor is found by itself, by the device or by the name. In the panel of the room you can choose another one, for example that of a plug the lamp is connected to, or switch the check off for a lamp. Sensors that only count energy in kWh are too slow for this. Some sensors report within a second, others only after an hour if the load is small. The app learns this for each lamp and waits accordingly; until it knows, it waits an hour. Switch it off for all lamps under **Options → Check whether lamps react**. Live tests are not checked.
 
 ## Appearance
 
@@ -312,9 +312,9 @@ Die Sensoren lassen sich dort abschalten. Sie kommen direkt von der App, ohne In
 
 ## Lampen, die nicht reagieren
 
-Home Assistant weiß oft nur, was einer Lampe befohlen wurde, nicht, ob sie leuchtet. Misst das Gerät einer Lampe auch die **Leistung in Watt**, wie viele Zwischenstecker und Relais, prüft die App nach dem Schalten, ob der Verbrauch steigt oder fällt. Tut sich 90 Sekunden lang nichts, wiederholt sie den Befehl. Hilft auch das nicht, steht die Lampe unter dem Grundriss, im Verlauf und in `binary_sensor.home_ghosts_no_reaction`, das du für eine Benachrichtigung nutzen kannst. Sobald die Lampe wieder reagiert, verschwindet die Meldung.
+Home Assistant weiß oft nur, was einer Lampe befohlen wurde, nicht, ob sie leuchtet. Misst das Gerät einer Lampe auch die **Leistung in Watt**, wie viele Zwischenstecker und Relais, prüft die App nach dem Schalten, ob der Verbrauch steigt oder fällt. Tut sich nichts, wiederholt sie den Befehl. Hilft auch das zweimal hintereinander nicht, steht die Lampe unter dem Grundriss, im Verlauf und in `binary_sensor.home_ghosts_no_reaction`, das du für eine Benachrichtigung nutzen kannst. Sobald die Lampe wieder reagiert, verschwindet die Meldung.
 
-Der Sensor wird von selbst gefunden. Im Raum-Panel kannst du einen anderen wählen, zum Beispiel den eines Zwischensteckers, an dem die Lampe hängt, oder die Prüfung für eine Lampe abschalten. Sensoren, die nur Energie in kWh zählen, sind dafür zu träge. Wurde bei einer Lampe noch nie ein Verbrauch gesehen, wird sie erst nach drei Fehlversuchen gemeldet, denn manche Lampen brauchen weniger, als der Sensor messen kann. Für alle Lampen abschalten kannst du es unter **Optionen → Prüfen, ob Lampen reagieren**. Beim Live-Test wird nicht geprüft.
+Der Sensor wird von selbst gefunden, über das Gerät oder den Namen. Im Raum-Panel kannst du einen anderen wählen, zum Beispiel den eines Zwischensteckers, an dem die Lampe hängt, oder die Prüfung für eine Lampe abschalten. Sensoren, die nur Energie in kWh zählen, sind dafür zu träge. Manche Sensoren melden sich innerhalb einer Sekunde, andere bei kleiner Last erst nach einer Stunde. Die App lernt das je Lampe und wartet entsprechend; bis sie es weiß, eine Stunde. Für alle Lampen abschalten kannst du es unter **Optionen → Prüfen, ob Lampen reagieren**. Beim Live-Test wird nicht geprüft.
 
 ## Darstellung
 
