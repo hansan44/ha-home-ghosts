@@ -3,6 +3,7 @@ import sys
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "home_ghosts" / "app"))
 from analyze import RECOMMENDED, Home, analyse, by_hand  # noqa: E402
@@ -112,8 +113,21 @@ class AnalyzeTest(unittest.TestCase):
         self.assertEqual(self.look(TIMER, close, covers=["cover.sofa"])["reasons"][0]["code"], "cover")
         home = Home(STATES)
         for config in (None, {}, {"actions": None}, {"actions": "x", "triggers": "y"}, {"actions": [None, 5, {"action": 7}, {"action": "light.turn_off"}, {"action": "light.turn_off", "target": "{{ x }}"}], "triggers": [{}, None]},
-                       {"actions": [{"action": "light.turn_off", "target": {"entity_id": None}, "data": "{{ x }}"}]}):
+                       {"actions": [{"action": "light.turn_off", "target": {"entity_id": None}, "data": "{{ x }}"}]}, {"actions": [{"action": "scene.apply", "data": "{{ x }}"}]}, "x", [5]):
             self.assertEqual(analyse(home, {"automation.a": config}, LAMPS)["automation.a"]["score"], 0, config)
+
+    def test_one_that_cannot_be_read_does_not_spoil_the_others(self):
+        broken = {"triggers": TIMER, "actions": [{"action": "light.turn_off", "target": {"entity_id": "light.sofa"}, "extra": {"scene": 1}}]}
+        real = Home.targets
+
+        def targets(home, action, mentioned):
+            if "extra" in action:
+                raise RuntimeError("unforeseen")
+            return real(home, action, mentioned)
+        with mock.patch.object(Home, "targets", targets), self.assertLogs("analyze", "WARNING"):
+            found = analyse(Home(STATES), {"automation.a": broken, "automation.b": {"triggers": TIMER, "actions": [OFF]}}, LAMPS)
+        self.assertEqual(found["automation.a"], {"score": 0, "reasons": [], "entities": [], "locked": False})
+        self.assertGreaterEqual(found["automation.b"]["score"], RECOMMENDED)
 
 
 if __name__ == "__main__":

@@ -228,6 +228,8 @@ class Guard:
             await self.look_up()
         except FAILURES as err:
             LOG.warning("Looking up automations failed: %s", err or type(err).__name__)
+        except Exception:  # those that were chosen are paused all the same
+            LOG.exception("Looking up automations failed")
         self.ready = True
 
     async def get(self, _request):

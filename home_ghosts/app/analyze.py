@@ -5,10 +5,12 @@ what it does with the lamps and shutters of the simulation, and whether it start
 """
 from __future__ import annotations
 
+import logging
 import re
 import time
 from datetime import datetime
 
+LOG = logging.getLogger("analyze")
 RECOMMENDED = 60              # from here on it should be off while the simulation is running
 EFFECT = {"off": 70, "toggle": 65, "scene": 55, "cover": 50, "on": 45, "music": 40}
 TRIGGER = {"time": 25, "lamp": 25, "other": 5, "left": 0, "motion": -25, "hand": -55}
@@ -211,7 +213,8 @@ def effects(home, config, depth=0, done=None):
             if verb == "turn_on":
                 scene(found, sure)
             elif verb == "apply":
-                wanted = (node.get("data") or {}).get("entities")
+                data = node.get("data")          # may be a template
+                wanted = data.get("entities") if isinstance(data, dict) else None
                 add({x for e in (wanted if isinstance(wanted, dict) else ()) for x in home.expand(e)}, "scene", sure)
         elif domain == "cover":
             add([e for e in found if e.startswith("cover.")], "off" if verb.startswith("close") else "toggle" if verb == "toggle" else "on", sure)
@@ -298,55 +301,62 @@ def analyse(home, configs, lamps, covers=(), helpers=(), observed=None, now=None
     lamps, covers, speakers, observed, now = set(lamps), set(covers), set(speakers), observed or {}, now or time.time()
     result = {}
     for automation, config in configs.items():
-        config = config or {}
-        done = effects(home, _list(config.get("actions", config.get("action"))))
-        locked = any(e in helpers for e, _ in done)
-        hits = {}                 # verb -> entities
-        for (entity, verb), sure in done.items():
-            if entity in lamps or entity in covers or entity in speakers:
-                hits.setdefault("cover" if entity in covers else "music" if entity in speakers else verb, set()).add((entity, sure))
-        touched = {e for found in hits.values() for e, _ in found}
-        kinds = triggers(home, config, lamps)
-        state = home.states.get(automation, {})
-        reasons, score = [], 0
-        if hits:
-            verb = max(hits, key=lambda v: (EFFECT[v] * (1 if any(s for _, s in hits[v]) else .8), v))
-            sure = any(s for _, s in hits[verb])
-            score = EFFECT[verb] * (1 if sure else .8)
-            reasons.append({"code": verb if sure else verb + "_maybe", "n": len({e for e, _ in hits[verb]})})
-            score += max((TRIGGER[k] for k in kinds if k in TRIGGER), default=0)
-            reasons += [{"code": "t_" + k} for k in sorted(kinds, key=lambda k: -TRIGGER.get(k, 99))]
-            if len(touched & lamps) >= 3 and len(touched & lamps) * 2 >= len(lamps):
-                score += 10
-                reasons.append({"code": "many"})
-            for kind, (points, _) in ALSO.items():
-                if (kind, "also") in done:
-                    score += points
-                    reasons.append({"code": "also_" + kind})
-            if _somebody_home(config):
-                score -= 30
-                reasons.append({"code": "home"})
-            days = _days_since(state.get("attributes", {}).get("last_triggered"), now)
-            if days is None or days > 60:
-                score -= 15
-                reasons.append({"code": "never" if days is None else "ago", "n": round(days or 0)})
-            else:
-                score += 5 if days <= 7 else 0
-                reasons.append({"code": "ago", "n": int(days)})
-        seen = observed.get(automation)
-        if seen == "off":
-            score = max(score, 95)
-            reasons.insert(0, {"code": "seen"})
-        elif seen == "hand":
-            score = min(score, 20)
-        if "safety" in kinds:
-            score = min(score, 10)
-        if state.get("state") == "off" and hits:
-            reasons.insert(0, {"code": "disabled"})
-        if locked:
-            score, reasons = 0, [{"code": "locked"}]
-        result[automation] = {"score": max(0, min(100, round(score))), "reasons": reasons, "entities": sorted(touched), "locked": locked}
+        try:
+            result[automation] = _judge(home, automation, config if isinstance(config, dict) else {}, lamps, covers, speakers, helpers, observed, now)
+        except Exception:  # one with something unforeseen in it must not spoil the others
+            LOG.warning("%s cannot be judged", automation, exc_info=True)
+            result[automation] = {"score": 0, "reasons": [], "entities": [], "locked": any(h in s for s in _strings(config) for h in helpers)}
     return result
+
+
+def _judge(home, automation, config, lamps, covers, speakers, helpers, observed, now):
+    done = effects(home, _list(config.get("actions", config.get("action"))))
+    locked = any(e in helpers for e, _ in done)
+    hits = {}                 # verb -> entities
+    for (entity, verb), sure in done.items():
+        if entity in lamps or entity in covers or entity in speakers:
+            hits.setdefault("cover" if entity in covers else "music" if entity in speakers else verb, set()).add((entity, sure))
+    touched = {e for found in hits.values() for e, _ in found}
+    kinds = triggers(home, config, lamps)
+    state = home.states.get(automation, {})
+    reasons, score = [], 0
+    if hits:
+        verb = max(hits, key=lambda v: (EFFECT[v] * (1 if any(s for _, s in hits[v]) else .8), v))
+        sure = any(s for _, s in hits[verb])
+        score = EFFECT[verb] * (1 if sure else .8)
+        reasons.append({"code": verb if sure else verb + "_maybe", "n": len({e for e, _ in hits[verb]})})
+        score += max((TRIGGER[k] for k in kinds if k in TRIGGER), default=0)
+        reasons += [{"code": "t_" + k} for k in sorted(kinds, key=lambda k: -TRIGGER.get(k, 99))]
+        if len(touched & lamps) >= 3 and len(touched & lamps) * 2 >= len(lamps):
+            score += 10
+            reasons.append({"code": "many"})
+        for kind, (points, _) in ALSO.items():
+            if (kind, "also") in done:
+                score += points
+                reasons.append({"code": "also_" + kind})
+        if _somebody_home(config):
+            score -= 30
+            reasons.append({"code": "home"})
+        days = _days_since(state.get("attributes", {}).get("last_triggered"), now)
+        if days is None or days > 60:
+            score -= 15
+            reasons.append({"code": "never" if days is None else "ago", "n": round(days or 0)})
+        else:
+            score += 5 if days <= 7 else 0
+            reasons.append({"code": "ago", "n": int(days)})
+    seen = observed.get(automation)
+    if seen == "off":
+        score = max(score, 95)
+        reasons.insert(0, {"code": "seen"})
+    elif seen == "hand":
+        score = min(score, 20)
+    if "safety" in kinds:
+        score = min(score, 10)
+    if state.get("state") == "off" and hits:
+        reasons.insert(0, {"code": "disabled"})
+    if locked:
+        score, reasons = 0, [{"code": "locked"}]
+    return {"score": max(0, min(100, round(score))), "reasons": reasons, "entities": sorted(touched), "locked": locked}
 
 
 def _days_since(value, now):

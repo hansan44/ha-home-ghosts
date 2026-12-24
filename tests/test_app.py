@@ -1047,6 +1047,17 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await self.http.post("/api/switch", json={"on": False})
             await until(lambda: state("timer") == "on" and not self.app.guard.paused)
 
+    async def test_strange_automation_does_not_prevent_the_pause(self):
+        await self.configure()
+        for name in ("x", "strange"):
+            await self.ha.set(f"automation.{name}", "on")
+        self.ha.configs["automation.strange"] = {"triggers": [], "actions": [{"action": "scene.apply", "data": "{{ {'entities': {}} }}"}]}
+        config = {**json.loads(json.dumps(self.app.config)), "automations": {"automation.x": "always"}}
+        self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+        self.assertEqual((await self.http.get("/api/automations")).status, 200)
+        await self.ha.set("input_boolean.home_ghosts", "on")
+        await until(lambda: self.lamp("automation.x") == "off")
+
     async def test_paused_automation_is_switched_on_by_hand_after_a_restart(self):
         await self.configure()
         await self.ha.set("automation.x", "on")
