@@ -899,9 +899,12 @@ function liveModules() {
 }
 function nightSettings() {
   const s = C.settings;
-  const from = select(["one", "all"].map(k => [k, t("night_lights_from_" + k)]), s.night_lights_from, v => { s.night_lights_from = v; changed(); });
-  from.disabled = !s.night_lights_off;
-  return [flag("night_lights_off", () => { from.disabled = !s.night_lights_off; }), field(t("night_lights_from"), from, t("night_lights_from_h"))];
+  const hint = el("em"), box = el("div", { className: "sub" });
+  const show = () => { hint.textContent = t(`night_lights_from_${s.night_lights_from}_h`); box.hidden = !s.night_lights_off; };
+  box.append(field(t("night_lights_from"), select(["one", "all"].map(k => [k, t("night_lights_from_" + k)]), s.night_lights_from, v => { s.night_lights_from = v; changed(); show(); }), " "));
+  box.querySelector("em").replaceWith(hint);
+  show();
+  return [flag("night_lights_off", show), box];
 }
 function settingsPanel() {
   const s = C.settings, f = (key, min, max) => field(t(key), number(s, key, min, max), t(key + "_h"));

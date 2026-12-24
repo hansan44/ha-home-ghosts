@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.1
+
+- Clearer explanation of the option from when no light is left on at night
+
 ## 0.19.0
 
 - **French, Spanish, Italian and Dutch**, next to English and German. The app follows the language of Home Assistant, or the one chosen under *Options → Appearance*. *Import areas* recognises rooms and lamps in these languages as well
