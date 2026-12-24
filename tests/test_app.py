@@ -395,6 +395,57 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(1.5)
         self.assertEqual((self.ha.messages, [f for f in self.ha.fired if f[0] == "home_ghosts_problem"]), ([], []))
 
+    async def test_named_setups(self):
+        await self.configure()
+        post = lambda path, **body: self.http.post("/api/saves" + path, json=body)
+        first = json.loads(json.dumps(self.app.config))
+        r = await post("", name="  Holiday  2026 ", rev=self.app.rev)
+        item, = await r.json()
+        self.assertEqual((item["name"], item["current"], item["rooms"], item["auto"]), ("Holiday 2026", True, len(first["rooms"]), False))
+        self.assertEqual([(await post("", name=n, rev=v)).status for n, v in ((" ", self.app.rev), ("x", self.app.rev - 1))], [400, 409])
+        changed = {**first, "rooms": first["rooms"][:1], "links": [], "zones": [{"id": "z", "name": "Upstairs"}]}
+        self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": changed})).status, 200)
+        changed = json.loads(json.dumps(self.app.config))
+        self.assertEqual((await post(f"/{item['id']}/load", rev=self.app.rev - 1)).status, 409)
+        # Loading keeps what was there, and going back works the same way.
+        self.assertEqual((await post(f"/{item['id']}/load", rev=self.app.rev)).status, 200)
+        self.assertEqual(self.app.config, first)
+        auto = next(s for s in await (await self.http.get("/api/saves")).json() if s["auto"])
+        self.assertEqual(auto["new_zones"], ["Upstairs"])
+        self.assertEqual((await post("/auto/load", rev=self.app.rev)).status, 200)
+        self.assertEqual(self.app.config, changed)
+        self.assertEqual(len(self.app.saves.items), 2)
+        # The same name replaces the old one; a file joins the list without being used.
+        self.assertEqual(len(await (await post("", name="holiday 2026", rev=self.app.rev)).json()), 2)
+        item = next(s for s in self.app.saves.items if s["id"] != "auto")
+        r = await self.http.get(f"/api/saves/{item['id']}/file")
+        self.assertIn("attachment", r.headers["Content-Disposition"])
+        file = await r.json()
+        self.assertEqual((file["app"], file["name"], file["config"]), ("home_ghosts", "holiday 2026", changed))
+        file["config"]["settings"]["forget_percent"] = 9000                    # somebody has edited it
+        rev = self.app.rev
+        self.assertEqual((await post("", name="From a file", config=file["config"])).status, 200)
+        self.assertEqual((self.app.rev, self.app.config), (rev, changed))
+        self.assertEqual(self.app.saves.items[0]["config"]["settings"]["forget_percent"], 100)
+        for broken in ({}, {"rooms": 7}, [], "x", {"rooms": [{"id": "?"}]}):
+            self.assertEqual((await post("", name="Broken", config=broken)).status, 400, broken)
+        self.assertEqual((await self.http.delete(f"/api/saves/{item['id']}")).status, 200)
+        self.assertEqual((await self.http.delete(f"/api/saves/{item['id']}")).status, 404)
+        await self.stop()
+        await self.launch()
+        self.assertEqual({s["name"] for s in self.app.saves.items} - {"From a file"}, {next(s["name"] for s in self.app.saves.items if s["id"] == "auto")})
+
+    async def test_zone_disappears_while_its_switch_is_created(self):
+        await self.configure()
+        plain = json.loads(json.dumps(self.app.config))
+        zones = {**plain, "zones": [{"id": "z", "name": "Upstairs"}]}
+        with self.assertNoLogs("main", "ERROR"):
+            for _ in range(4):
+                for config in (zones, plain):
+                    self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+            await until(lambda: not self.app.tasks)
+        self.assertEqual([h["id"] for h in self.ha.helpers if "upstairs" in h["id"]], [])            # nothing is left over
+
     async def test_lost_command_is_repeated(self):
         await self.configure()
         self.ha.ignore = {"light.stehlampe": 1, "light.kueche": 1}

@@ -84,11 +84,12 @@ class Switch:
 
     async def remove(self):
         """Its part of the setup is gone, so nobody needs the helper any more."""
-        item = self.app.state.pop(self.key_helper, None)
-        self.app.state.pop(self.key_on, None)
-        self.app.save_state()
-        if item and self.app.ha.connected:
-            await self.app.ha.call("input_boolean/delete", input_boolean_id=item)
+        async with self.app.helper_lock:         # it may just be being created
+            item = self.app.state.pop(self.key_helper, None)
+            self.app.state.pop(self.key_on, None)
+            self.app.save_state()
+            if item and self.app.ha.connected:
+                await self.app.ha.call("input_boolean/delete", input_boolean_id=item)
 
 
 class Zones:
@@ -107,12 +108,12 @@ class Zones:
             del self.follows[i], self.names[i]
             self.app.state.pop(f"zone_{i}_followed", None)
         for i, zone in zones.items():
+            before, self.names[i] = self.names.get(i), zone["name"]
             if i not in self.switches:
-                self.switches[i] = Switch(self.app, f"zone_{i}_", f"Home Ghosts {zone['name']}", lambda i=i: self.app.texts["switch_zone"].format(name=self._zone(i)["name"]), default=True)
+                self.switches[i] = Switch(self.app, f"zone_{i}_", f"Home Ghosts {zone['name']}", lambda i=i: self.app.texts["switch_zone"].format(name=self.names.get(i, "")), default=True)
                 self.follows[i] = Follow(self.app, self.switches[i], lambda i=i: self._zone(i)["follow"], f"zone_{i}_followed")
-            elif self.names[i] != zone["name"]:
+            elif before != zone["name"]:
                 self.app.spawn(self._quietly(self.switches[i].rename()))
-            self.names[i] = zone["name"]
 
     def _zone(self, i):
         return next(z for z in self.app.config["zones"] if z["id"] == i)

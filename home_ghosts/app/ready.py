@@ -60,7 +60,7 @@ class Ready:
 
     def tidy(self):
         """Removes switches no lamp uses any more."""
-        used = {l["enabled"] for r in self.app.config["rooms"] for l in r["lamps"]}
+        used = {l["enabled"] for r in self.app.config["rooms"] for l in r["lamps"]} | self.app.saves.used()       # a kept setup may come back
         for entity in [e for e in self.made if e not in used]:
             self.app.spawn(self._remove(entity))
 

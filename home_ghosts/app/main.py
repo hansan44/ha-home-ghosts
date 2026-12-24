@@ -31,6 +31,7 @@ from power import PowerCheck, is_power, sensor_of
 from presence import Presence
 from problems import Problems
 from ready import Ready
+from saves import Saves
 from scope import scoped
 from shutters import RealShutters, VirtualShutters, usable
 from speakers import RealSpeakers, playable
@@ -143,6 +144,7 @@ class App:
         self.data, self.dev = Path(data_dir), dev
         self.config, self.rev = self._load_config(), 1
         self.state = self._load("state.json") or {}
+        self.saves = Saves(self)
         self.main = Switch(self, "", "Home Ghosts")      # everything; below: modules
         self.shutters = Switch(self, "shutters_", "Home Ghosts Shutters")
         self.shutters.needed = lambda: any(r["covers"] for r in self.config["rooms"])
@@ -701,7 +703,7 @@ class App:
             web.get("/", index), web.get("/health", health), web.get("/api/bootstrap", self.get_bootstrap),
             web.put("/api/config", self.put_config), web.post("/api/switch", self.post_switch), web.post("/api/lamp_switch", self.post_lamp_switch), web.post("/api/check", self.post_check), web.post("/api/notify_test", self.problems.post_test),
             web.post("/api/preview", self.post_preview), web.get("/api/live", self.get_live),
-            web.get("/api/automations", self.guard.get), web.get("/api/entities", self.follow.get_entities), *self.learn.routes(), *self.speakers.routes(), web.static("/static", STATIC)])
+            web.get("/api/automations", self.guard.get), web.get("/api/entities", self.follow.get_entities), *self.learn.routes(), *self.saves.routes(), *self.speakers.routes(), web.static("/static", STATIC)])
         return app
 
 

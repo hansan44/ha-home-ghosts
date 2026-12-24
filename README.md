@@ -30,6 +30,7 @@ Imaginary people walk through your rooms and use the lights the way real people 
 - Can switch itself on and off by conditions you combine, e.g. when everybody is out
 - Real people take precedence: rooms where a motion sensor sees somebody are left alone
 - Checks with power sensors whether lamps really react, and tells you when something does not work
+- Keeps setups under a name, exports them as files and imports them
 - Creates its switches and sensors by itself for dashboards and automations; no helpers to set up, no MQTT needed
 - English, German, French, Spanish, Italian and Dutch
 

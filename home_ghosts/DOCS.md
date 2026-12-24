@@ -227,6 +227,15 @@ For your own automations there is always the event `home_ghosts_problem`, whatev
 
 If the app itself crashes it cannot tell. *Watchdog* on its page in Home Assistant starts it again.
 
+## Saving setups
+
+**Options → Save setups** keeps the whole setup under a name: floor plan, people, zones and all options.
+
+- **Load** replaces the present setup after a question. If that is not in the list yet, it is kept as *Before the last one was loaded*, so you can go back. While Ghost is on, the loaded setup counts at once. Zones that were not there before are switched on at first.
+- **As a file** downloads a setup, for example before a bigger change or for another Home Assistant. The file contains the names and entities of your home, so think twice before you pass it on.
+- **Import file** adds a setup to the list and changes nothing until you load it. Entities that do not exist in your home are shown as unavailable; choose others for them.
+- The switches in Home Assistant, what the app has learned about power sensors, and the log are not part of a setup. The setups themselves are part of the backups of Home Assistant.
+
 ## Appearance
 
 **Options → Appearance**: the app's own violet, a colour of your choice, or **from Home Assistant**. The latter follows the theme in the user profile of whoever is looking, including light and dark. Very pale or dark colours are strengthened as far as needed to stay readable.
@@ -470,6 +479,15 @@ Für eigene Automationen gibt es, egal was gewählt ist, immer das Ereignis `hom
 | `stopped` | info | Die App wurde bei eingeschaltetem Hauptschalter gestoppt oder aktualisiert |
 
 Stürzt die App selbst ab, kann sie nichts melden. *Watchdog* auf ihrer Seite in Home Assistant startet sie wieder.
+
+## Einrichtungen sichern
+
+**Optionen → Einrichtungen sichern** hebt die ganze Einrichtung unter einem Namen auf: Grundriss, Personen, Zonen und alle Optionen.
+
+- **Laden** ersetzt nach einer Rückfrage die jetzige Einrichtung. Steht diese noch nicht in der Liste, bleibt sie als *Stand vor dem letzten Laden* erhalten, damit du zurück kannst. Ist Ghost an, gilt die geladene Einrichtung sofort. Zonen, die es vorher nicht gab, sind zunächst eingeschaltet.
+- **Als Datei** lädt eine Einrichtung herunter, zum Beispiel vor einem größeren Umbau oder für ein anderes Home Assistant. Die Datei enthält Namen und Entitäten deines Zuhauses, überlege also, wem du sie gibst.
+- **Datei importieren** legt eine Einrichtung in die Liste und ändert nichts, bis du sie lädst. Entitäten, die es bei dir nicht gibt, erscheinen als nicht verfügbar; wähle dafür andere.
+- Die Schalter in Home Assistant, Gelerntes über Leistungssensoren und der Verlauf gehören nicht dazu. Die Einrichtungen selbst sind in den Backups von Home Assistant enthalten.
 
 ## Darstellung
 

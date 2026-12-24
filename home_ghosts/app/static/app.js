@@ -486,7 +486,7 @@ function roomPanel() {
     el("label", { className: "check" }, el("input", { type: "checkbox", checked: r.windowless, onchange: e => { r.windowless = e.target.checked; changed(); } }),
       el("span", {}, t("windowless"), el("span", { className: "hint", textContent: t("windowless_h") }))),
     field(t("forget_here"), forget, t("forget_here_h")),
-    el("h3", { textContent: t("lamps") }), search, list, el("p", { className: "hint", textContent: t("lamps_h") }), el("p", { className: "hint", textContent: t("night_h") }),
+    el("h3", { textContent: t("lamps") }), aboutRoles(), search, list, el("p", { className: "hint", textContent: t("lamps_h") }),
     ...presencePanel(r),
     ...coverPanel(r, refreshTile),
     ...speakerPanel(r),
@@ -539,6 +539,10 @@ function powerRow(entity, lamp) {
   draw(false);
   return box;
 }
+/** What a lamp can do besides being switched by people: [value, name]. */
+const lampRoles = () => [["", t("role_no")], ["on", t("night_on")], ["may", t("night_may")], ["ambient", t("role_ambient")], ["tv", t("role_tv")]];
+const aboutRoles = () => el("details", { className: "copy" }, el("summary", { textContent: t("roles_about") }),
+  el("dl", { className: "roles" }, ...lampRoles().flatMap(([value, name]) => [el("dt", { textContent: name }), el("dd", { textContent: t(`role_${value || "no"}_h`) })])));
 function lampRows(r, update) {
   const chosen = new Map(r.lamps.map(l => [l.entity_id, l]));
   const elsewhere = new Map(C.rooms.filter(x => x !== r).flatMap(x => x.lamps.map(l => [l.entity_id, x])));
@@ -571,11 +575,12 @@ function lampRows(r, update) {
       const use = el("label", { className: "chance" }, slider, out), more = el("div");
       const extra = () => {                     // what belongs to the role
         use.hidden = !!lamp.role;
-        more.replaceChildren(...(lamp.role === "ambient" ? [el("label", { className: "chance" }, t("ambient_until"), el("input", { type: "time", value: lamp.until, onchange: ev => { if (ev.target.value) { lamp.until = ev.target.value; changed(); } else ev.target.value = lamp.until; } }))]
+        const kind = lamp.role ?? lamp.night;
+        more.replaceChildren(kind ? el("p", { className: "hint chance role-hint", textContent: t(`role_${kind}_h`) }) : "", ...(lamp.role === "ambient" ? [el("label", { className: "chance" }, t("ambient_until"), el("input", { type: "time", value: lamp.until, onchange: ev => { if (ev.target.value) { lamp.until = ev.target.value; changed(); } else ev.target.value = lamp.until; } }))]
           : lamp.role !== "tv" ? [] : e.dim ? [el("label", { className: "chance" }, el("input", { type: "checkbox", checked: lamp.flicker, onchange: ev => { lamp.flicker = ev.target.checked; changed(); } }), t("tv_flicker"))]
             : [el("p", { className: "hint chance", textContent: t("tv_no_dim") })]));
       };
-      const night = select([["", t("role_no")], ["on", t("night_on")], ["may", t("night_may")], ["ambient", t("role_ambient")], ["tv", t("role_tv")]], lamp.role ?? lamp.night ?? "", v => {
+      const night = select(lampRoles(), lamp.role ?? lamp.night ?? "", v => {
         lamp.role = v === "ambient" || v === "tv" ? v : null;
         lamp.night = lamp.role ? null : v || null;
         slider.min = v === "on" ? 0 : 5;
@@ -981,7 +986,7 @@ function labelSetting() {
 function settingsPanel() {
   const s = C.settings, f = (key, min, max) => field(t(key), number(s, key, min, max), t(key + "_h"));
   return [...moduleSwitches(), ...followSettings(), ...zoneSettings(), ...presenceSettings(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), ...nightSettings(), ...labelSetting(), ...lightRules(C), f("sun_elevation", -18, 20), ...(C.rooms.some(r => r.lamps.some(l => l.role === "tv")) ? [f("tv_percent", 0, 100), f("tv_flicker_seconds", 1, 60)] : []), ...checkSettings(),
-    ...shutterSettings(), ...musicSettings(), ...problemSettings(), ...lookSettings(), ...entitySettings(), ...automationSettings()];
+    ...shutterSettings(), ...musicSettings(), ...problemSettings(), ...lookSettings(), ...entitySettings(), ...automationSettings(), ...saveSettings()];
 }
 
 function renderLog() {

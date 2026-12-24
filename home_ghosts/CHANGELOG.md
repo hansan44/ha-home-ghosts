@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.22.0
+
+- **Save setups under a name** (*Options → Save setups*): keep the whole setup, e.g. for holiday and everyday life, load it again, download it as a file and import one. An imported file only joins the list until you load it. What was there before loading is kept as well
+- The roles of a lamp, such as evening light and television light, are explained briefly in the panel of the room: above the list for all of them, and at each lamp for the chosen one
+
 ## 0.21.0
 
 - **Zones** for homes with several apartments, or a part that stays lived in (*Options → Zones*). Each zone has its own rooms, people and switch, its own conditions to follow, and uses lamps, shutters and music or not. Rooms in several zones, such as a stairwell, are shared. Who may visit another zone is set for each person. A zone that is off is not touched. Without zones everything is as before
