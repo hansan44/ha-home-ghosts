@@ -142,6 +142,24 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
             await until(lambda: [p[0] for p in curve()][2:3] == [int(keys[:2]) + int(keys[2:]) / 60], 4)
         self.assertEqual(len(curve()), count)
 
+    async def test_labels_of_the_charts_fit(self):
+        for font in ("system-ui, sans-serif", "monospace", "'DejaVu Sans', Verdana, sans-serif"):
+            page = await self.open()
+            await page.add_style_tag(content=f"body {{ font-family: {font}; }}")
+            for language in ("de", "en", "fr", "es", "it", "nl"):
+                with self.subTest(font=font, language=language):
+                    await page.evaluate("l => useLanguage(l)", language)
+                    await page.evaluate("selected = 'a'; tab = 'room'; renderPanel(); document.querySelectorAll('details').forEach(d => d.open = true)")
+                    for i in range(2):                                 # frequency and stay
+                        chart = page.locator("svg.chart").first
+                        labels = await chart.locator("text").evaluate_all("all => all.map(l => [l.textContent, l.getBBox().x, l.getBBox().x + l.getBBox().width])")
+                        self.assertEqual([l for l in labels if l[1] < 0 or l[2] > 340], [])
+                        left = [l[2] for l in labels[:5]]
+                        curve = await chart.locator("path.curve").evaluate("c => c.getBBox().x")
+                        self.assertLess(max(left), curve)
+                        await page.evaluate("i => { picked.key = i ? 'curve' : 'stay'; renderPanel(); document.querySelectorAll('details').forEach(d => d.open = true); }", i)
+            await page.close()
+
     async def rename(self, page, name):
         await page.evaluate("name => { C.rooms[0].name = name; changed(); }", name)
 

@@ -677,11 +677,18 @@ const CURVES = {
     top: max => [8, 20, 40, 60, 120, 240, 480, 600].find(v => v >= max * 1.2) ?? 600,      // room to drag upwards
     step: top => top <= 20 ? 0.5 : top <= 60 ? 1 : top <= 240 ? 5 : 10, ticks: top => [0, 1, 2, 3, 4].map(i => [top / 4 * i, minutes(top / 4 * i)]) },
 };
+/** Room for labels beside an axis: system fonts differ in width. */
+const pen = document.createElement("canvas").getContext("2d");
+function widest(labels) {
+  pen.font = `11px ${getComputedStyle(document.body).fontFamily}`;
+  return Math.ceil(Math.max(...labels.map(l => pen.measureText(l).width)));
+}
 const picked = { days: [0], key: "curve", multi: false, whole: false };      // days are kept while switching rooms and types
 
 /** Day picker and the curves for frequency and stay of the selected days. counts(room): rooms these values belong to. */
 function usageEditor(data, onchange, { disabled = false, counts }) {
-  const X0 = 46, X1 = 332, Y0 = 10, Y1 = 170, px = h => X0 + h / 24 * (X1 - X0), py = v => Y1 - v / top * (Y1 - Y0);
+  let X0 = 46;
+  const X1 = 332, Y0 = 10, Y1 = 170, px = h => X0 + h / 24 * (X1 - X0), py = v => Y1 - v / top * (Y1 - Y0);
   const chips = el("div", { className: "chips", role: "group", "aria-label": t("days") }), quick = el("div", { className: "chips" });
   const tabs = el("div", { className: "chips", role: "group" });
   const hint = el("p", { className: "hint" }), readout = el("p", { className: "readout" }), pointbar = el("div", { className: "pointbar" }), stay = el("div", { className: "row" });
@@ -755,10 +762,12 @@ function usageEditor(data, onchange, { disabled = false, counts }) {
 
   function drawChart() {
     const trace = (curve, factor = 1) => Array.from({ length: 97 }, (_, i) => `${px(i / 4).toFixed(1)} ${py(Math.min(top, at(curve, i / 4) * factor)).toFixed(1)}`);
+    const ticks = kind().ticks(top);
+    X0 = Math.max(46, 8 + widest(ticks.map(([, name]) => name)));
     const line = curve => "M" + trace(curve).join("L"), spread = data.spread[main()] / 100;
     const label = (x, y, anchor, text) => svg("text", { x, y, "text-anchor": anchor }, text);
     const parts = [];
-    kind().ticks(top).forEach(([v, name]) => parts.push(svg("line", { class: "grid", x1: X0, x2: X1, y1: py(v), y2: py(v) }), label(X0 - 6, py(v) + 4, "end", name)));
+    ticks.forEach(([v, name]) => parts.push(svg("line", { class: "grid", x1: X0, x2: X1, y1: py(v), y2: py(v) }), label(X0 - 6, py(v) + 4, "end", name)));
     for (let h = 0; h <= 24; h += 4) parts.push(svg("line", { class: "grid", x1: px(h), x2: px(h), y1: Y1, y2: Y1 + 4 }), label(px(h), Y1 + 17, "middle", h));
     const shown = new Set([JSON.stringify(points())]);
     for (const d of picked.days) {
