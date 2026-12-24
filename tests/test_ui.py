@@ -61,18 +61,20 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
         config["rules"] = {"window": {"days": WEEK, "from": ["16:30"] * 7, "to": ["23:30"] * 7}, "shutter_from": {"from": ["15:00"] * 7}}
         return config
 
-    async def open(self, language="de"):
+    async def open(self, language="de", edit=True):
         page = await (await self.browser.new_context(viewport={"width": 1400, "height": 950})).new_page()
         await page.add_init_script("""const create = document.createElement.bind(document);
             document.createElement = (tag, ...more) => { const node = create(tag, ...more); if (tag === "input") node.lang = "%s"; return node; };""" % language)
         page.on("pageerror", lambda e: self.errors.append(str(e)))
         await page.goto(self.url)
-        await self.loaded(page)
+        await self.loaded(page, edit)
         return page
 
     @staticmethod
-    async def loaded(frame):
+    async def loaded(frame, edit=True):
         await frame.wait_for_function("typeof C !== 'undefined' && C && live")
+        if edit:
+            await frame.locator("#edit").click()
 
     async def show(self, page, tab):
         await page.evaluate("t => { tab = t; renderPanel(); document.querySelectorAll('details').forEach(d => d.open = true); }", tab)
@@ -353,6 +355,90 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
                 await page.evaluate("document.getElementById('app').remove()")
                 await until(lambda: self.app.config["rooms"][0]["name"] == f"Last {busy}", 3)
                 await page.close()
+
+    async def test_nothing_can_be_changed_without_edit(self):
+        config = json.loads(json.dumps(self.app.config))
+        for r, x in zip(config["rooms"], (0, 240, 480)):
+            r["x"] = x
+        config["rooms"] += [{"id": "s0", "type": "stairs", "x": 0, "y": 200, "floor": 0}, {"id": "s1", "type": "stairs", "x": 900, "y": 100, "floor": 1}]
+        config["links"].append({"a": "a", "b": "s0"})
+        self.app.set_config(normalize(config))
+        page = await self.open(edit=False)
+        rev, before = self.app.rev, json.dumps(self.app.config)
+        shown = lambda selector: page.locator(selector).evaluate_all("all => all.filter(e => e.checkVisibility()).map(e => e.id || e.className || e.tagName)")
+        self.assertEqual(await shown("#toolbar button"), ["edit", "zoom-out", "zoom-fit", "zoom-in"])
+        self.assertEqual(await shown("nav, #preview-bar, .grip, #content input, #content button, #content select, [role=button]"), [])
+        self.assertEqual(await page.evaluate("getComputedStyle($('canvas')).backgroundImage"), "none")
+        self.assertEqual(await page.locator("#notes").text_content(), "")                  # what is missing in the setup only matters while editing
+        for selector in (".room[data-id=a]", ".floor-title >> nth=0"):
+            box, view = await page.locator(selector).bounding_box(), await page.evaluate("[view.x, view.y]")
+            await page.mouse.click(box["x"] + 30, box["y"] + 10)
+            for key in ("Delete", "Backspace", "ArrowRight", "Enter", "Control+z"):
+                await page.keyboard.press(key)
+            for x, y in ((30, 10), (box["width"] - 4, box["height"] - 4)):                 # in the middle it would move, in the corner it would grow
+                await page.mouse.move(box["x"] + x, box["y"] + y)
+                await page.mouse.down()
+                await page.mouse.move(box["x"] + x + 50, box["y"] + y + 25, steps=4)
+                await page.mouse.up()
+                box["x"] += 50
+                box["y"] += 25
+            for now, old, by in zip(await page.evaluate("[view.x, view.y]"), view, (100, 50)):
+                self.assertAlmostEqual(now, old + by, 1)
+        link = await page.locator(".links line.hit").first.evaluate("l => { const b = l.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; }")
+        await page.mouse.click(*link)
+        self.assertEqual(await page.locator(".links .del, .room.selected").count(), 0)
+        await page.wait_for_timeout(700)
+        self.assertEqual((self.app.rev, json.dumps(self.app.config)), (rev, before))
+        await page.click("#edit")
+        self.assertGreater(len(await shown("nav button, .grip, #add-room, #pv-toggle")), 8)
+        self.assertNotEqual(await page.evaluate("getComputedStyle($('canvas')).backgroundImage"), "none")
+        await page.click("#zoom-fit")
+        await page.locator(".room[data-id=a]").click()
+        self.assertTrue(await shown("#content input"))
+        await page.click("#edit")
+        self.assertEqual(await shown("nav, #content input, .room.selected"), [])
+
+    async def test_what_is_shown_without_edit(self):
+        config = json.loads(json.dumps(self.app.config))                                   # somebody at home with light on, whatever the time
+        config["persons"][0]["out"] = False
+        config["rules"] = {}
+        self.app.set_config(normalize(config))
+        page = await self.open(edit=False)
+        text = lambda: page.locator("#content").inner_text()
+        self.assertIn("Noch ist nichts passiert.", await text())
+        self.assertNotIn("Personen", await text())                                         # nobody is there while the simulation is off
+        await page.click(".switch:has(#enabled)")                                          # the switch itself is no setting
+        await until(lambda: self.app.main.on and self.app.engine)
+        self.app.engine.people["p"].until = 0                                              # comes in now instead of at a random time within a minute
+        await page.wait_for_function("$('now').innerText.includes('Personen') && live.on.length > 0")
+        person, lamps = self.app.config["persons"][0]["name"], await page.evaluate("live.on.map(lampName)")
+        self.assertIn(f"{person} geht weiter in", await text())
+        said = await text()
+        self.assertTrue(any(lamp.split()[0] in said for lamp in lamps), (lamps, said))
+        self.assertGreater(await page.locator("#log time").count(), 0)
+        await page.click("#edit")
+        await page.click("#pv-toggle")
+        await page.wait_for_function("live.preview")
+        await page.click("#edit")
+        self.assertTrue(await page.locator("#pv-toggle").is_visible())                     # a preview is not what is going on, so it says so and can be stopped
+        self.assertEqual(await page.locator("#preview-bar label:visible").count(), 0)
+        await page.click("#pv-toggle")
+        await page.wait_for_function("!live.preview")
+        self.assertFalse(await page.locator("#preview-bar").is_visible())
+
+    async def test_done_keeps_what_was_just_typed(self):
+        page = await self.open()
+        await self.show(page, "persons")
+        await page.locator("#content input[type=number]").first.fill("44")
+        await page.click("#edit")
+        self.assertFalse(await page.evaluate("editing"))
+        await until(lambda: self.app.config["persons"][0]["out_percent"] == [44] * 7, 3)
+
+    async def test_an_empty_plan_starts_with_editing(self):
+        self.app.set_config(normalize({}))
+        page = await self.open(edit=False)
+        self.assertTrue(await page.locator("#add-room").is_visible())
+        self.assertEqual(await page.locator("#edit").text_content(), "Fertig")
 
     async def test_time_fields_stay_in_their_cells_on_an_iphone(self):
         """WebKit on iOS adds padding and border to the width of time and date fields, unless they have no appearance of their own. Chromium has to imitate that."""

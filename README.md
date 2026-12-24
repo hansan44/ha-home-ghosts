@@ -50,7 +50,7 @@ Updates appear in Home Assistant like those of any other app.
 
 ## Getting started
 
-1. **Draw your home.** Open **Home Ghosts** from the sidebar. **Import areas** turns your Home Assistant areas into tiles with their lamps, **+ Room** adds more. Drag the tiles so they resemble your home.
+1. **Draw your home.** Open **Home Ghosts** from the sidebar. Once there are rooms, the page opens for looking only; **Edit** shows the tools and settings. **Import areas** turns your Home Assistant areas into tiles with their lamps, **+ Room** adds more. Drag the tiles so they resemble your home.
 2. **Connect the rooms.** Press **Connect rooms** and tap two neighbouring rooms. People only walk along these connections. For another floor use **+ Stairs**.
 3. **Check the lamps.** Tap a room to choose its type and lamps, how often each lamp is used, and special roles such as night light or television light.
 4. **Set the routine.** **Types** holds curves for how often and how long rooms are used. **Learn from everyday life** can work them out from your history instead.

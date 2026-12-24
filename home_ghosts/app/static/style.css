@@ -162,6 +162,15 @@ main { flex: 1; display: flex; min-height: 0; }
 .score.high span:last-child { color: var(--bad); font-weight: 600; }
 .score.low { color: var(--muted); }
 .field > input[type=color] { width: 64px; height: 38px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: none; }
+.now-line { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.now-line > div { flex: 1; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.now-line .ghost { flex: none; }
+#now h3:first-child { margin-top: 0; }
+/* Only looking: no tools, no grid, nothing that seems to be movable. */
+body:not(.editing) :is(nav, #toolbar > button:not(#edit), #preview-bar:not(.active), #preview-bar label, .room .grip) { display: none; }
+body:not(.editing) #canvas { background-image: none; }
+body:not(.editing) .room { cursor: inherit; }
+body:not(.editing) :is(.floor-title, .links line.hit) { pointer-events: none; }
 .room.door { border: 3px double var(--door); padding: 8px 6px; }
 .room.door b { font-size: 13px; line-height: 22px; }
 .room .icon { width: 16px; height: 16px; float: left; margin: 3px 4px 0 0; fill: var(--door); }

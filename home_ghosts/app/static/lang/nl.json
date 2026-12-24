@@ -1,5 +1,6 @@
 {
   "simulation": "Ghost",
+  "edit": "Bewerken",
   "preview": "Voorbeeld",
   "from": "vanaf",
   "now": "nu",
@@ -384,6 +385,7 @@
   "l_off_cut": "Losgekoppeld van de andere ruimtes, licht uit: {room}",
   "entity_none": "nog niet beschikbaar",
   "no_log": "Er is nog niets gebeurd. Zet de simulatie aan of start het voorbeeld.",
+  "no_log_yet": "Er is nog niets gebeurd.",
   "l_enter": "{person} komt binnen: {room}",
   "l_on": "{person} doet het licht aan: {room}",
   "l_off": "{person} doet het licht uit: {room}",

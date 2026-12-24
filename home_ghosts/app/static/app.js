@@ -3,6 +3,7 @@ const $ = id => document.getElementById(id);
 const GRID = 20, GAP = 5;                  // GAP: tiles are drawn this much smaller, so connections show between them
 let D, C, live;                             // bootstrap data, config, live state
 let tab = "room", selected = null, selectedLink = null, connecting = false, connectFrom = null;
+let editing;                                 // false: the page only shows what is going on
 let shownUse = null;                        // type whose values the room panel shows
 let view = { x: 40, y: 40, k: 1 }, saveTimer = null, saving = false, dirty = false, loading = false, edits = 0, lampQuery = "", shownType = null, gesture = null;
 
@@ -106,6 +107,7 @@ async function load() {
   else { C = fresh.config; lastPlan = planCopy(); dirty = false; }
   D = fresh; live = D.live;
   if (!room(selected)) selected = null;
+  editing ??= !C.rooms.length;               // nothing to look at yet
   await showLanguage();
   render();
 }
@@ -143,18 +145,20 @@ function listen() {
 }
 
 /* ---------- floor plan ---------- */
-function render() { applyColors(); renderPlan(); renderPanel(); renderLive(); }
+function render() { applyColors(); showMode(); renderPlan(); renderPanel(); renderLive(); }
 
 function renderPlan() {
   $("rooms").replaceChildren(...C.rooms.map(r => {
     const isDoor = r.type === "door";
-    const node = el("div", { className: isDoor ? "room door" : "room", tabIndex: 0, style: tileStyle(r) },
+    const node = el("div", { className: isDoor ? "room door" : "room", style: tileStyle(r) },
       isDoor && svg("svg", { viewBox: "0 0 24 24", class: "icon", "aria-hidden": "true" }, svg("path", { d: "M5 21V3h14v18h2v2H3v-2zm10-9a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6z", "fill-rule": "evenodd" })),
       el("div", { className: "side" }, el("span", { className: "cover" }), el("span", { className: "tune" })), el("b", { textContent: r.name }), el("small", { textContent: tileInfo(r) }), el("span", { className: "burning" }),
       el("span", { className: "forgot" }), el("div", { className: "people" }), el("div", { className: "grip" }));
     node.dataset.id = r.id;
     drawZones(node, r);
     node.title = zoneNames(r);
+    if (!editing) return node;
+    node.tabIndex = 0;
     node.setAttribute("role", "button");
     node.onkeydown = e => {
       const d = { ArrowLeft: [-GRID, 0], ArrowRight: [GRID, 0], ArrowUp: [0, -GRID], ArrowDown: [0, GRID] }[e.key];
@@ -269,17 +273,21 @@ function groupsOfRooms(links = [...C.links, ...stairLinks()], rooms = C.rooms) {
   }
   return groups.sort((a, b) => b.length - a.length);
 }
+/** What is still missing in the setup. */
+function setupNotes() {
+  const isolated = C.zones.length ? [] : groupsOfRooms().slice(1).flat(), notes = zoneNotes();
+  if (isolated.length) notes.push(t("warn_isolated", { rooms: isolated.map(i => room(i).name).join(", ") }));
+  if (!C.zones.length && C.persons.some(p => p.out || p.errand_percent) && !C.rooms.some(r => r.type === "door")) notes.push(t("warn_door"));
+  if (!C.persons.length) notes.push(t("warn_person"));
+  if (!C.rooms.some(r => r.lamps.length)) notes.push(t("warn_lamps"));
+  if (C.persons.some(p => !C.rooms.some(r => hasType(r, "bedroom") && (!C.zones.length || r.zones.includes(p.zone))))) notes.push(t("warn_bed"));
+  return notes;
+}
 function renderNotes() {
   const notes = [];
   if (connecting) notes.push(t(connectFrom ? "connect_b" : "connect_a"));
   else if (C.rooms.length) {
-    const isolated = C.zones.length ? [] : groupsOfRooms().slice(1).flat();
-    notes.push(...zoneNotes());
-    if (isolated.length) notes.push(t("warn_isolated", { rooms: isolated.map(i => room(i).name).join(", ") }));
-    if (!C.zones.length && C.persons.some(p => p.out || p.errand_percent) && !C.rooms.some(r => r.type === "door")) notes.push(t("warn_door"));
-    if (!C.persons.length) notes.push(t("warn_person"));
-    if (!C.rooms.some(r => r.lamps.length)) notes.push(t("warn_lamps"));
-    if (C.persons.some(p => !C.rooms.some(r => hasType(r, "bedroom") && (!C.zones.length || r.zones.includes(p.zone))))) notes.push(t("warn_bed"));
+    if (editing) notes.push(...setupNotes());
     const silent = C.rooms.flatMap(r => r.lamps).map(l => l.entity_id).filter(e => e in live.no_reaction);
     if (silent.length) notes.push(t("warn_no_reaction", { lamps: silent.map(e => D.entities.find(x => x.entity_id === e)?.name ?? e).join(", ") }));
   }
@@ -325,8 +333,8 @@ $("canvas").addEventListener("pointerdown", e => {
   $("canvas").setPointerCapture(e.pointerId);
   if (pointers.size === 2) { settle(); gesture = { kind: "pinch" }; return; }
   if (pointers.size > 2) return;
-  const node = e.target.closest(".room"), r = node && room(node.dataset.id);
-  const floor = !connecting && e.target.closest(".floor-title")?.parentNode;
+  const node = editing && e.target.closest(".room"), r = node && room(node.dataset.id);
+  const floor = editing && !connecting && e.target.closest(".floor-title")?.parentNode;
   if (floor) {
     gesture = { kind: "floor", rooms: floor.dataset.rooms.split(" ").map(id => [room(id), { ...room(id) }]), start: local(e), moved: false };
     return;
@@ -414,7 +422,8 @@ function renderLive() {
   liveModules(); liveFollow(); liveZones(); liveRules();
   for (const r of C.rooms) renderTile(r, on);
   liveCheck();
-  if (tab === "log") renderLog();
+  liveStatus();
+  renderLog();
 }
 function renderTile(r, on = new Set(live.on)) {
   const node = roomNode(r.id), sim = live.sim;
@@ -454,8 +463,8 @@ function select(options, value, onchange) {
 }
 function renderPanel() {
   document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === tab));
-  const content = { room: roomPanel, types: typesPanel, persons: personsPanel, settings: settingsPanel, log: () => [el("ul", { className: "log", id: "log" })] }[tab]();
-  $("content").replaceChildren(...content);
+  const content = editing ? { room: roomPanel, types: typesPanel, persons: personsPanel, settings: settingsPanel, log: () => [el("ul", { className: "log", id: "log" })] }[tab] : statusPanel;
+  $("content").replaceChildren(...content());
 }
 
 /** One or several types of a room. */
@@ -1066,7 +1075,7 @@ function renderLog() {
   if (list.dataset.key === key) return;
   list.dataset.key = key;
   list.replaceChildren(...(entries.length ? [...entries].reverse().map(e => el("li", {}, el("time", { textContent: clock(e.t) }), el("span", { textContent: t("l_" + e.code, e) })))
-    : [el("li", { className: "hint", textContent: t("no_log") })]));
+    : [el("li", { className: "hint", textContent: t(editing ? "no_log" : "no_log_yet") })]));
 }
 
 /* ---------- buttons ---------- */
@@ -1113,6 +1122,7 @@ $("zoom-out").onclick = () => zoom(0.8);
 $("zoom-fit").onclick = fit;
 document.querySelectorAll("nav button").forEach(b => { b.onclick = () => { tab = b.dataset.tab; renderPanel(); $("content").scrollTop = 0; renderLive(); }; });
 document.addEventListener("keydown", e => {
+  if (!editing) return;
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !gesture && !document.querySelector("dialog[open]") && !e.target.closest?.("input:not([type=checkbox]), select, textarea, .chart")) { e.preventDefault(); undoPlan(); return; }
   if (e.key === "Escape" && connecting) setConnecting(false);
   // Backspace is the delete key of a Mac. A point of a curve handles the key itself.

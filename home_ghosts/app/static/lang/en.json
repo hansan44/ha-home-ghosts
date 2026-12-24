@@ -1,5 +1,6 @@
 {
   "simulation": "Ghost",
+  "edit": "Edit",
   "preview": "Preview",
   "from": "from",
   "now": "now",
@@ -384,6 +385,7 @@
   "l_off_cut": "Cut off from the other rooms, light off: {room}",
   "entity_none": "not available yet",
   "no_log": "Nothing has happened yet. Switch on the simulation or start the preview.",
+  "no_log_yet": "Nothing has happened yet.",
   "l_enter": "{person} enters {room}",
   "l_on": "{person} switches on the light: {room}",
   "l_off": "{person} switches off the light: {room}",

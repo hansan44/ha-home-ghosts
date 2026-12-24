@@ -17,6 +17,12 @@ Changes are saved automatically.
 
 **Arrange** puts connected rooms next to each other by itself, and hallways become longer if necessary. **Undo** (or Ctrl+Z) takes back changes of the plan step by step: moved, resized, new and deleted rooms, connections and arranging. It reaches back to the last time the page was loaded. What you changed in the panel of a room, such as its lamps, stays.
 
+### Looking and editing
+
+Once there are rooms, the page opens for looking only: the floor plan with the ghosts, who is where, which lamps are on and what has happened. You can move and zoom the plan, but nothing can be changed by accident. Only the switch **Ghost** at the top still works.
+
+**Edit** shows the tools, settings and preview, **Done** hides them again. This protects against slips, not against other people: whoever can open the page can also press **Edit**.
+
 ### Several floors
 
 Every floor is a sketch of its own. **+ Stairs** adds the stairs of the next floor next to your plan; connect the rooms of that floor to them. Stairs are used like a hallway. People get from the stairs of one floor to the next without a drawn line, by the number of the floor (0 is the ground floor, −1 the basement). Drag the title of a floor to move it as a whole. With several staircases, give those that belong together the same name.
@@ -297,6 +303,12 @@ Existing automations (motion sensors, "everything off") keep running unless you 
 Änderungen werden automatisch gespeichert.
 
 **Anordnen** legt verbundene Räume von selbst aneinander und macht Flure bei Bedarf länger. **Rückgängig** (oder Strg+Z) nimmt Änderungen am Grundriss Schritt für Schritt zurück: verschobene, vergrößerte, neue und gelöschte Räume, Verbindungen und das Anordnen. Das reicht zurück bis zum letzten Laden der Seite. Was du im Panel eines Raums geändert hast, etwa seine Lampen, bleibt.
+
+### Ansehen und bearbeiten
+
+Sobald es Räume gibt, öffnet sich die Seite nur zum Ansehen: der Grundriss mit den Geistern, wer wo ist, welche Lampen an sind und was passiert ist. Verschieben und zoomen lässt sich der Grundriss, aber nichts kann aus Versehen geändert werden. Nur der Schalter **Ghost** oben geht weiterhin.
+
+**Bearbeiten** zeigt Werkzeuge, Einstellungen und Vorschau, **Fertig** blendet sie wieder aus. Das schützt vor Versehen, nicht vor anderen Leuten: Wer die Seite öffnen kann, kann auch auf **Bearbeiten** tippen.
 
 ### Mehrere Stockwerke
 

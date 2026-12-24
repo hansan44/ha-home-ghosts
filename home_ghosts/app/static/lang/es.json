@@ -1,5 +1,6 @@
 {
   "simulation": "Ghost",
+  "edit": "Editar",
   "preview": "Vista previa",
   "from": "desde",
   "now": "ahora",
@@ -384,6 +385,7 @@
   "l_off_cut": "Separada de las demás estancias, luz apagada: {room}",
   "entity_none": "todavía no disponible",
   "no_log": "Todavía no ha pasado nada. Activa la simulación o inicia la vista previa.",
+  "no_log_yet": "Todavía no ha pasado nada.",
   "l_enter": "{person} entra: {room}",
   "l_on": "{person} enciende la luz: {room}",
   "l_off": "{person} apaga la luz: {room}",

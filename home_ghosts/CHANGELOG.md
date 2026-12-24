@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.23.6
+## 0.24.0
+
+**The page now opens for looking only.** It shows the floor plan with the ghosts, who is where, which lamps are on and what has happened. Nothing can be moved or changed by accident. **Edit** brings back all tools and settings, **Done** hides them again. The switch **Ghost** works in both. While the floor plan is still empty, the page starts with editing.
 
 Better translations. If your language still has a text that sounds odd, please open an issue:
 
