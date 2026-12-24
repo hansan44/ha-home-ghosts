@@ -692,6 +692,11 @@ class ModelTest(unittest.TestCase):
         self.assertEqual(len(c["links"]), 1)
         self.assertEqual(normalize(c), c)
 
+    def test_strange_numbers(self):
+        for value, x in ((10 ** 400, 20000), (-10 ** 400, -20000), (1e308, 20000), (float("inf"), 0), (float("nan"), 0), ("5", 0), (True, 0)):
+            room = normalize({"rooms": [{"id": "a", "type": "living", "x": value, "days": {"curve": [[[0, value], [24, 5]]] * 7}}]})["rooms"][0]
+            self.assertEqual(room["x"], x)
+
     def test_old_config(self):
         c = normalize({"rooms": [{"id": "a", "type": "office", "mean": 50, "sd": 25, "weight": 1, "weight_weekend": 1},
                                  {"id": "b", "type": "office", "mean": 20, "sd": 25, "weight": 2, "weight_weekend": 0}],

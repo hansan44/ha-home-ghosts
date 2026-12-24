@@ -257,7 +257,7 @@ class ConfigError(ValueError):
 
 
 def _num(value, default, low, high):
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or isinstance(value, float) and not math.isfinite(value):
         return default
     return max(low, min(high, value))
 
