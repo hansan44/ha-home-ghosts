@@ -183,7 +183,7 @@ class Engine:
     def _awake(self, p, now):
         """Bedtime if the person should be up now, otherwise None."""
         today = datetime.fromtimestamp(now, self.tz).date()
-        windows = (self._window(p, today + timedelta(days=d)) for d in (-1, 0))
+        windows = (self._window(p, today + timedelta(days=d)) for d in (-1, 0, 1))       # who gets up at 0:10 may do so before midnight
         return max((s for w, s in windows if w <= now < s), default=None)
 
     def _outings(self, p, day):

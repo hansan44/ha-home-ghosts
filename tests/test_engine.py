@@ -428,6 +428,26 @@ class EngineTest(unittest.TestCase):
         self.assertFalse(awake(12, 1))
         self.assertTrue(awake(14, 7))
 
+    def test_getting_up_around_midnight(self):
+        cfg = flat(persons=1)
+        cfg["persons"][0].update(jitter=30, wake=["00:10"] * 7, sleep=["18:00"] * 7)
+        early = 0
+        for seed in range(40):
+            e = Engine(cfg, Lamps(cfg), TZ, 51.5, 10.0, 0, random.Random(seed))
+            p, midnight = e.people["p0"], datetime(2026, 12, 10, tzinfo=TZ).timestamp()
+            early += bool(e._awake(p, midnight - 1))
+            self.assertTrue(e._awake(p, midnight + 2460))
+            self.assertFalse(e._awake(p, midnight - 1860))
+            slept = []
+
+            def each(e, lamps, now):
+                if now % 86400 == 43200 and e.people["p0"].mode == "sleep":
+                    slept.append(now)
+            if seed < 4:
+                run(cfg, days=5, seed=seed, each=each)
+            self.assertEqual(slept, [])
+        self.assertTrue(4 < early < 25)                                        # 20 minutes of 60
+
     def test_room_values_per_weekday(self):
         def share(day, types=None, **office):
             cfg = flat(persons=1)
