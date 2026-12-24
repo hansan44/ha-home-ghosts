@@ -167,11 +167,27 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         config = json.loads(json.dumps(self.app.config))
         config["rooms"][0]["lamps"][0]["enabled"] = first
         self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
-        await until(lambda: [h["entity_id"] for h in self.ha.helpers] == ["input_boolean.home_ghosts", first])      # nobody needs the other one
+        with mock.patch("ready.GRACE", 0, create=True):
+            self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+            await until(lambda: [h["entity_id"] for h in self.ha.helpers] == ["input_boolean.home_ghosts", first])      # nobody needs the other one
         await self.stop()
         await self.launch()
         await until(lambda: self.app.ha.connected)
         self.assertEqual([await create("light.stehlampe"), await create("light.kueche")], [first, f"{first}_2"])
+
+    async def test_another_change_while_a_switch_is_created(self):
+        await self.configure()
+        config = json.loads(json.dumps(self.app.config))
+        put = lambda: self.http.put("/api/config", json={"rev": self.app.rev, "config": config})
+        entity = (await (await self.http.post("/api/lamp_switch", json={"lamp": "light.stehlampe"})).json())["entity"]
+        self.assertEqual((await put()).status, 200)                  # does not know about it yet
+        await asyncio.sleep(0.3)
+        self.assertIn(entity, self.ha.states)
+        config["rooms"][0]["lamps"][0]["enabled"] = entity
+        self.assertEqual((await put()).status, 200)
+        config["rooms"][0]["lamps"][0]["enabled"] = None
+        self.assertEqual((await put()).status, 200)
+        await until(lambda: entity not in self.ha.states)            # now nobody needs it any more
 
     async def test_unavailable_lamp_is_not_bombarded(self):
         await self.configure()

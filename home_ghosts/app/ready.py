@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 
 from entities import slug
 from ha import CommandError
@@ -12,6 +13,7 @@ from ha import CommandError
 LOG = logging.getLogger("ready")
 NOT_ON = ("off", "not_home", "closed", "idle", "standby", "disarmed", "below_horizon", "false", "0")
 UNKNOWN = (None, "unavailable", "unknown")
+GRACE = 600               # seconds a new switch may wait for the setup in which a lamp uses it
 
 
 class Ready:
@@ -19,6 +21,7 @@ class Ready:
         self.app = app
         self.known = {}           # entity -> last known answer; it may be unavailable for a moment
         self.owner = {}           # entity_id of such a switch -> lamp it was created for, until that is part of the setup
+        self.fresh = {}           # entity_id of such a switch -> when it was created, as long as no lamp uses it
         self.made = dict(app.state.get("lamp_switches") or {})      # entity_id of a switch we created -> id of the helper
 
     def _on(self, entity):
@@ -55,7 +58,7 @@ class Ready:
         if not found:
             await ha.call("input_boolean/update", input_boolean_id=item, name=self.app.texts["switch_lamp"].format(name=name), icon="mdi:floor-lamp")
         entity = next((e["entity_id"] for e in await ha.call("config/entity_registry/list") if e["platform"] == "input_boolean" and e["unique_id"] == item), f"input_boolean.{item}")
-        self.made[entity], self.owner[entity] = item, lamp
+        self.made[entity], self.owner[entity], self.fresh[entity] = item, lamp, time.time()
         self._save()
         await ha.call("call_service", domain="input_boolean", service="turn_on", target={"entity_id": entity})
         return entity
@@ -63,7 +66,8 @@ class Ready:
     def tidy(self):
         """Removes switches no lamp uses any more."""
         used = {l["enabled"] for r in self.app.config["rooms"] for l in r["lamps"]} | self.app.saves.used()       # a kept setup may come back
-        for entity in [e for e in self.made if e not in used]:
+        self.fresh = {e: t for e, t in self.fresh.items() if e not in used and time.time() - t < GRACE}       # an earlier change may still be on its way
+        for entity in [e for e in self.made if e not in used and e not in self.fresh]:
             self.app.spawn(self._remove(entity))
 
     async def _remove(self, entity):
