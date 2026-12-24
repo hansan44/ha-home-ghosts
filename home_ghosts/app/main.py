@@ -179,6 +179,8 @@ class App:
         self.learn = LearnJob(self)
         self.livetest, self.check = LiveTest(self), LampCheck(self)
         self.begun = None                  # zones that were on in the last round
+        self.existed = frozenset()         # and those that were there at all
+        self.to_check = frozenset()        # those switched on whose lamps are still to be checked
         self.follow = Follow(self)
         self.preview_speed = 120
         self.preview_idle = 0
@@ -485,11 +487,18 @@ class App:
         self.engine.step(now)
 
     def _begin(self):
-        """On request the lamps are checked whenever the simulation, or a zone, is switched on; not when the app starts."""
-        now = (frozenset([""]) if self.zones.on is None else self.zones.on) if self.main.on else frozenset()
-        new, self.begun = now - (now if self.begun is None else self.begun), now
-        if new and self.config["settings"]["check_at_start"] and self.config["settings"]["module_lamps"]:
-            self.check.start(None if self.zones.on is None else new)
+        """On request the lamps are checked whenever the simulation, or a zone, is switched on; not when the app starts, nor for a zone that has just been
+        created. While people at home pause it, the check waits for them to leave."""
+        exist = frozenset(self.zones.switches) or frozenset([""])
+        now = (exist if self.zones.on is None else self.zones.on) if self.main.on else frozenset()
+        before, known = (now, exist) if self.begun is None else (self.begun, self.existed)
+        self.begun, self.existed = now, exist
+        wanted = self.config["settings"]["check_at_start"] and self.config["settings"]["module_lamps"]
+        self.to_check = (self.to_check | now - before if wanted else frozenset()) & known & now
+        due = self.to_check & (exist if self.zones.running is None else self.zones.running) if self.active else frozenset()
+        if due:
+            self.to_check -= due
+            self.check.start(None if self.zones.on is None else due)
 
     def _drive_preview(self, elapsed):
         self.preview_idle = 0 if self.clients else self.preview_idle + elapsed

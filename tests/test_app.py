@@ -212,6 +212,42 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await until(lambda: self.app.engine is not None, 12)
         self.assertEqual((await self.http.post("/api/check", json={"zone": "x"})).status, 400)
 
+    async def test_lamp_check_waits_for_the_simulation(self):
+        """Checking when switched on: not while people at home pause it, not again when they leave, and not for a zone that was just created."""
+        await self.configure()
+        config = json.loads(json.dumps(self.app.config))
+        config["settings"].update(check_at_start=True, presence_hold=0)
+        config["home"] = ["person.anna"]
+        put = lambda: self.http.put("/api/config", json={"rev": self.app.rev, "config": config})
+        await self.ha.set("person.anna", "home")
+        self.assertEqual((await put()).status, 200)
+        await until(lambda: "" in self.app.presence.homes)
+        started = []
+        with mock.patch.object(self.app.check, "start", lambda zones=None: started.append(zones)):
+            await self.ha.set("input_boolean.home_ghosts", "on")
+            await asyncio.sleep(1.5)
+            self.assertEqual(started, [])
+            await self.ha.set("person.anna", "not_home")
+            await until(lambda: started == [None])
+            for state in ("home", "not_home"):
+                await self.ha.set("person.anna", state)
+                await until(lambda: self.app.active is (state == "not_home"))
+                await asyncio.sleep(1.2)
+            self.assertEqual(started, [None])
+            for zones in ([{"id": "z1", "name": "One"}], [{"id": "z1", "name": "One"}, {"id": "z2", "name": "Two"}], []):
+                config["zones"] = zones
+                self.assertEqual((await put()).status, 200)
+                await until(lambda: all(s.helper for s in self.app.zones.switches.values()))
+                await asyncio.sleep(1.2)
+            self.assertEqual(started, [None])
+            config["zones"] = [{"id": "z1", "name": "One"}, {"id": "z2", "name": "Two"}]
+            self.assertEqual((await put()).status, 200)
+            await until(lambda: all(s.helper and s.wish is None for s in self.app.zones.switches.values()))
+            for on in (False, True):
+                await self.http.post("/api/switch", json={"on": on, "part": "zone:z2"})
+                await asyncio.sleep(1.2)
+            self.assertEqual(started, [None, {"z2"}])
+
     async def test_real_presence(self):
         await self.configure()
         config = json.loads(json.dumps(self.app.config))
