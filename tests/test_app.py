@@ -2,6 +2,7 @@
 import json
 import asyncio
 import os
+import socket
 import sys
 import tempfile
 import time
@@ -615,6 +616,29 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await until(lambda: told() > 6, 3)                   # somebody asks for it: at once
         self.ha.ignore.clear()
         await until(lambda: self.lamp(lamp) == "off" and not self.app.lamps.owned)
+
+    async def test_browser_that_takes_nothing_does_not_stop_the_simulation(self):
+        await self.configure()
+        rounds, drive = [], self.app._drive
+        big = {**self.app.live(), "filler": "x" * 3000000}
+        with mock.patch.object(app_module, "PATIENCE", 2, create=True), mock.patch.object(self.app, "live", lambda: big), \
+                mock.patch.object(self.app, "_drive", lambda now: (rounds.append(now), drive(now))), socket.socket() as stuck:
+            stuck.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2048)
+            stuck.setblocking(False)
+            loop = asyncio.get_running_loop()
+            await loop.sock_connect(stuck, ("127.0.0.1", self.http.server.port))
+            await loop.sock_sendall(stuck, b"GET /api/live HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\n")
+            await until(lambda: len(self.app.clients) == 1)
+            async with self.http.ws_connect("/api/live", max_msg_size=0) as other:
+                for _ in range(5):                                   # the other page goes on
+                    self.assertEqual((await other.receive_json(timeout=2))["filler"], big["filler"])
+                await until(lambda: len(self.app.clients) == 1)
+                with self.assertRaises(ConnectionError):             # is told, so it can connect again
+                    while await asyncio.wait_for(loop.sock_recv(stuck, 1000000), 3):
+                        pass
+                    raise ConnectionResetError
+            self.assertLess(max(b - a for a, b in zip(rounds, rounds[1:])), 1.6)
+            await until(lambda: not self.app.clients and not self.app.sending)
 
     async def test_connection_is_closed_while_logging_in(self):
         """Home Assistant is shutting down, or something unforeseen happens: try again, never give up."""

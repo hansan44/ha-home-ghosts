@@ -47,6 +47,7 @@ COOLDOWN = 300                # seconds until a lamp that did not go off is trie
 HELPER_RETRY = 15
 LATE, FORGET = 300, 86400     # seconds a lamp may be unavailable until it is no longer switched on, or off
 PREVIEW_SPEEDS = (1, 30, 120, 600)
+PATIENCE = 5                  # seconds a browser may take for a message
 
 
 class RealLamps:
@@ -194,7 +195,8 @@ class App:
         self.preview_speed = 120
         self.preview_idle = 0
         self.tz, self.lat, self.lon, self.language = ZoneInfo("UTC"), 50.0, 10.0, "en"
-        self.clients = set()
+        self.clients = {}                  # open pages -> their connection
+        self.sending = set()               # those that have not taken the last message yet
         self.helper_lock = asyncio.Lock()
 
     @property
@@ -444,7 +446,7 @@ class App:
                 if self.ha.connected and (self._missing() or self.state.get("unused_helpers")) and now > retry_helper:
                     retry_helper = now + HELPER_RETRY
                     self.spawn(self._retry_helper())
-                await self._broadcast({"type": "live", **self.live()})
+                self._broadcast({"type": "live", **self.live()})
             except Exception:  # keep running, whatever happens in one round
                 LOG.exception("Error in main loop")
                 await asyncio.sleep(1)
@@ -605,14 +607,21 @@ class App:
             "sim": engine.snapshot() if engine else None,
         }
 
-    async def _broadcast(self, message):
-        async def send(ws):
-            try:
-                await asyncio.wait_for(ws.send_json(message), 5)
-            except (ConnectionError, RuntimeError, asyncio.TimeoutError):
-                self.clients.discard(ws)
-        if self.clients:
-            await asyncio.gather(*(send(ws) for ws in list(self.clients)))
+    def _broadcast(self, message):
+        """To all open pages, without waiting for any of them. Who is slow gets the next message."""
+        for ws in self.clients.keys() - self.sending:
+            self.sending.add(ws)
+            self.spawn(self._send(ws, message))
+
+    async def _send(self, ws, message):
+        try:
+            await asyncio.wait_for(ws.send_json(message), PATIENCE)
+        except (ConnectionError, RuntimeError, asyncio.TimeoutError):
+            connection = self.clients.pop(ws, None)
+            if connection:
+                connection.abort()         # the page notices and connects again
+        finally:
+            self.sending.discard(ws)
 
     async def get_bootstrap(self, _request):
         entities, covers, speakers, areas, error = [], [], [], [], None
@@ -706,13 +715,13 @@ class App:
     async def get_live(self, request):
         ws = web.WebSocketResponse(heartbeat=30)
         await ws.prepare(request)
-        self.clients.add(ws)
+        self.clients[ws] = request.transport
         self.wake.set()
         try:
             async for _ in ws:
                 pass
         finally:
-            self.clients.discard(ws)
+            self.clients.pop(ws, None)
         return ws
 
     def web_app(self):
