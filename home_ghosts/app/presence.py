@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import time
 
-from guard import by_hand
+from analyze import by_hand
 from ready import NOT_ON, UNKNOWN
 
 OURS = 15                     # seconds after our own command in which a lamp that goes on was probably switched on by us

@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "home_ghosts" / "app"))
-from analyze import RECOMMENDED, Home, analyse  # noqa: E402
+from analyze import RECOMMENDED, Home, analyse, by_hand  # noqa: E402
 
 NOW = datetime(2026, 12, 20, 12, tzinfo=timezone.utc).timestamp()
 LAMPS = ("light.sofa", "light.shelf", "light.desk", "switch.star")
@@ -76,6 +76,19 @@ class AnalyzeTest(unittest.TestCase):
         self.assertEqual(score(TIMER) - score(TIMER, conditions=[{"condition": "state", "entity_id": "person.a", "state": "home"}]), 30 + 0)
         self.assertLessEqual(score({"trigger": "state", "entity_id": "binary_sensor.kitchen_smoke", "to": "on"}), 10)
         self.assertLess(self.look(TIMER, {**OFF, "action": "light.turn_on"})["score"], score(TIMER))
+
+    def test_what_looks_like_a_hand(self):
+        for source in ("event 'zha_event'", "state of event.hall_button", "state of binary_sensor.hall_button_2", "state of input_button.night", "state of binary_sensor.pushbutton", "state of sensor.dial_click", "tag kitchen", "state of button.signal",
+                       "state of sensor.remote_action", "device long press of button 1", "device double_clicked", "state of binary_sensor.keypress"):
+            self.assertTrue(by_hand(source), source)
+        for source in (None, "", "time", "sun", "state of binary_sensor.motion", "numeric state of sensor.air_pressure", "state of sensor.air_pressure", "state of switch.espresso_machine", "state of binary_sensor.compressor",
+                       "state of sensor.remote_temperature", "state of sensor.button_battery", "numeric state of sensor.remote_x", "state of sensor.montag changed", "state of media_player.express"):
+            self.assertFalse(by_hand(source), source)
+        score = lambda kind: self.look({"trigger": "device", "type": kind}, OFF)["score"]
+        for kind in ("pressure", "remote_temperature", "keyframe"):
+            self.assertEqual(score(kind), score("other"), kind)
+        for kind in ("remote_button_short_press", "clicked", "pressed", "key", "switch"):
+            self.assertLess(score(kind), score("other"), kind)
 
     def test_what_else_it_does_and_when_it_ran(self):
         plain = self.look(TIMER, OFF)

@@ -11,7 +11,7 @@ from collections import deque
 
 from aiohttp import web
 
-from analyze import RECOMMENDED, Home, analyse
+from analyze import RECOMMENDED, Home, analyse, by_hand
 from ha import CommandError
 
 LOG = logging.getLogger("guard")
@@ -20,12 +20,6 @@ MEMORY = 3600                 # seconds; automations may wait before they act
 NEARBY = 10                   # seconds; for lamps that report changes without saying who caused them
 RETRY = 30
 SETTLE = 5
-
-
-def by_hand(source):
-    """Whether a trigger looks like a wall switch or remote: then a real person wants something."""
-    source = (source or "").lower()
-    return source.startswith("event") or " event." in source or any(word in source for word in ("button", "remote", "click", "press", "tag "))
 
 
 class Guard:

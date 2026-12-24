@@ -18,11 +18,25 @@ DAY = 86400
 _ID = re.compile(r"\b(?:light|switch|group|scene|script|cover|input_boolean)\.[a-z0-9_]+\b")
 _AREA = re.compile(r"area_entities\(\s*['\"](.+?)['\"]\s*\)")
 _VERB = {"turn_on": "on", "turn_off": "off", "toggle": "toggle", "open": "on", "close": "off"}
-_HANDS = ("button", "remote", "click", "press", "key", "hue_event", "zha_event", "deconz_event", "knx_event", "notification_action", "nfc", "tag_scanned", "switch")
+# Whole words only: neither "air_pressure" nor "espresso" is a hand. A remote also reports its temperature and battery.
+_word = lambda words: re.compile(rf"(?<![a-z])(?:{words})(?![a-z])")
+_HAND = _word(r"[a-z]*buttons?|[a-z]*click(?:s|ed)?|(?:key|button|push|short|long|single|double|triple)?press(?:es|ed)?|remotes?")
+_HAND_TYPE = _word("key|switch|nfc|tag")
+_READING = _word("temperature|temperatur|humidity|pressure|battery|batterie|voltage|signal|linkquality|rssi|lqi")
 _CLOCKS = ("time", "time_pattern", "sun", "calendar")
 _CLOCK_WORDS = ("now()", "utcnow()", "sun.sun", "sensor.time", "sensor.date", "input_datetime.", "as_timestamp", "today_at")
 _SAFETY = {"smoke", "gas", "moisture", "carbon_monoxide", "safety", "tamper", "cold"}
 _MOTION = {"motion", "occupancy", "presence", "door", "window", "opening", "garage_door", "vibration", "sound", "moving"}
+
+
+def _hand(text):
+    return bool(_HAND.search(text)) and not _READING.search(text)
+
+
+def by_hand(source):
+    """Whether what Home Assistant says about a trigger looks like a wall switch or remote: then a real person wants something."""
+    source = (source or "").lower()
+    return source.startswith("event") or bool(re.search(r" (event|button|input_button)\.|\btag ", source)) or not source.startswith("numeric") and _hand(source)
 
 
 def _list(value):
@@ -247,9 +261,9 @@ def triggers(home, config, lamps):
         elif platform in ("tag", "conversation") or domains & {"button", "input_button", "event", "remote"}:
             kinds.add("hand")
         elif platform == "device":
-            kind = str(t.get("type", "")) + str(t.get("subtype", ""))
+            kind = f"{t.get('type', '')} {t.get('subtype', '')}".lower()
             kinds.add("motion" if any(w in kind for w in ("motion", "occupied", "opened", "present")) and "not_" not in kind else
-                      "hand" if t.get("subtype") is not None or any(w in kind for w in _HANDS) else "other")
+                      "hand" if t.get("subtype") is not None or _hand(kind) or _HAND_TYPE.search(kind) else "other")
         elif platform in ("zone", "geo_location") or domains & {"person", "device_tracker", "zone"}:
             kinds.add("left" if t.get("event") == "leave" or "not_home" in _list(t.get("to")) or t.get("from") == "home" else "motion")
         elif {x for e in entities for x in home.expand(e)} & lamps:
