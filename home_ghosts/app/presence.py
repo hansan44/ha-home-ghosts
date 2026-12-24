@@ -48,6 +48,13 @@ class Presence:
         self.app.state["hands"] = sorted(self.hands)
         self.app.save_state()
 
+    def look(self):
+        """How the lamps are now, after connecting: what happened before is not known."""
+        gone = {e for e in self.hands if self.ha.on(e) is False}
+        if gone:
+            self.hands -= gone
+            self._save()
+
     def lamp(self, entity, state):
         """A lamp of the setup has changed. Notices when somebody has switched it on."""
         before, on = self.lit.get(entity), self.ha.on(entity)

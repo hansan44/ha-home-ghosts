@@ -268,6 +268,28 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.3)
         self.assertEqual(self.app.live()["hands"], [])                       # that was an automation
 
+    async def respecting_hands(self):
+        await self.configure()
+        config = json.loads(json.dumps(self.app.config))
+        config["settings"]["respect_hand"], config["persons"] = True, []
+        self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+        await self.ha.set("input_boolean.home_ghosts", "on")
+        await until(lambda: self.app.engine is not None)
+
+    async def test_lamp_goes_off_while_the_app_is_away(self):
+        """Then nobody uses it any more, although it was once switched on by hand."""
+        await self.respecting_hands()
+        for lamp in ("light.stehlampe", "light.kueche"):
+            await self.ha.set(lamp, "off", "a", "anna")
+            await self.ha.set(lamp, "on", "b", "anna")
+        await until(lambda: len(self.app.presence.hands) == 2)
+        await self.stop()
+        await self.ha.set("light.kueche", "off")
+        await self.launch()
+        await until(lambda: self.app.engine is not None)
+        self.assertEqual(self.app.presence.hands, {"light.stehlampe"})
+        self.assertEqual(self.app._load("state.json")["hands"], ["light.stehlampe"])
+
     async def test_darkness_sensor(self):
         await self.configure()
         config = json.loads(json.dumps(self.app.config))
