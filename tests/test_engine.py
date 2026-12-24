@@ -660,6 +660,30 @@ class EngineTest(unittest.TestCase):
         self.assertLessEqual(used, {"hall", "bath", "bed", "office"})             # the kitchen is behind the living room
         self.assertIn("living", {e.split(".")[1][:-2] for _, e, _ in lamps.events})
 
+    def test_sleeps_next_to_a_real_person(self):
+        """The light belongs to the real person. Falling asleep does not depend on it, and it goes off once nobody is there."""
+        cfg, state = flat(1, night_trip_percent=0), {}
+        cfg["rooms"].append({"id": "stairs", "name": "stairs", "type": "hallway", "lamps": [{"entity_id": "light.stairs_0", "night": "on"}]})
+        cfg["links"].append({"a": "hall", "b": "stairs"})
+        cfg = normalize(cfg)
+
+        def each(e, lamps, now):
+            p, hour = e.people["p0"], datetime.fromtimestamp(now, TZ).hour
+            if "at" not in state:
+                if p.purpose == "bed" and p.room == "bed" and p.mode == "stay" and (lamps["light.bed_0"] or lamps["light.bed_1"]) and not e.pending:
+                    e.occupy(frozenset(["bed"]))
+                    state.update(at=now, events=len(lamps.events))
+            elif now == state["at"] + 3600:
+                self.assertEqual((p.mode, p.in_bed, e._lit("bed")), ("sleep", "bed", True))
+                self.assertTrue(lamps["light.stairs_0"])                     # night light
+                self.assertFalse([x for x in lamps.events[state["events"]:] if ".bed" in x[1]])
+                e.occupy(frozenset())
+            elif now == state["at"] + 3 * 3600:
+                self.assertEqual((p.mode, e._lit("bed")), ("sleep", False))
+                state["done"] = hour
+        run(cfg, days=1, each=each)
+        self.assertIn("done", state)
+
     def test_lamp_switched_on_by_hand_stays_on(self):
         cfg = flat(2, forget_percent=0)
 

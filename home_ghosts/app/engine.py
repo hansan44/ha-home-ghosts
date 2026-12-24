@@ -751,7 +751,7 @@ class Engine:
 
     def _fall_asleep(self, p, now):
         room = p.room
-        if not self._awake_in(room, but=p) and not (room in self.forgotten and self._may_stay(room)):
+        if room not in self.occupied and not self._awake_in(room, but=p) and not (room in self.forgotten and self._may_stay(room)):
             left = self._left_on(p, now)
             if left:
                 p.until = self._leave_on(p, now, left) + 1
