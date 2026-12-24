@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.23.1
+
+Bug fixes:
+
+- **Music** no longer plays on when the simulation is switched off together with the lamps, or while Home Assistant is restarting
+- **Shutters**: if the door is opened right after a shutter was sent down, it is stopped even if it has not reported yet that it is moving, or never does
+- Lamps the simulation had switched on are switched off again after a live test. A lamp that was unavailable for a moment at the end of a test is put back as well
+- The app connects again if Home Assistant closes the connection while logging in. Before, it ended itself and paused automations stayed off
+- After a start of Home Assistant, lamps that appear later are switched on by whoever is in the room
+- Times can be typed into the tables. Before, the fields jumped back to the hours after the first digit
+- While the simulation is running, the app no longer writes to the disk every second
+
 ## 0.23.0
 
 - **A television light can be an ordinary lamp as well**: how often is set with the slider, as for a night light. At 0 % it is only on while somebody watches TV, which suits the plug of a television
