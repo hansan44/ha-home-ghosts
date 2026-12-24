@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.23.4
+
+Smaller bug fixes:
+
+- A lamp that does not go off is left alone for **five minutes** before it is tried again. Before, it got new commands without end
+- **Ghosts who get up shortly after midnight** no longer sleep through the day when the variation of their time falls on the evening before
+- **Light goes off in rooms you cut off** from the rest while editing. Nobody could get there any more, so it stayed on
+- The switch of a zone you remove is deleted later if Home Assistant cannot be reached at that moment
+- A new switch for a lamp that is not always there is no longer deleted when another change is saved at the same time
+- A browser that has stopped responding no longer holds up the simulation, and connects again by itself afterwards
+- Preview, lamp check, learning and trying music wait until your last change has been saved. Before, they could start with the setup before it. Switching off and stopping the preview never wait
+- With the keyboard you can move to rooms outside the visible part without shifting the floor plan out of place
+- Labels of the curves are no longer cut off on devices with a wide system font
+- A file with a huge number no longer ends in an error
+
 ## 0.23.3
 
 - iPhone and iPad: time fields no longer overlap and stick out of the tables. **All days** shows *…* while the days differ, instead of nothing
