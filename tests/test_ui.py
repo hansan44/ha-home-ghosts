@@ -191,6 +191,23 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
                 await until(lambda: self.app.config["rooms"][0]["name"] == "Typed False", 4)
         self.assertEqual([r["name"] for r in self.app.config["rooms"]][1], "Elsewhere")
 
+    async def test_leaving_the_page_right_after_a_change(self):
+        """Home Assistant removes the frame of the app without asking."""
+        for busy in (False, True):
+            with self.subTest(busy=busy):
+                page = await (await self.browser.new_context()).new_page()
+                await page.goto(self.url + "health")                   # same origin, like Home Assistant
+                await page.evaluate("url => { const f = document.createElement('iframe'); f.src = url; f.id = 'app'; f.width = 1300; f.height = 900; document.body.append(f); }", self.url)
+                frame = await (await page.query_selector("#app")).content_frame()
+                await self.loaded(frame)
+                await frame.wait_for_timeout(300)
+                if busy:                                               # a change is just being saved
+                    await frame.evaluate("C.rooms[1].name = 'First'; changed(); clearTimeout(saveTimer); save(), null")
+                await self.rename(frame, f"Last {busy}")
+                await page.evaluate("document.getElementById('app').remove()")
+                await until(lambda: self.app.config["rooms"][0]["name"] == f"Last {busy}", 3)
+                await page.close()
+
 
 if __name__ == "__main__":
     unittest.main()

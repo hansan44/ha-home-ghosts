@@ -33,7 +33,10 @@ function toast(text) {
   toastTimer = setTimeout(() => { $("toast").textContent = ""; }, 5000);
 }
 async function api(method, path, body) {
-  const res = await fetch("api/" + path, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
+  const text = body && JSON.stringify(body);
+  // Changes still arrive if the page is left meanwhile. Browsers allow this up to 64 KB.
+  const keepalive = method === "PUT" && new Blob([text]).size < 60000;
+  const res = await fetch("api/" + path, { method, headers: { "Content-Type": "application/json" }, body: text, keepalive });
   if (!res.ok) {
     const text = await res.text();
     let message = text;
@@ -70,6 +73,17 @@ async function save() {
   } finally { saving = false; }
   if (dirty) save();
 }
+
+/** The page is about to disappear: Home Assistant simply removes the frame of an app. */
+function leave() {
+  if ($("content").contains(document.activeElement)) document.activeElement.blur();         // fields that take over what was typed when they are left
+  if (!dirty) return;
+  if (!saving) { save(); return; }
+  dirty = false;
+  api("PUT", "config", { rev: D.rev + 1, config: C }).catch(() => { /* nobody is there any more */ });      // after the one on its way
+}
+window.addEventListener("pagehide", leave);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") save(); });
 
 /* ---------- loading and live updates ---------- */
 async function load() {
