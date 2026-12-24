@@ -12,6 +12,8 @@ Better translations. If your language still has a text that sounds odd, please o
 - **French, Spanish, Italian**: zones and Ghost are always *activated* and *deactivated*, not switched on like a lamp
 - **Dutch**: clearer texts for the preview and for saved setups
 
+Fixed: a room with a very long name no longer makes the page wider than the screen of a phone.
+
 ## 0.23.5
 
 More bug fixes:

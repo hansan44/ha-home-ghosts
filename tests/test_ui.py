@@ -434,6 +434,17 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await page.evaluate("editing"))
         await until(lambda: self.app.config["persons"][0]["out_percent"] == [44] * 7, 3)
 
+    async def test_a_long_name_does_not_widen_the_page(self):
+        config = json.loads(json.dumps(self.app.config))
+        config["rooms"].append({"id": "x", "type": "other", "name": "Abstellkammer" * 4})          # a hint names it, as nothing leads there
+        self.app.set_config(normalize(config))
+        page = await self.open()
+        await page.set_viewport_size({"width": 360, "height": 740})
+        self.assertIn("Abstellkammer" * 4, await page.locator("#notes").text_content())
+        for tab in ("room", "types", "persons", "settings", "log", None):
+            await page.evaluate("t => { selected = 'x'; if (t) { tab = t; renderPanel(); } else setEditing(false); }", tab)
+            self.assertEqual(await page.evaluate("document.documentElement.scrollWidth"), 360, tab)
+
     async def test_an_empty_plan_starts_with_editing(self):
         self.app.set_config(normalize({}))
         page = await self.open(edit=False)

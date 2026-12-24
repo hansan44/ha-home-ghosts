@@ -179,7 +179,7 @@ body:not(.editing) :is(.floor-title, .links line.hit) { pointer-events: none; }
 #empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 24px; pointer-events: none; color: var(--muted); }
 #empty:empty { display: none; }
 #notes { font-size: 14px; }
-#notes p { margin: 0; padding: 7px 16px; border-top: 1px solid var(--line); background: var(--card); }
+#notes p { margin: 0; overflow-wrap: anywhere; padding: 7px 16px; border-top: 1px solid var(--line); background: var(--card); }
 #panel { width: 370px; background: var(--card); border-left: 1px solid var(--line); display: flex; flex-direction: column; }
 nav { display: flex; border-bottom: 1px solid var(--line); }
 nav button { flex: 1; border: 0; border-radius: 0; background: none; padding: 11px 2px; min-width: 0; border-bottom: 3px solid transparent; font-size: 14px; }
