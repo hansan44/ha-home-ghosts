@@ -18,6 +18,7 @@ Imaginary people walk through your rooms and use the lights the way real people 
 - Rates how likely your automations are to interfere, pauses the ones you choose, and starts them again afterwards
 - Little animated ghosts that cook, read, watch TV and sleep
 - Can switch itself on and off by conditions you combine, e.g. when everybody is out
+- Checks with power sensors whether lamps really react, and reports those that do not
 - Creates its switches and sensors by itself for dashboards and automations; no helpers to set up, no MQTT needed
 - English, German, French, Spanish, Italian and Dutch
 
@@ -47,6 +48,7 @@ python3 tests/test_shutters.py          # shutters
 python3 tests/test_music.py             # music
 python3 tests/test_areas.py             # assigning entities to areas
 python3 tests/test_texts.py             # translations are complete
+python3 tests/test_power.py             # noticing lamps that do not react
 python3 tests/test_analyze.py           # score of automations
 python3 tests/test_learn.py             # learning from made-up homes with a known routine, takes 2 minutes
 pip install aiohttp

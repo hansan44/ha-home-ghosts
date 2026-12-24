@@ -101,6 +101,7 @@ function listen() {
     if (live.rev > D.rev && !saving && !dirty && !gesture) { D.rev = live.rev; load(); return; }
     if (live.connected && (!before.connected || (D.error && !D.retried))) { D.retried = true; if (!dirty && !saving) load(); }
     renderLive();
+    if (JSON.stringify(live.no_reaction) !== JSON.stringify(before.no_reaction)) renderNotes();
   };
   ws.onclose = () => {
     $("status").textContent = t("st_server");
@@ -242,6 +243,8 @@ function renderNotes() {
     if (!C.persons.length) notes.push(t("warn_person"));
     if (!C.rooms.some(r => r.lamps.length)) notes.push(t("warn_lamps"));
     if (C.persons.length && !C.rooms.some(r => hasType(r, "bedroom"))) notes.push(t("warn_bed"));
+    const silent = C.rooms.flatMap(r => r.lamps).map(l => l.entity_id).filter(e => e in live.no_reaction);
+    if (silent.length) notes.push(t("warn_no_reaction", { lamps: silent.map(e => D.entities.find(x => x.entity_id === e)?.name ?? e).join(", ") }));
   }
   $("notes").replaceChildren(...notes.map(n => el("p", { textContent: n })));
 }
@@ -483,6 +486,20 @@ function roomPanel() {
     ...connections,
   ].filter(Boolean);
 }
+/** Which sensor shows whether the lamp reacts; only for lamps that have one, or by hand. */
+function powerRow(entity, lamp) {
+  if (!C.settings.check_power || !D.power.length) return "";
+  const nameOf = id => D.power.find(s => s.entity_id === id)?.name ?? id;
+  const box = el("div", { className: "chance" });
+  const draw = open => {
+    if (!open && !entity.power && !lamp.power) { box.replaceChildren(el("button", { textContent: t("power_add"), onclick: () => draw(true) })); return; }
+    const sensors = [...D.power, ...(lamp.power && lamp.power !== "none" && !D.power.some(s => s.entity_id === lamp.power) ? [{ entity_id: lamp.power, name: lamp.power }] : [])];
+    const pick = select([["", entity.power ? t("power_auto", { sensor: nameOf(entity.power) }) : t("power_no_auto")], ["none", t("power_none")], ...sensors.map(s => [s.entity_id, s.name])], lamp.power ?? "", v => { lamp.power = v || null; changed(); });
+    box.replaceChildren(el("label", {}, t("power_with"), pick));
+  };
+  draw(false);
+  return box;
+}
 function lampRows(r, update) {
   const chosen = new Map(r.lamps.map(l => [l.entity_id, l]));
   const elsewhere = new Map(C.rooms.filter(x => x !== r).flatMap(x => x.lamps.map(l => [l.entity_id, x])));
@@ -494,7 +511,7 @@ function lampRows(r, update) {
     .sort((a, b) => rank(a) - rank(b));
   const rows = hits.slice(0, 40).map(e => {
     const lamp = chosen.get(e.entity_id), other = elsewhere.get(e.entity_id);
-    const notes = [e.entity_id, e.group && t("group"), other && t("used_in", { room: other.name }), lamp && live.missing.includes(e.entity_id) && t("missing")].filter(Boolean);
+    const notes = [e.entity_id, e.group && t("group"), other && t("used_in", { room: other.name }), lamp && live.missing.includes(e.entity_id) && t("missing"), lamp && e.entity_id in live.no_reaction && t(live.no_reaction[e.entity_id] ? "no_reaction_on" : "no_reaction_off")].filter(Boolean);
     const box = el("input", { type: "checkbox", checked: !!lamp, onchange: () => {
       if (lamp) r.lamps = r.lamps.filter(l => l !== lamp);
       else {
@@ -502,7 +519,7 @@ function lampRows(r, update) {
           other.lamps = other.lamps.filter(l => l.entity_id !== e.entity_id);
           roomNode(other.id).querySelector("small").textContent = tileInfo(other);
         }
-        r.lamps.push({ entity_id: e.entity_id, chance: 80, night: null });
+        r.lamps.push({ entity_id: e.entity_id, chance: 80, night: null, power: null });
       }
       update();
     } });
@@ -520,7 +537,7 @@ function lampRows(r, update) {
         changed();
       });
       night.setAttribute("aria-label", `${e.name}: ${t("night_use")}`);
-      row.append(el("label", { className: "chance" }, slider, out), el("label", { className: "chance" }, t("night_use"), night));
+      row.append(el("label", { className: "chance" }, slider, out), el("label", { className: "chance" }, t("night_use"), night), powerRow(e, lamp));
     }
     return row;
   });
@@ -904,7 +921,7 @@ function nightSettings() {
   box.append(field(t("night_lights_from"), select(["one", "all"].map(k => [k, t("night_lights_from_" + k)]), s.night_lights_from, v => { s.night_lights_from = v; changed(); show(); }), " "));
   box.querySelector("em").replaceWith(hint);
   show();
-  return [flag("night_lights_off", show), box];
+  return [flag("night_lights_off", show), box, flag("check_power", () => renderNotes())];
 }
 function settingsPanel() {
   const s = C.settings, f = (key, min, max) => field(t(key), number(s, key, min, max), t(key + "_h"));

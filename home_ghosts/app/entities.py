@@ -40,6 +40,9 @@ def describe(app):
     add("sensor", "lamps", t["lamps"], len(lamps), "mdi:lightbulb-group", state_class="measurement", lamps=[e for e, _ in lamps], rooms=sorted({r for _, r in lamps}))
     paused = sorted(app.guard.paused)
     add("sensor", "paused_automations", t["paused"], len(paused), "mdi:robot-off", automations=paused)
+    if app.config["settings"]["check_power"] and any(app.power.sensor(e) for e in app.power.lamps):
+        silent = sorted(app.power.failed)
+        add("binary_sensor", "no_reaction", t["no_reaction"], "on" if silent else "off", "mdi:lightbulb-alert" if silent else "mdi:lightbulb-on", device_class="problem", lamps=silent, names=[app.name_of(e) for e in silent])
     if app.music.needed():
         playing = {rooms[r]: s["name"] for r, s in engine.music.playing.items()} if engine else {}
         add("sensor", "music", t["music"], ", ".join(f"{r}: {s}" for r, s in playing.items()) or t["none"], "mdi:music" if playing else "mdi:music-off", playing=playing)

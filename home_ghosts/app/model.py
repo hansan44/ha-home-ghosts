@@ -207,6 +207,7 @@ SETTINGS = {  # key: (default, min, max)
 FLAGS = {
     "module_lamps": True,         # the other modules have a switch of their own in Home Assistant
     "night_lights_off": True,     # nobody leaves a light on while somebody is asleep
+    "check_power": True,          # see power.py
     "shutter_light": True,        # no light in rooms that are completely covered
     "shutter_drive": True,        # people move the shutters
     "pause_automations": False,   # automations that switch off the lamps of the simulation
@@ -229,6 +230,7 @@ MAX_ROOMS, MAX_PERSONS, MAX_LINKS, MAX_KINDS = 100, 12, 500, 6
 _ENTITY = re.compile(r"^(light|switch)\.[a-z0-9_]+$")
 _COVER = re.compile(r"^cover\.[a-z0-9_]+$")
 _SPEAKER = re.compile(r"^media_player\.[a-z0-9_]+$")
+_SENSOR = re.compile(r"^sensor\.[a-z0-9_]+$")
 _ANY_ENTITY = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]{1,200}$")
 _AUTOMATION = re.compile(r"^automation\.[a-z0-9_]+$")
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
@@ -407,7 +409,8 @@ def normalize(raw):
                 used.add(eid)
                 night = lamp["night"] if lamp.get("night") in NIGHT_USES else None
                 # 0 is for night lights that have no other use.
-                lamps.append({"entity_id": eid, "chance": round(_num(lamp.get("chance"), 80, 0 if night == "on" else 1, 100)), "night": night})
+                lamps.append({"entity_id": eid, "chance": round(_num(lamp.get("chance"), 80, 0 if night == "on" else 1, 100)), "night": night,
+                              "power": lamp["power"] if lamp.get("power") == "none" or _match(_SENSOR, lamp.get("power")) else None})   # None: found by itself
         covers = []
         for eid in r["covers"][:50] if isinstance(r.get("covers"), list) and not door else ():
             if _match(_COVER, eid) and eid not in covered:

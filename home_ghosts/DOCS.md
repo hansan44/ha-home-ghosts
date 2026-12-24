@@ -133,6 +133,7 @@ The app creates everything by itself, you do not need any helpers. **Options →
 | `input_boolean.home_ghosts` | Main switch |
 | `input_boolean.home_ghosts_shutters`, `input_boolean.home_ghosts_music` | Switches of the shutter and music modules, as soon as a room uses them |
 | `binary_sensor.home_ghosts_running` | On while the simulation is running |
+| `binary_sensor.home_ghosts_no_reaction` | On if a lamp does not react (see [below](#lamps-that-do-not-react)); attributes `lamps` and `names`. Only if at least one lamp has a power sensor |
 | `sensor.home_ghosts_status` | Status as text; attribute `code`: `off`, `day` or `dark` |
 | `sensor.home_ghosts_lamps` | Number of lamps of the floor plan that are on; attributes with lamps and rooms |
 | `sensor.home_ghosts_paused_automations` | Number of paused automations; attribute with their entity IDs |
@@ -140,6 +141,12 @@ The app creates everything by itself, you do not need any helpers. **Options →
 | `sensor.home_ghosts_<name>` | Room each person is in; attributes `activity` and `until` |
 
 The sensors can be switched off there. They come from the app directly, without an integration. Therefore they cannot be renamed or assigned to an area in Home Assistant, and they are unavailable while the app is stopped.
+
+## Lamps that do not react
+
+Home Assistant often only knows what a lamp was told, not whether it shines. If the device of a lamp also measures **power in watts**, such as many smart plugs and relays, the app checks after switching whether the consumption rises or falls. If nothing happens within 90 seconds, it repeats the command. If that does not help either, the lamp is listed below the floor plan, in the activity log and in `binary_sensor.home_ghosts_no_reaction`, which you can use for a notification. As soon as the lamp reacts again, the message disappears.
+
+The sensor is found by itself. In the panel of the room you can choose another one, for example that of a plug the lamp is connected to, or switch the check off for a lamp. Sensors that only count energy in kWh are too slow for this. If the consumption of a lamp has never been seen, it is reported after three failures, as some lamps need less than the sensor can measure. Switch it off for all lamps under **Options → Check whether lamps react**. Live tests are not checked.
 
 ## Appearance
 
@@ -294,6 +301,7 @@ Die App legt alles selbst an, du brauchst keine Helfer zu erstellen. **Optionen 
 | `input_boolean.home_ghosts` | Hauptschalter |
 | `input_boolean.home_ghosts_shutters`, `input_boolean.home_ghosts_music` | Schalter der Module Rollläden und Musik, sobald ein Raum sie nutzt |
 | `binary_sensor.home_ghosts_running` | An, solange die Simulation läuft |
+| `binary_sensor.home_ghosts_no_reaction` | An, wenn eine Lampe nicht reagiert (siehe [unten](#lampen-die-nicht-reagieren)); Attribute `lamps` und `names`. Nur, wenn mindestens eine Lampe einen Leistungssensor hat |
 | `sensor.home_ghosts_status` | Status als Text; Attribut `code`: `off`, `day` oder `dark` |
 | `sensor.home_ghosts_lamps` | Anzahl brennender Lampen aus dem Grundriss; Lampen und Räume als Attribute |
 | `sensor.home_ghosts_paused_automations` | Anzahl pausierter Automationen; Entitäts-IDs als Attribut |
@@ -301,6 +309,12 @@ Die App legt alles selbst an, du brauchst keine Helfer zu erstellen. **Optionen 
 | `sensor.home_ghosts_<name>` | Raum, in dem die Person gerade ist; Attribute `activity` und `until` |
 
 Die Sensoren lassen sich dort abschalten. Sie kommen direkt von der App, ohne Integration. Deshalb kannst du sie in Home Assistant nicht umbenennen oder einem Bereich zuordnen, und bei gestoppter App sind sie nicht verfügbar.
+
+## Lampen, die nicht reagieren
+
+Home Assistant weiß oft nur, was einer Lampe befohlen wurde, nicht, ob sie leuchtet. Misst das Gerät einer Lampe auch die **Leistung in Watt**, wie viele Zwischenstecker und Relais, prüft die App nach dem Schalten, ob der Verbrauch steigt oder fällt. Tut sich 90 Sekunden lang nichts, wiederholt sie den Befehl. Hilft auch das nicht, steht die Lampe unter dem Grundriss, im Verlauf und in `binary_sensor.home_ghosts_no_reaction`, das du für eine Benachrichtigung nutzen kannst. Sobald die Lampe wieder reagiert, verschwindet die Meldung.
+
+Der Sensor wird von selbst gefunden. Im Raum-Panel kannst du einen anderen wählen, zum Beispiel den eines Zwischensteckers, an dem die Lampe hängt, oder die Prüfung für eine Lampe abschalten. Sensoren, die nur Energie in kWh zählen, sind dafür zu träge. Wurde bei einer Lampe noch nie ein Verbrauch gesehen, wird sie erst nach drei Fehlversuchen gemeldet, denn manche Lampen brauchen weniger, als der Sensor messen kann. Für alle Lampen abschalten kannst du es unter **Optionen → Prüfen, ob Lampen reagieren**. Beim Live-Test wird nicht geprüft.
 
 ## Darstellung
 

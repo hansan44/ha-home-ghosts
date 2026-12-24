@@ -232,6 +232,17 @@
   "night_lights_from_all": "solo quando dormono tutti",
   "night_lights_from_one_h": "Appena dorme la prima persona, sta attento anche chi è ancora sveglio: chi lascia una stanza spegne la luce.",
   "night_lights_from_all_h": "Finché dorme solo una parte, chi è ancora sveglio dimentica ancora ogni tanto una luce. Quando va a letto l’ultima persona si spegne tutto, e per il resto della notte non si dimentica più nulla. Chi è fuori casa non conta.",
+  "check_power": "Controlla se le luci reagiscono",
+  "check_power_h": "Per le luci il cui dispositivo misura anche la potenza in watt: dopo il comando deve salire o scendere. Se non succede nulla, il comando viene ripetuto. Se non basta, qui compare un avviso e binary_sensor.home_ghosts_no_reaction si attiva.",
+  "no_reaction_on": "accesa, ma non consuma nulla",
+  "no_reaction_off": "spenta, ma consuma ancora",
+  "warn_no_reaction": "Nessuna reazione, il consumo non cambia: {lamps}. La luce è guasta o spenta dall’interruttore a parete?",
+  "l_no_reaction": "Nessuna reazione: {what} ({room})",
+  "power_add": "+ Sensore per il controllo",
+  "power_with": "Controlla con",
+  "power_auto": "automatico: {sensor}",
+  "power_no_auto": "nessun sensore",
+  "power_none": "non controllare",
   "forget_percent": "Dimentica di spegnere (%)",
   "forget_percent_h": "Quanto spesso qualcuno lascia una stanza senza spegnere la luce.",
   "forget_minutes": "Notato dopo circa (min)",
@@ -543,6 +554,7 @@
     "day": "In funzione, è giorno",
     "dark": "In funzione, è buio",
     "away": "Fuori",
-    "none": "nessuna"
+    "none": "nessuna",
+    "no_reaction": "Una luce non reagisce"
   }
 }

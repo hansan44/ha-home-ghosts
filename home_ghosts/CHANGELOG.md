@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.0
+
+- **Checks whether lamps react**: if the device of a lamp also measures power, the consumption has to change after switching. If not, the command is repeated, then the lamp is reported in the app and by `binary_sensor.home_ghosts_no_reaction`. The sensor is found by itself and can be changed for each lamp
+
 ## 0.19.1
 
 - Clearer explanation of the option from when no light is left on at night

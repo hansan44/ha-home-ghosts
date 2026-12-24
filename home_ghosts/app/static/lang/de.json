@@ -232,6 +232,17 @@
   "night_lights_from_all": "erst wenn alle schlafen",
   "night_lights_from_one_h": "Sobald die erste Person schläft, passen auch alle auf, die noch wach sind: Wer einen Raum verlässt, macht das Licht aus.",
   "night_lights_from_all_h": "Wer noch wach ist, kann weiterhin ab und zu ein Licht vergessen, auch wenn andere schon schlafen. Die letzte Person macht vor dem Schlafengehen alles aus. Danach wird nichts mehr vergessen, bis die erste wieder aufsteht. Wer außer Haus ist, zählt nicht mit.",
+  "check_power": "Prüfen, ob Lampen reagieren",
+  "check_power_h": "Für Lampen, deren Gerät auch den Verbrauch in Watt misst: Nach dem Schalten muss er steigen oder fallen. Tut sich nichts, wird der Befehl wiederholt. Hilft auch das nicht, erscheint hier eine Meldung, und binary_sensor.home_ghosts_no_reaction geht an.",
+  "no_reaction_on": "eingeschaltet, verbraucht aber nichts",
+  "no_reaction_off": "ausgeschaltet, verbraucht aber weiter",
+  "warn_no_reaction": "Reagiert nicht, der Verbrauch ändert sich beim Schalten nicht: {lamps}. Ist die Lampe defekt oder am Wandschalter ausgeschaltet?",
+  "l_no_reaction": "Reagiert nicht: {what} ({room})",
+  "power_add": "+ Messwert zum Prüfen",
+  "power_with": "Prüfen mit",
+  "power_auto": "automatisch: {sensor}",
+  "power_no_auto": "kein Messwert",
+  "power_none": "nicht prüfen",
   "forget_percent": "Vergisst das Ausschalten (%)",
   "forget_percent_h": "Wie oft jemand einen Raum verlässt, ohne das Licht auszumachen.",
   "forget_minutes": "Fällt auf nach etwa (min)",
@@ -543,6 +554,7 @@
     "day": "Läuft, es ist hell",
     "dark": "Läuft, es ist dunkel",
     "away": "Unterwegs",
-    "none": "keine"
+    "none": "keine",
+    "no_reaction": "Lampe reagiert nicht"
   }
 }

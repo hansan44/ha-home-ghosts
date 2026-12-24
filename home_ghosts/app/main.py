@@ -24,6 +24,7 @@ from ha import CommandError, HomeAssistant
 from learnjob import LearnJob
 from livetest import LiveSpeakers, LiveTest
 from model import COLORS, PROFILE_SCALE, PROFILES, ROOM_TYPES, ConfigError, default_config, normalize, suggested_days
+from power import PowerCheck, is_power, sensor_of
 from shutters import RealShutters, VirtualShutters, usable
 from speakers import RealSpeakers, playable
 from sun import elevation
@@ -52,6 +53,7 @@ class RealLamps:
         return current
 
     def set(self, entity, on):
+        self.app.power.expect(entity, on, time.time())
         self.wanted[entity] = [on, 0, time.time() + RETRY_DELAYS[0]]
         if on:
             self.owned.add(entity)
@@ -190,6 +192,7 @@ class App:
         self.ha = HomeAssistant(url, token, self.ha_ready, self.ha_state, lambda *event: self.guard.triggered(*event))
         self.lamps, self.covers, self.speakers = RealLamps(self), RealShutters(self), RealSpeakers(self)
         self.guard = Guard(self)
+        self.power = PowerCheck(self)
         self.entities = Entities(self, url, token)
         self.lit = False          # the simulation has been in charge of the lamps
         self.engine = self.preview = None
@@ -263,7 +266,7 @@ class App:
         return self.main.on and self.music.on and self.music.needed()
 
     def save_state(self):
-        self.state.update({s.key_on: s.on for s in self.switches}, owned=sorted(self.lamps.owned))
+        self.state.update({s.key_on: s.on for s in self.switches}, owned=sorted(self.lamps.owned), watts=self.power.usual, no_reaction=self.power.failed)
         self._store("state.json", self.state)
 
     def spawn(self, coro):
@@ -283,7 +286,10 @@ class App:
         self.engine = self.main.helper = self.shutters.helper = self.music.helper = None
         self.speakers.user = self.ha.user
         self.entities.reset()
+        self.power.open.clear()
+        self.power.until = 0.0
         try:
+            self.power.entries = {e["entity_id"]: e for e in await self.ha.call("config/entity_registry/list")}
             await self._ensure_helper()
         except CommandError as err:
             # e.g. Home Assistant is still starting; the loop tries again
@@ -319,7 +325,7 @@ class App:
         self.wake.set()
 
     async def lamp_choices(self):
-        entities = {e["entity_id"]: e for e in await self.ha.call("config/entity_registry/list")}
+        entities = self.power.entries = {e["entity_id"]: e for e in await self.ha.call("config/entity_registry/list")}
         devices = {d["id"]: d for d in await self.ha.call("config/device_registry/list")}
         areas = await self.ha.call("config/area_registry/list")
         area_of = finder(self.ha.states, entities, devices, areas)
@@ -340,6 +346,9 @@ class App:
                 "area_id": area_of(eid),
                 "group": bool(attrs.get("entity_id") or attrs.get("is_hue_group")), "lamp": lamp_likeness(eid, state, entry, devices.get(entry.get("device_id"))),
             })
+        if any(is_power(s) for s in self.ha.states.values()):
+            for e in result:
+                e["power"] = sensor_of(e["entity_id"], self.ha.states, entities)
         result.sort(key=lambda e: e["name"].casefold())
         covers = sorted(({
             "entity_id": eid, "name": state.get("attributes", {}).get("friendly_name") or eid, "kind": state.get("attributes", {}).get("device_class"),
@@ -391,6 +400,7 @@ class App:
         if not self.ha.connected:
             return
         self.lamps.check(now)
+        self.power.check(now)
         self.covers.check(now)
         self.speakers.check(now)
         self.guard.check(now)
@@ -421,10 +431,19 @@ class App:
         while self.preview.now < end:
             self.preview.step(min(end, self.preview.now + 1))
 
+    def no_reaction(self, entity):
+        room = next((r["id"] for r in self.config["rooms"] if any(l["entity_id"] == entity for l in r["lamps"])), None)
+        if self.engine and room in self.engine.rooms:
+            self.engine._note(time.time(), "no_reaction", None, room, what=self.name_of(entity))
+
+    def name_of(self, entity):
+        return self.ha.states.get(entity, {}).get("attributes", {}).get("friendly_name") or entity
+
     def pause_simulation(self):
         """A live test takes over the real devices."""
         self.engine, self.lit = None, False
         self.lamps.wanted.clear()
+        self.power.open.clear()
         self.speakers.release()
 
     def stop_preview(self):
@@ -477,6 +496,7 @@ class App:
             "enabled": self.main.on, "connected": self.ha.connected, "helper": self.helper,
             "preview": self.preview_speed if self.preview else None, "live": self.livetest.on, "restoring": self.livetest.ending is not None, "rev": self.rev, "learn": self.learn.status(),
             "on": [e for e in lamps if on(e)],
+            "no_reaction": self.power.failed,
             "shutters": {"on": self.shutters.on, "helper": self.shutters.helper},
             "closed": {c: closed(c) for r in self.config["rooms"] for c in r["covers"]},
             "moving": {} if self.preview else self.covers.moving(),
@@ -505,7 +525,7 @@ class App:
         return web.json_response({
             "config": self.config, "rev": self.rev, "types": {t: suggested_days(t) for t in ROOM_TYPES}, "colors": COLORS,
             "profiles": {t: [v / PROFILE_SCALE for v in p] for t, p in PROFILES.items()},
-            "entities": entities, "covers": covers, "speakers": speakers, "areas": areas, "error": error, "language": self.language, "languages": LANGUAGES,
+            "entities": entities, "covers": covers, "speakers": speakers, "areas": areas, "power": sorted(({"entity_id": e, "name": self.name_of(e)} for e, s in self.ha.states.items() if is_power(s)), key=lambda s: s["name"].casefold()), "error": error, "language": self.language, "languages": LANGUAGES,
             "time_zone": str(self.tz), "speeds": PREVIEW_SPEEDS, "live": self.live()})
 
     async def put_config(self, request):

@@ -232,6 +232,17 @@
   "night_lights_from_all": "seulement quand tout le monde dort",
   "night_lights_from_one_h": "Dès que la première personne dort, ceux qui sont encore debout font attention aussi : qui quitte une pièce éteint la lumière.",
   "night_lights_from_all_h": "Tant qu’une partie seulement dort, ceux qui sont encore debout oublient toujours une lumière de temps en temps. C’est quand la dernière personne va se coucher que tout est éteint, et plus rien n’est oublié de la nuit. Les personnes sorties ne comptent pas.",
+  "check_power": "Vérifier si les lampes réagissent",
+  "check_power_h": "Pour les lampes dont l’appareil mesure aussi la puissance en watts : elle doit monter ou descendre après la commande. S’il ne se passe rien, la commande est répétée. Si cela ne suffit pas, un message apparaît ici et binary_sensor.home_ghosts_no_reaction s’active.",
+  "no_reaction_on": "allumée, mais ne consomme rien",
+  "no_reaction_off": "éteinte, mais consomme encore",
+  "warn_no_reaction": "Aucune réaction, la consommation ne change pas : {lamps}. La lampe est-elle défectueuse ou coupée à l’interrupteur mural ?",
+  "l_no_reaction": "Aucune réaction : {what} ({room})",
+  "power_add": "+ Capteur de vérification",
+  "power_with": "Vérifier avec",
+  "power_auto": "automatique : {sensor}",
+  "power_no_auto": "aucun capteur",
+  "power_none": "ne pas vérifier",
   "forget_percent": "Oublie d’éteindre (%)",
   "forget_percent_h": "Fréquence à laquelle quelqu’un quitte une pièce sans éteindre la lumière.",
   "forget_minutes": "Remarqué après environ (min)",
@@ -543,6 +554,7 @@
     "day": "En marche, il fait jour",
     "dark": "En marche, il fait nuit",
     "away": "Dehors",
-    "none": "aucune"
+    "none": "aucune",
+    "no_reaction": "Une lampe ne réagit pas"
   }
 }

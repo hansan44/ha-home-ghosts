@@ -189,6 +189,8 @@ nav button[aria-selected=true] { border-color: var(--accent); font-weight: 600; 
 .lamp span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .lamp .chance { padding: 4px 0 2px 28px; font-size: 13px; color: var(--muted); }
 .chance input { width: 100px; flex: none; }
+.chance > label { display: flex; gap: 10px; align-items: center; }
+.chance button { min-height: 30px; padding: 2px 10px; font-size: 13px; }
 .chance select { flex: 1; min-width: 0; min-height: 32px; padding: 3px 6px; font-size: 13px; }
 .person { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 14px; }
 .days { width: 100%; border-collapse: collapse; margin-bottom: 14px; table-layout: fixed; }

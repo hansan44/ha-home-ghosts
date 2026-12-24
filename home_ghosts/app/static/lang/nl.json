@@ -232,6 +232,17 @@
   "night_lights_from_all": "pas als iedereen slaapt",
   "night_lights_from_one_h": "Zodra de eerste persoon slaapt, letten ook degenen op die nog wakker zijn: wie een ruimte verlaat, doet het licht uit.",
   "night_lights_from_all_h": "Zolang nog niet iedereen slaapt, vergeet wie nog wakker is af en toe een licht. Pas als de laatste persoon naar bed gaat, gaat alles uit en wordt er de rest van de nacht niets meer vergeten. Wie van huis is, telt niet mee.",
+  "check_power": "Controleren of lampen reageren",
+  "check_power_h": "Voor lampen waarvan het apparaat ook het vermogen in watt meet: dat moet na het schakelen stijgen of dalen. Gebeurt er niets, dan wordt de opdracht herhaald. Helpt dat niet, dan verschijnt hier een melding en gaat binary_sensor.home_ghosts_no_reaction aan.",
+  "no_reaction_on": "aangezet, maar verbruikt niets",
+  "no_reaction_off": "uitgezet, maar verbruikt nog steeds",
+  "warn_no_reaction": "Geen reactie, het verbruik verandert niet bij het schakelen: {lamps}. Is de lamp defect of uitgezet met de wandschakelaar?",
+  "l_no_reaction": "Geen reactie: {what} ({room})",
+  "power_add": "+ Sensor voor controle",
+  "power_with": "Controleren met",
+  "power_auto": "automatisch: {sensor}",
+  "power_no_auto": "geen sensor",
+  "power_none": "niet controleren",
   "forget_percent": "Vergeet uit te doen (%)",
   "forget_percent_h": "Hoe vaak iemand een ruimte verlaat zonder het licht uit te doen.",
   "forget_minutes": "Opgemerkt na ongeveer (min)",
@@ -543,6 +554,7 @@
     "day": "Actief, het is licht",
     "dark": "Actief, het is donker",
     "away": "Weg",
-    "none": "geen"
+    "none": "geen",
+    "no_reaction": "Lamp reageert niet"
   }
 }

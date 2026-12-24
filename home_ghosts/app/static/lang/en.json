@@ -232,6 +232,17 @@
   "night_lights_from_all": "only when everybody is asleep",
   "night_lights_from_one_h": "Once the first person is asleep, those who are still up take care as well: whoever leaves a room switches off the light.",
   "night_lights_from_all_h": "While only some are asleep, those who are still up go on forgetting a light now and then. Not until the last person goes to bed is everything switched off, and nothing is forgotten for the rest of the night. People who are out do not count.",
+  "check_power": "Check whether lamps react",
+  "check_power_h": "For lamps whose device also measures power in watts: it has to rise or fall after switching. If nothing happens, the command is repeated. If that does not help, a message appears here and binary_sensor.home_ghosts_no_reaction goes on.",
+  "no_reaction_on": "switched on, but uses no power",
+  "no_reaction_off": "switched off, but still uses power",
+  "warn_no_reaction": "No reaction, the consumption does not change when switching: {lamps}. Is the lamp broken, or switched off at the wall?",
+  "l_no_reaction": "No reaction: {what} ({room})",
+  "power_add": "+ Sensor for checking",
+  "power_with": "Check with",
+  "power_auto": "automatic: {sensor}",
+  "power_no_auto": "no sensor",
+  "power_none": "do not check",
   "forget_percent": "Forgets to switch off (%)",
   "forget_percent_h": "How often someone leaves a room without switching off the light.",
   "forget_minutes": "Noticed after about (min)",
@@ -543,6 +554,7 @@
     "day": "Running, daylight",
     "dark": "Running, dark",
     "away": "Out",
-    "none": "none"
+    "none": "none",
+    "no_reaction": "Lamp does not react"
   }
 }

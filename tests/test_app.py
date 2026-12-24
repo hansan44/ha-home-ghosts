@@ -1,4 +1,5 @@
 """Server against a fake Home Assistant (needs aiohttp)."""
+import json
 import asyncio
 import os
 import sys
@@ -107,6 +108,29 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.app.config, config)
                 await self.stop()
         await self.launch()
+
+    async def test_lamp_that_does_not_react(self):
+        await self.configure()
+        self.ha.states["sensor.watt"] = {"entity_id": "sensor.watt", "state": "0.0", "attributes": {"device_class": "power", "unit_of_measurement": "W"}}
+        await self.ha.set("sensor.watt", "0.0")
+        await until(lambda: "sensor.watt" in self.app.ha.states)
+        config = json.loads(json.dumps(self.app.config))
+        for r in config["rooms"]:
+            r["lamps"][0]["power"] = "sensor.watt"
+        self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+        with mock.patch("power.WAIT", 0.5), mock.patch("power.DOUBT", 1):
+            await self.light_on()
+            lamp = next(e for e in ("light.stehlampe", "light.kueche") if self.ha.states[e]["state"] == "on")
+            await until(lambda: lamp in self.app.power.failed)
+            self.assertGreaterEqual(len([c for c in self.ha.calls if c[0] == lamp and c[1]]), 2)      # was told twice
+            self.assertEqual(self.app.live()["no_reaction"][lamp], True)
+            self.assertIn("no_reaction", [e["code"] for e in self.app.engine.log])
+        await until(lambda: self.ha.states.get("binary_sensor.home_ghosts_no_reaction", {}).get("state") == "on")
+        config = json.loads(json.dumps(self.app.config))
+        config["settings"]["check_power"] = False
+        self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+        await until(lambda: not self.app.power.failed)
+        await until(lambda: "binary_sensor.home_ghosts_no_reaction" not in self.ha.states)
 
     async def test_language(self):
         await self.configure()
