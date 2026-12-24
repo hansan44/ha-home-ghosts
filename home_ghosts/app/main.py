@@ -36,7 +36,7 @@ from scope import scoped
 from shutters import RealShutters, VirtualShutters, usable
 from speakers import RealSpeakers, playable
 from sun import elevation
-from switches import Switch, Zones
+from switches import Switch, Zones, sweep
 from texts import LANGUAGES, texts
 
 LOG = logging.getLogger("main")
@@ -319,6 +319,7 @@ class App:
 
     async def _ensure_helper(self):
         async with self.helper_lock:  # never create two of them
+            await sweep(self)
             for switch in self._missing():
                 await switch.find()
 
@@ -440,7 +441,7 @@ class App:
                 if self.ha.connected and self.registry_old and now - self.registry_old > 3:       # changes come in bunches
                     self.registry_old = None
                     self.spawn(self._read_registry())
-                if self.ha.connected and self._missing() and now > retry_helper:
+                if self.ha.connected and (self._missing() or self.state.get("unused_helpers")) and now > retry_helper:
                     retry_helper = now + HELPER_RETRY
                     self.spawn(self._retry_helper())
                 await self._broadcast({"type": "live", **self.live()})

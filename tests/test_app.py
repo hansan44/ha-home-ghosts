@@ -550,6 +550,30 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await until(lambda: not self.app.tasks)
         self.assertEqual([h["id"] for h in self.ha.helpers if "upstairs" in h["id"]], [])            # nothing is left over
 
+    async def test_zone_is_deleted_while_home_assistant_is_away(self):
+        await self.configure()
+        plain = json.loads(json.dumps(self.app.config))
+        put = lambda *zones: self.http.put("/api/config", json={"rev": self.app.rev, "config": {**plain, "zones": [{"id": z, "name": z} for z in zones]}})
+        self.assertEqual((await put("Up", "Down")).status, 200)
+        await until(lambda: len(self.ha.helpers) == 3 and not self.app.tasks)
+        await self.runner.cleanup()
+        await until(lambda: not self.app.ha.connected)
+        self.assertEqual((await put("Up")).status, 200)
+        self.assertEqual((await put("Up", "Down")).status, 200)            # it is back, with a switch of its own
+        self.assertEqual((await put("Down")).status, 200)
+        await self.stop()                                                  # not even a restart makes a difference
+        self.runner = await self.ha.start(PORT)
+        self.ha.helper_ready = False                                       # still starting
+        await self.launch()
+        await until(lambda: self.app.ha.connected)
+        await asyncio.sleep(0.3)
+        self.assertEqual(len(self.ha.helpers), 3)
+        self.ha.helper_ready = True
+        with mock.patch.object(app_module, "HELPER_RETRY", 0.5):
+            await until(lambda: [h["id"] for h in self.ha.helpers] == ["home_ghosts", "home_ghosts_down"] and self.app.zones.switches["Down"].helper, 20)
+        self.assertEqual((self.app.zones.switches["Down"].on, self.ha.states["input_boolean.home_ghosts_down"]["state"]), (True, "on"))
+        self.assertFalse(self.app.state["unused_helpers"])
+
     async def test_lost_command_is_repeated(self):
         await self.configure()
         self.ha.ignore = {"light.stehlampe": 1, "light.kueche": 1}

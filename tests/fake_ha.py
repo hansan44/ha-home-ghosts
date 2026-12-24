@@ -210,6 +210,7 @@ class FakeHA:
         return web.json_response(self.states[entity], status=201)
 
     async def start(self, port):
+        self.clients = {}         # nobody is connected any more if it has been stopped before
         app = web.Application()
         app.router.add_route("*", "/api/states/{entity}", self.rest)
         app.router.add_get("/api/websocket", self.websocket)

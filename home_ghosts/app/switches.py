@@ -87,9 +87,26 @@ class Switch:
         async with self.app.helper_lock:         # it may just be being created
             item = self.app.state.pop(self.key_helper, None)
             self.app.state.pop(self.key_on, None)
+            if item:
+                self.app.state.setdefault("unused_helpers", []).append(item)
             self.app.save_state()
-            if item and self.app.ha.connected:
-                await self.app.ha.call("input_boolean/delete", input_boolean_id=item)
+            await sweep(self.app)
+
+
+async def sweep(app):
+    """Deletes helpers nobody needs any more. If Home Assistant cannot be reached, they are left for the next time."""
+    unused = app.state.get("unused_helpers")
+    if not unused or not app.ha.connected:
+        return
+    known = {i["id"] for i in await app.ha.call("input_boolean/list")}
+    for item in list(unused):
+        if item in known:
+            try:
+                await app.ha.call("input_boolean/delete", input_boolean_id=item)
+            except CommandError as err:
+                LOG.warning("Helper %s cannot be deleted: %s", item, err)
+        unused.remove(item)
+        app.save_state()
 
 
 class Zones:
