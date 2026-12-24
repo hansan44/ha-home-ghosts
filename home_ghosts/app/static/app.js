@@ -557,6 +557,8 @@ function enabledRow(entity, lamp, update) {
   draw(false);
   return box;
 }
+/** A lamp as the server would complete it. */
+const newLamp = entity => ({ entity_id: entity, chance: 80, night: null, role: null, until: "23:00", flicker: true, enabled: null, power: null });
 const whyOut = e => live.out[e] && t("out_" + live.out[e]);
 /** Which sensor shows whether the lamp reacts; only for lamps that have one, or by hand. */
 function powerRow(entity, lamp) {
@@ -602,7 +604,7 @@ function lampRows(r, update) {
           other.lamps = other.lamps.filter(l => l.entity_id !== e.entity_id);
           roomNode(other.id).querySelector("small").textContent = tileInfo(other);
         }
-        r.lamps.push({ entity_id: e.entity_id, chance: 80, night: null, role: null, until: "23:00", flicker: true, enabled: null, power: null });
+        r.lamps.push(newLamp(e.entity_id));
       }
       update();
     } });

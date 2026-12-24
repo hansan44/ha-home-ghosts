@@ -211,6 +211,16 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
         await page.locator(".entity-hits button", has_text="input_boolean.brand_new").click(timeout=3000)
         await until(lambda: [i["entity"] for i in self.app.config["follow"]["rule"]["items"]] == ["input_boolean.brand_new"], 4)
 
+    async def test_role_of_a_lamp_that_has_just_been_taken_over(self):
+        page = await self.open()
+        await page.evaluate("importAreas([{ id: 'x', name: 'Office', lamps: [{ entity_id: 'light.schreibtisch' }] }])")
+        lamp = await page.evaluate("selected = C.rooms.at(-1).id; tab = 'room'; renderPanel(); ({ ...C.rooms.at(-1).lamps[0] })")
+        await until(lambda: self.app.config["rooms"][-1]["lamps"], 4)
+        self.assertEqual(self.app.config["rooms"][-1]["lamps"], [lamp])                     # the server had nothing to add
+        role = page.locator("select[aria-label^='Schreibtisch']").first
+        await role.select_option("ambient")
+        self.assertEqual(await page.locator(".lamp input[type=time]").input_value(), "23:00")
+
     async def rename(self, page, name):
         await page.evaluate("name => { C.rooms[0].name = name; changed(); }", name)
 
