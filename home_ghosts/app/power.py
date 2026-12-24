@@ -186,7 +186,7 @@ class PowerCheck:
 
     def _watch(self, now):
         """Lamps that the simulation has switched on and that have used power before."""
-        for entity in [e for e in self.app.lamps.owned if e in self.lamps and self.ha.on(e) and e not in self.open]:
+        for entity in [e for e in self.app.lamps.owned if e in self.lamps and self.ha.on(e) and e not in self.open and e not in self.app.flicker.next]:
             value = self.value(self.sensors(entity))
             if value is None or entity not in self.usual:
                 continue

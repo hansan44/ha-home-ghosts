@@ -5,7 +5,7 @@ backend with get(entity_id) -> True/False/None (None = unavailable) and
 set(entity_id, on). The same engine drives the real lamps and the preview.
 
 Rule kept throughout: a lamp is only switched while an awake person is in its room.
-Exceptions are night lights, which go on and off by themselves, and the end of the hours in which lamps may be on.
+Exceptions are lamps with a role of their own (night, ambient and television lights), which go on and off by themselves, and the end of the hours in which lamps may be on.
 """
 from __future__ import annotations
 
@@ -23,6 +23,15 @@ NORMAL, CLEAN, BED, BEDPREP, WAKE, NIGHT, NIGHT_RETURN, OUT = (
     "normal", "clean", "bed", "bedprep", "wake", "night", "night_return", "out")
 BATH = ("bathroom", "toilet")
 STAY_VISITING = 60            # percent; visitors go to another room there, instead of home
+
+
+ON_AFTER = {"night": (2, 20), "ambient": (5, 300), "tv": (10, 60)}        # seconds until a lamp with a role is switched
+OFF_AFTER = {"night": (5, 60), "ambient": (5, 300), "tv": (1, 8)}
+
+
+def _evening(clock):
+    """Seconds after noon; times in the morning belong to the evening before."""
+    return ((int(clock[:2]) * 60 + int(clock[3:]) - 720) % 1440 or 1440) * 60
 
 
 class Person:
@@ -44,6 +53,7 @@ class Person:
         self.trip_at = None
         self.back = 0.0           # when to come home
         self.in_bed = None        # room where the person spends the night, also during a trip to the toilet
+        self.tv = False           # watching television in the current room
         self.checked = set()      # rooms checked before going to bed or out
         self.visited = {}         # room -> last arrival
         self.own = self.area = frozenset()        # rooms of the zone of the person, and those they may enter besides
@@ -57,7 +67,8 @@ class Engine:
         self.seed = self.rng.random()
         self.pending = {}         # entity_id -> (time, on)
         self.forgotten = {}       # room_id -> time from which somebody comes to switch off
-        self.duty = set()         # night lights that are on because people are asleep
+        self.duty = set()         # lamps with a role that are on because of it
+        self.roles = {}           # lamp -> (room, night, ambient or tv, chance of normal use)
         self.occupied = frozenset()               # rooms with real people: ghosts neither enter them nor touch their lamps
         self.hands = set()        # lamps real people have switched on: left alone until they are off again
         self.got_up = {}          # room_id -> how often somebody got up tonight because of its light
@@ -88,9 +99,12 @@ class Engine:
         self.forgotten = {r: t for r, t in self.forgotten.items() if r in self.rooms}
         known = {lamp["entity_id"] for r in self.rooms.values() for lamp in r["lamps"]}
         self.pending = {e: v for e, v in self.pending.items() if e in known}
-        self.night_lights = {lamp["entity_id"]: (i, lamp["chance"]) for i, r in self.rooms.items() for lamp in r["lamps"] if lamp["night"] == "on"}
+        before, self.roles = self.roles, {lamp["entity_id"]: (i, lamp["role"] or "night", 0 if lamp["role"] else lamp["chance"]) for i, r in self.rooms.items() for lamp in r["lamps"] if lamp["role"] or lamp["night"] == "on"}
+        self.until = {lamp["entity_id"]: _evening(lamp["until"]) for r in self.rooms.values() for lamp in r["lamps"] if lamp["role"] == "ambient"}
+        self.screens = {room for room, role, _ in self.roles.values() if role == "tv"}
         self.beds = self._of_type("bedroom") | {c["bedroom"] for c in cfg["persons"]}
-        self.duty &= set(self.night_lights)
+        # Ambient and television lights that are on already: if it is not their time, they go off.
+        self.duty = {e for e in self.duty if e in self.roles} | {e for e, (_, role, _) in self.roles.items() if role != "night" and before.get(e, (0, 0))[1] != role and self.is_on(e)}
         self.shutters.update_config()
         self.music.update_config()
         old, self.people = self.people, {}
@@ -325,9 +339,9 @@ class Engine:
         return self.pending[entity][1] if entity in self.pending else self.lamps.get(entity)
 
     def _burning(self, room):
-        """Lamps that are on, apart from night lights on duty: those neither replace the light nor count as forgotten.
+        """Lamps that are on, apart from night lights on duty and lamps nobody switches: those neither replace the light nor count as forgotten.
         Lamps switched on by real people are none of our business either."""
-        return [l for l in self.rooms[room]["lamps"] if l["entity_id"] not in self.duty and l["entity_id"] not in self.hands and self.is_on(l["entity_id"])]
+        return [l for l in self.rooms[room]["lamps"] if not l["role"] and l["entity_id"] not in self.duty and l["entity_id"] not in self.hands and self.is_on(l["entity_id"])]
 
     def _lit(self, room):
         return bool(self._burning(room))
@@ -351,7 +365,7 @@ class Engine:
         return any(hours and (dark or inside) for dark, hours in (self.light[z] for z in self._zones_of(room))) and not self.shutters.shaded(room)
 
     def _switch_on(self, room, now, person):
-        lamps = [l for l in self.rooms[room]["lamps"] if room not in self.occupied and l["chance"] and l["entity_id"] not in self.duty and l["entity_id"] not in self.hands and self.lamps.get(l["entity_id"]) is not None]
+        lamps = [l for l in self.rooms[room]["lamps"] if room not in self.occupied and l["chance"] and not l["role"] and l["entity_id"] not in self.duty and l["entity_id"] not in self.hands and self.lamps.get(l["entity_id"]) is not None]
         if not lamps:
             return now
         chosen = [l for l in lamps if self.rng.random() * 100 < l["chance"]]
@@ -401,8 +415,8 @@ class Engine:
                 if p.until > now:
                     break
                 self._advance(p, now)
-        if self.night_lights:
-            self._switch_night_lights(now)
+        if self.roles:
+            self._switch_roles(now)
         for room in self.rooms:
             if not self._lit(room) or room in self.occupied:
                 self.forgotten.pop(room, None)
@@ -415,27 +429,38 @@ class Engine:
         self._flush(now)
         self.music.step(now)
 
-    def _switch_night_lights(self, now):
-        """Night lights are on while somebody is in bed, in bedrooms only for those who sleep there."""
+    def _due(self, entity, room, role, now, asleep):
+        """Night lights are on while somebody is in bed, in bedrooms only for those who sleep there. Ambient ones from dusk
+        until a set time, whoever is at home. Those of the television while somebody watches."""
+        if role == "ambient":
+            return (now + self.tz_offset - 43200) % 86400 < self.until[entity] and any(all(self.light[z]) for z in self._zones_of(room)) and not self.shutters.shaded(room)
+        if not self._needs_light(room):
+            return False
+        if role == "tv":
+            return any(p.tv and p.room == room and p.mode == "stay" for p in self.people.values())
+        return room in asleep if room in self.beds else any(p.in_bed for p in self._users(room))
+
+    def _switch_roles(self, now):
         asleep = {p.in_bed for p in self.people.values() if p.in_bed}
-        due = {e for e, (room, _) in self.night_lights.items() if (room in asleep if room in self.beds else any(p.in_bed for p in self._users(room))) and self._needs_light(room)}
+        self.tz_offset = datetime.fromtimestamp(now, self.tz).utcoffset().total_seconds() if self.until else 0
+        due = {e for e, (room, role, _) in self.roles.items() if self._due(e, room, role, now, asleep)}
         rooms = {}
         for entity in sorted(self.duty ^ due):
-            room, chance = self.night_lights[entity]
+            room, role, chance = self.roles[entity]
             if room in self.occupied or entity in self.hands:
                 continue
             if entity in self.duty:
                 self.duty.discard(entity)
                 if self.is_on(entity) and not (chance and self._awake_in(room) and self._needs_light(room)):    # else it is an ordinary lamp again
-                    self.pending[entity] = (now + self.rng.uniform(5, 60), False)
-                    rooms[room] = "night_off"
+                    self.pending[entity] = (now + self.rng.uniform(*OFF_AFTER[role]), False)
+                    rooms[room, role] = role + "_off"
             elif self.lamps.get(entity) is not None:
                 on = self.is_on(entity)
                 self.duty.add(entity)
                 if not on:
-                    self.pending[entity] = (now + self.rng.uniform(2, 20), True)
-                    rooms[room] = "night_on"
-        for room, code in rooms.items():
+                    self.pending[entity] = (now + self.rng.uniform(*ON_AFTER[role]), True)
+                    rooms[room, role] = role + "_on"
+        for (room, _), code in rooms.items():
             self._note(now, code, None, room)
 
     def _left_on(self, p, now):
@@ -663,7 +688,7 @@ class Engine:
             p.until = now + self.rng.uniform(20, 120)
             return
         p.room, p.kind = p.path.pop(0), None
-        p.mode = "stay"
+        p.mode, p.tv = "stay", False
         p.transit = bool(p.path)
         if not p.transit:
             self._arrive(p, now)
@@ -705,6 +730,8 @@ class Engine:
             p.until = now + self.rng.uniform(2, 5) * MIN
         else:
             p.until = now + max(10, self._dwell(room, now, p.kind))
+            if room in self.screens and not p.tv and p.kind not in BATH and p.purpose == NORMAL:
+                p.tv = any(o.tv and o.room == room for o in self._awake_in(room, but=p)) or self.rng.random() * 100 < self.settings["tv_percent"]
             change = self._next_change(p, now)
             if change:            # nobody starts a long evening right before bedtime
                 p.until = min(p.until, change + self.rng.uniform(0, 8) * MIN)
@@ -721,7 +748,7 @@ class Engine:
                 p.until = self._switch_off(room, now, p, keep=night) + 1      # awake until the last lamp is off
                 return
         self._note(now, "sleep", p, room)
-        p.mode, p.in_bed = "sleep", room
+        p.mode, p.in_bed, p.tv = "sleep", room, False
         wake = self._next_wake(p, now)
         p.trip_at = None
         if not p.tripped and self.rng.random() * 100 < self.settings["night_trip_percent"] and wake - now > 3 * 3600:
@@ -770,7 +797,7 @@ class Engine:
     def snapshot(self):
         return {
             "now": self.now, "dark": self.dark, "hours": any(hours for _, hours in self.light.values()),
-            "people": [{"id": p.id, "room": p.room, "kind": p.kind, "sleep": p.mode == "sleep", "out": p.mode == "out", "until": p.until}
+            "people": [{"id": p.id, "room": p.room, "kind": p.kind, "sleep": p.mode == "sleep", "out": p.mode == "out", "tv": p.tv, "until": p.until}
                        for p in self.people.values()],
             "forgotten": [r for r in self.forgotten if self._lit(r)],
             "log": list(self.log)[-60:],

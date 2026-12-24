@@ -558,7 +558,7 @@ function lampRows(r, update) {
           other.lamps = other.lamps.filter(l => l.entity_id !== e.entity_id);
           roomNode(other.id).querySelector("small").textContent = tileInfo(other);
         }
-        r.lamps.push({ entity_id: e.entity_id, chance: 80, night: null, enabled: null, power: null });
+        r.lamps.push({ entity_id: e.entity_id, chance: 80, night: null, role: null, until: "23:00", flicker: true, enabled: null, power: null });
       }
       update();
     } });
@@ -568,15 +568,25 @@ function lampRows(r, update) {
       const out = el("span", { textContent: share() });
       const slider = el("input", { type: "range", min: lamp.night === "on" ? 0 : 5, max: 100, step: 5, value: lamp.chance,
         oninput: ev => { lamp.chance = +ev.target.value; out.textContent = share(); changed(); } });
-      const night = select(["", "on", "may"].map(k => [k, t("night_" + (k || "no"))]), lamp.night ?? "", v => {
-        lamp.night = v || null;
+      const use = el("label", { className: "chance" }, slider, out), more = el("div");
+      const extra = () => {                     // what belongs to the role
+        use.hidden = !!lamp.role;
+        more.replaceChildren(...(lamp.role === "ambient" ? [el("label", { className: "chance" }, t("ambient_until"), el("input", { type: "time", value: lamp.until, onchange: ev => { if (ev.target.value) { lamp.until = ev.target.value; changed(); } else ev.target.value = lamp.until; } }))]
+          : lamp.role !== "tv" ? [] : e.dim ? [el("label", { className: "chance" }, el("input", { type: "checkbox", checked: lamp.flicker, onchange: ev => { lamp.flicker = ev.target.checked; changed(); } }), t("tv_flicker"))]
+            : [el("p", { className: "hint chance", textContent: t("tv_no_dim") })]));
+      };
+      const night = select([["", t("role_no")], ["on", t("night_on")], ["may", t("night_may")], ["ambient", t("role_ambient")], ["tv", t("role_tv")]], lamp.role ?? lamp.night ?? "", v => {
+        lamp.role = v === "ambient" || v === "tv" ? v : null;
+        lamp.night = lamp.role ? null : v || null;
         slider.min = v === "on" ? 0 : 5;
+        extra();
         lamp.chance = +slider.value;            // the slider has corrected it
         out.textContent = share();
         changed();
       });
-      night.setAttribute("aria-label", `${e.name}: ${t("night_use")}`);
-      row.append(el("label", { className: "chance" }, slider, out), el("label", { className: "chance" }, t("night_use"), night), enabledRow(e, lamp, update), powerRow(e, lamp));
+      night.setAttribute("aria-label", `${e.name}: ${t("lamp_role")}`);
+      extra();
+      row.append(use, el("label", { className: "chance" }, t("lamp_role"), night), more, enabledRow(e, lamp, update), powerRow(e, lamp));
     }
     return row;
   });
@@ -970,7 +980,7 @@ function labelSetting() {
 }
 function settingsPanel() {
   const s = C.settings, f = (key, min, max) => field(t(key), number(s, key, min, max), t(key + "_h"));
-  return [...moduleSwitches(), ...followSettings(), ...zoneSettings(), ...presenceSettings(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), ...nightSettings(), ...labelSetting(), ...lightRules(C), f("sun_elevation", -18, 20), ...checkSettings(),
+  return [...moduleSwitches(), ...followSettings(), ...zoneSettings(), ...presenceSettings(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), ...nightSettings(), ...labelSetting(), ...lightRules(C), f("sun_elevation", -18, 20), ...(C.rooms.some(r => r.lamps.some(l => l.role === "tv")) ? [f("tv_percent", 0, 100), f("tv_flicker_seconds", 1, 60)] : []), ...checkSettings(),
     ...shutterSettings(), ...musicSettings(), ...lookSettings(), ...entitySettings(), ...automationSettings()];
 }
 

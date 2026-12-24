@@ -320,6 +320,25 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         covers.check(time.time() + 1000)
         self.assertEqual(self.moved(), [])
 
+    async def test_television_light_flickers(self):
+        await self.configure()
+        self.ha.states["light.stehlampe"]["attributes"].update(supported_color_modes=["color_temp", "xy"])
+        await self.ha.set("light.stehlampe", "off")
+        config = json.loads(json.dumps(self.app.config))
+        config["rooms"][0]["lamps"][0]["role"] = "tv"
+        config["settings"].update(tv_percent=100, tv_flicker_seconds=1)
+        self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+        with mock.patch("random.Random.uniform", lambda s, a, b: a), mock.patch("engine.Engine._choose", lambda s, p, now: "a"), mock.patch("engine.ON_AFTER", {"tv": (0, 0)}):
+            await self.ha.set("input_boolean.home_ghosts", "on")
+            await until(lambda: self.lamp("light.stehlampe") == "on" and len(self.ha.dimmed) > 2, 100)
+        self.assertEqual({e for e, _ in self.ha.dimmed}, {"light.stehlampe"})
+        self.assertGreater(len({d["brightness_pct"] for _, d in self.ha.dimmed}), 1)
+        self.assertTrue(all(35 <= d["brightness_pct"] <= 75 and len(d["hs_color"]) == 2 for _, d in self.ha.dimmed))
+        await self.ha.set("input_boolean.home_ghosts", "off")
+        await until(lambda: self.lamp("light.stehlampe") == "off" and not self.app.flicker.next)
+        boot = await (await self.http.get("/api/bootstrap")).json()
+        self.assertEqual({e["entity_id"]: e["dim"] for e in boot["entities"] if e["entity_id"] in ("light.stehlampe", "light.kueche")}, {"light.stehlampe": True, "light.kueche": False})
+
     async def test_lost_command_is_repeated(self):
         await self.configure()
         self.ha.ignore = {"light.stehlampe": 1, "light.kueche": 1}

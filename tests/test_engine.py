@@ -224,6 +224,68 @@ class NightTest(unittest.TestCase):
         self.assertGreater(self.burning(stray=2 * 3600, night_lights_off=False)["burning"], 3600)
 
 
+class RoleTest(unittest.TestCase):
+    """Lamps that nobody switches."""
+    def lamp(self, cfg, room, number, **more):
+        next(r for r in cfg["rooms"] if r["id"] == room)["lamps"][number].update(more)
+
+    def test_ambient_light_is_on_from_dusk_until_a_time(self):
+        cfg = flat(2)
+        for p in cfg["persons"]:                                   # everybody is out in the evening
+            p.update(out=True, out_days=list(range(7)), out_from=["15:30"] * 7, out_to=["23:50"] * 7, jitter=0)
+        self.lamp(cfg, "hall", 0, role="ambient", until="22:00")
+        self.lamp(cfg, "office", 0, role="ambient", until="00:30")
+        on = {"light.hall_0": set(), "light.office_0": set()}
+
+        def each(e, lamps, now):
+            at = datetime.fromtimestamp(now, TZ)
+            for lamp in on:
+                if lamps[lamp]:
+                    on[lamp].add(at.hour * 60 + at.minute)
+        run(cfg, days=3, each=each)
+        evening = on["light.hall_0"]
+        self.assertTrue(evening >= set(range(17 * 60, 22 * 60)) and max(evening) <= 22 * 60 + 5 and min(evening) >= 16 * 60, (min(evening), max(evening)))
+        late = on["light.office_0"]
+        self.assertTrue({23 * 60 + 59, 0, 29} <= late and not late & set(range(36, 15 * 60)))
+
+    def test_ambient_light_does_not_replace_other_lamps(self):
+        cfg = flat(2)
+        self.lamp(cfg, "living", 0, role="ambient", until="23:00")
+        e, lamps = run(cfg, days=2)
+        self.assertTrue(any(on and x == "light.living_1" for _, x, on in lamps.events))
+        self.assertLessEqual(sum(x == "light.living_0" for _, x, _ in lamps.events), 6)
+
+    def test_ambient_light_that_was_left_on(self):
+        cfg = flat(1)
+        self.lamp(cfg, "office", 0, role="ambient", until="18:00")
+        _, lamps = run(cfg, days=0.05, start=(2026, 12, 10, 20), prepare=lambda lamps: lamps.update({"light.office_0": True}))
+        self.assertFalse(lamps["light.office_0"])
+
+    def test_television(self):
+        cfg, seen = flat(2, tv_percent=60), {"on": 0, "watching": 0, "wrong": 0, "someone": 0}
+        self.lamp(cfg, "living", 1, role="tv")
+        last = {"at": 0}
+
+        def each(e, lamps, now):
+            here = [p for p in e.people.values() if p.room == "living" and p.mode == "stay" and not p.transit]
+            watching = any(p.tv for p in here) and e._needs_light("living")
+            if watching != last.get("watching"):
+                last.update(watching=watching, at=now)
+            seen["on"] += bool(lamps["light.living_1"])
+            seen["someone"] += bool(here) and e.dark
+            seen["watching"] += watching
+            seen["wrong"] += lamps["light.living_1"] != watching and now - last["at"] > 65
+            self.assertFalse(any(p.tv for p in e.people.values() if p.room != "living"))
+        run(cfg, days=4, each=each)
+        self.assertGreater(seen["on"], 3600)
+        self.assertEqual(seen["wrong"], 0)
+        self.assertLess(seen["watching"], seen["someone"])
+
+    def test_roles_are_cleaned(self):
+        lamps = normalize({"rooms": [{"id": "a", "type": "living", "lamps": [{"entity_id": "light.a", "role": "ambient", "night": "on", "until": "25:00"}, {"entity_id": "light.b", "role": "x", "flicker": False}]}]})["rooms"][0]["lamps"]
+        self.assertEqual([(l["role"], l["night"], l["until"], l["flicker"], l["chance"]) for l in lamps], [("ambient", None, "23:00", True, 80), (None, None, "23:00", False, 80)])
+
+
 class EngineTest(unittest.TestCase):
     def test_only_switches_with_person_present(self):
         for seed in range(4):

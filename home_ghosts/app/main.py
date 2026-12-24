@@ -19,6 +19,7 @@ from areas import finder, lamp_likeness
 from darkness import Darkness
 from engine import Engine
 from entities import Entities
+from flicker import Flicker, dimmable
 from follow import Follow
 from guard import Guard
 from ha import CommandError, HomeAssistant
@@ -162,7 +163,7 @@ class App:
         self.guard = None
         self.ha = HomeAssistant(url, token, self.ha_ready, self.ha_state, lambda *event: self.guard.triggered(*event), self.ha_event)
         self.lamps, self.covers, self.speakers = RealLamps(self), RealShutters(self), RealSpeakers(self)
-        self.guard = Guard(self)
+        self.guard, self.flicker = Guard(self), Flicker(self)
         self.power = PowerCheck(self)
         self.ready, self.presence, self.darkness = Ready(self), Presence(self), Darkness(self)
         self.entities = Entities(self, url, token)
@@ -372,7 +373,7 @@ class App:
             result.append({
                 "entity_id": eid, "name": attrs.get("friendly_name") or eid,
                 "area_id": area_of(eid),
-                "group": bool(attrs.get("entity_id") or attrs.get("is_hue_group")), "lamp": lamp_likeness(eid, state, entry, devices.get(entry.get("device_id"))),
+                "group": bool(attrs.get("entity_id") or attrs.get("is_hue_group")), "lamp": lamp_likeness(eid, state, entry, devices.get(entry.get("device_id"))), "dim": dimmable(eid, state),
             })
         if any(is_power(s) for s in self.ha.states.values()):
             for e in result:
@@ -442,6 +443,7 @@ class App:
         self.presence.check(now)
         self.darkness.now = now
         self.guard.check(now)
+        self.flicker.check(now)
         self._begin()
         if self.livetest.busy:
             return

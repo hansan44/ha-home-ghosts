@@ -32,6 +32,7 @@ class FakeHA:
             "friendly_name": n, "supported_features": f, "volume_level": .5, **({"shuffle": False} if f & 32768 else {"source_list": ["Tuner", "AUX"]})}} for e, n, _, f in SPEAKERS})
         self.slow = 0             # seconds until a speaker is heard
         self.fired = []           # events the app has fired
+        self.dimmed = []          # (lamp, brightness and colour)
         self.told = []            # (script, variables)
         self.played = []          # everything speakers were told
         self.helpers, self.clients, self.calls = [], {}, []
@@ -149,6 +150,9 @@ class FakeHA:
             await self.event(m["event_type"], **m["event_data"])
         elif kind == "call_service" and m["domain"] == "script":
             self.told.append((m["target"]["entity_id"], m["service_data"]["variables"]))
+        elif kind == "call_service" and m["domain"] == "light":
+            self.dimmed.append((m["target"]["entity_id"], m["service_data"]))
+            await self.set(m["target"]["entity_id"], "on")
         elif kind == "call_service" and m["service"] == "stop_cover":
             self.calls.append((m["target"]["entity_id"], "stop"))
             await self.set(m["target"]["entity_id"], "open")

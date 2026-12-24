@@ -33,7 +33,7 @@ h1 { font-size: 18px; margin: 0; white-space: nowrap; }
 h2 { font-size: 16px; margin: 0 0 10px; }
 h3 { font-size: 14px; margin: 20px 0 6px; }
 #status-line { flex: 1; margin: 0; color: var(--muted); font-size: 14px; }
-.switch[hidden] { display: none; }
+.switch[hidden], .lamp [hidden] { display: none; }
 .switch { display: flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 600; }
 .switch input { position: absolute; opacity: 0; }
 .switch i { width: 46px; height: 26px; border-radius: 13px; background: var(--line); position: relative; transition: background .15s; }
@@ -192,6 +192,7 @@ nav button[aria-selected=true] { border-color: var(--accent); font-weight: 600; 
 .lamp span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .lamp.absent > label { opacity: .55; }
 .chance .picker { margin: 0; }
+.lamp .chance input[type=time] { min-width: 124px; }
 .lamp .copy .field { display: block; }
 .lamp .copy .label { display: block; }
 .lamp .chance { padding: 4px 0 2px 28px; font-size: 13px; color: var(--muted); }

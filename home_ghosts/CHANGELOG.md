@@ -11,6 +11,7 @@
 - **Darkness by a sensor** instead of the position of the sun, e.g. a light sensor with a threshold, and **hours for lamps** for each weekday, outside of which all of them stay off. For the whole home, or different ones for a zone
 - **Shutters wait for open doors and windows**: choose their contacts in the panel of the room. A tilted window can allow part of the way. A shutter can also be left to your own automation, which is told by an event, a helper or a script what is wanted
 - Shutters close at the earliest at a time set for each weekday, and on request only after it has been dark for some minutes
+- **Evening light and television light**, two new roles for a lamp next to the night light. The first is on every evening until a set time, whether somebody is there or not. The second is on while somebody watches TV in the room, and flickers a little if the lamp can be dimmed
 
 ## 0.20.1
 

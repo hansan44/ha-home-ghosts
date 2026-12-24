@@ -194,6 +194,8 @@ SETTINGS = {  # key: (default, min, max)
     "night_trip_percent": (25, 0, 100),
     "sun_elevation": (0, -18, 20),
     "presence_hold": (5, 0, 240),             # minutes a room still counts as occupied after its sensors went off
+    "tv_percent": (75, 0, 100),               # how often somebody who stays in a room with a television lamp watches
+    "tv_flicker_seconds": (4, 1, 60),         # average time until the lamp changes a little
     "min_power": (1, 0.1, 100),               # watts; a relay without a lamp may need a little itself
     "power_wait": (45, 10, 3600),             # seconds until a lamp without consumption is reported at the earliest
     "shutter_sun": (-3, -18, 20),
@@ -224,6 +226,7 @@ FLAGS = {
     "publish_entities": True,     # sensors in Home Assistant
 }
 NIGHT_USES = ("on", "may")    # while people are asleep a lamp can be on as a night light, or may at least be left on
+ROLES = ("ambient", "tv")     # lamps that nobody switches: on from dusk until a set time, or while somebody watches television
 CLOCKS = {"music_quiet_from": "22:00", "music_quiet_to": "07:00"}        # no music in between
 CHOICES = {                                  # the first one is the default
     "color_source": ("own", "custom", "ha"),    # colours of the app: its own, a chosen one, those of the Home Assistant user
@@ -508,9 +511,11 @@ def normalize(raw):
             eid = lamp.get("entity_id")
             if _match(_ENTITY, eid) and eid not in used and not door:  # a lamp belongs to one room only
                 used.add(eid)
-                night = lamp["night"] if lamp.get("night") in NIGHT_USES else None
+                role = lamp["role"] if lamp.get("role") in ROLES else None
+                night = lamp["night"] if lamp.get("night") in NIGHT_USES and not role else None
                 # 0 is for night lights that have no other use.
                 lamps.append({"entity_id": eid, "chance": round(_num(lamp.get("chance"), 80, 0 if night == "on" else 1, 100)), "night": night,
+                              "role": role, "until": lamp["until"] if _match(_TIME, lamp.get("until")) else "23:00", "flicker": lamp.get("flicker") is not False,
                               "enabled": lamp["enabled"] if _match(_ANY_ENTITY, lamp.get("enabled")) or lamp.get("enabled") == "off" else None,        # takes part while this entity is on; None: always
                               "power": _sensors(lamp.get("power"))})
         covers = []

@@ -112,9 +112,11 @@ const acting = new Map();                  // person -> { place, act }, so nobod
 function activity(p, r) {
   if (p.sleep) return "sleep";
   if (p.out) return "away";
+  if (p.tv) return "tv";
   const type = hasType(r, p.kind) ? p.kind : r.type, place = `${r.id} ${type}`;
   if (acting.get(p.id)?.place !== place) {
-    const choice = ACTIVITIES[type]?.(hourOf(live.sim.now)) ?? ["idle"];
+    const all = ACTIVITIES[type]?.(hourOf(live.sim.now)) ?? ["idle"], others = all.filter(a => a !== "tv");
+    const choice = others.length && r.lamps.some(l => l.role === "tv") ? others : all;        // else the lamp would show it
     acting.set(p.id, { place, act: choice[Math.floor(Math.random() * choice.length)] });
   }
   // Music makes some of them dance, unless they are busy with something that cannot wait.

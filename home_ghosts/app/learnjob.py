@@ -91,6 +91,8 @@ class LearnJob:
         if zone:                  # looks at this zone as if there were nothing else
             config = {**scoped(config, {zone}), "zones": []}
         config = {**config, "rules": {}, "zones": [{**z, "rules": {}} for z in config["zones"]]}           # real life knows no hours for lamps, and of the past only the sun is known
+        # Ambient lights say nothing about people; one of the television says as much as any other.
+        config = {**config, "rooms": [{**r, "lamps": [{**l, "role": None} for l in r["lamps"] if l["role"] != "ambient"]} for r in config["rooms"]]}
         lamps, switch = [l["entity_id"] for r in config["rooms"] for l in r["lamps"]], app.zones.switches[zone].helper if zone else None
         entities = sorted({*lamps, *people.values(), *([app.helper] if app.helper else []), *([switch] if switch else [])})
         begin = datetime.combine(start, time(), app.tz)
