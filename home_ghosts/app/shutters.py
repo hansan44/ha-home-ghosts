@@ -352,8 +352,9 @@ class RealShutters:
         position = state.get("attributes", {}).get("current_position")
         if state["state"] == "closed":
             return CLOSED
-        # Anything but "closed" lets light through, whatever the position says.
-        return min(CLOSED - 1, max(OPEN, 100 - round(position))) if isinstance(position, (int, float)) else OPEN
+        at = min(CLOSED - 1, max(OPEN, 100 - round(position))) if isinstance(position, (int, float)) else OPEN
+        # Many stay at a few percent and say "open". It is a gap only if it is still moving, or if we wanted one.
+        return CLOSED if at >= CLOSED - CLOSE_ENOUGH and state["state"] == "open" and self.last.get(entity, CLOSED) in (OPEN, CLOSED) else at
 
     def moving(self):
         """entity -> 1: going down, -1: going up."""

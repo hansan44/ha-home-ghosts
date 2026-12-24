@@ -330,6 +330,27 @@ class StopTest(unittest.TestCase):
         self.wait(100)
         self.assertEqual(self.stops(), [0, 3, 6])
 
+    def test_almost_closed_is_closed(self):
+        """Many shutters stay at 1 to 5 percent and say "open"."""
+        told = []
+        self.real.app.problems.once = lambda *a: told.append(a)
+        for position in (1, 5):
+            self.now = 1000.0
+            self.set("open", current_position=100)
+            self.real.set(self.COVER, 100)
+            self.set("closing", current_position=position)
+            self.assertLess(self.real.get(self.COVER), 100)
+            self.set("open", current_position=position)
+            self.assertEqual(self.real.get(self.COVER), 100)
+            self.wait(400)
+            self.assertEqual((told, self.real.wanted), ([], {}))
+        self.set("open", current_position=6)
+        self.assertEqual(self.real.get(self.COVER), 94)
+        self.set("open", current_position=100, supported_features=15)
+        self.real.set(self.COVER, 95)                # a gap that is wanted
+        self.set("open", current_position=5, supported_features=15)
+        self.assertEqual(self.real.get(self.COVER), 95)
+
     def test_opening_and_closed_doors(self):
         self.set("closed")
         self.real.set(self.COVER, 0)
