@@ -199,7 +199,7 @@ The sensor is found by itself, by the device or by the name. In the panel of the
 | `does_not_switch` | Unavailable, or not on after 25 seconds |
 | `not_measurable` | On; there is no power sensor, or it is too slow. Not a problem |
 
-The result is also in `binary_sensor.home_ghosts_lamp_check` (attributes `results`, `names` and `checked`). **Check automatically when switched on** runs it every time Ghost or a zone is switched on. An automation or a dashboard starts it with an event, for one zone with its name in the data:
+The result is also in `binary_sensor.home_ghosts_lamp_check` (attributes `results`, `names` and `checked`). **Check automatically when switched on** runs it every time Ghost or a zone is switched on. While people at home pause the simulation, it waits until they have left. An automation or a dashboard starts it with an event, for one zone with its name in the data:
 
 ```yaml
 actions:
@@ -459,7 +459,7 @@ Der Sensor wird von selbst gefunden, über das Gerät oder den Namen. Im Raum-Pa
 | `does_not_switch` | Nicht verfügbar oder nach 25 Sekunden nicht an |
 | `not_measurable` | An; es gibt keinen Leistungssensor, oder er ist zu langsam. Kein Problem |
 
-Das Ergebnis steht auch in `binary_sensor.home_ghosts_lamp_check` (Attribute `results`, `names` und `checked`). **Beim Einschalten automatisch testen** startet ihn jedes Mal, wenn Ghost oder eine Zone eingeschaltet wird. Eine Automation oder ein Dashboard startet ihn mit dem Ereignis `home_ghosts_check_lamps`, für eine einzelne Zone mit `zone: <Name>` in den Daten (Beispiel im englischen Teil).
+Das Ergebnis steht auch in `binary_sensor.home_ghosts_lamp_check` (Attribute `results`, `names` und `checked`). **Beim Einschalten automatisch testen** startet ihn jedes Mal, wenn Ghost oder eine Zone eingeschaltet wird. Solange Personen zu Hause die Simulation pausieren, wartet er, bis sie weg sind. Eine Automation oder ein Dashboard startet ihn mit dem Ereignis `home_ghosts_check_lamps`, für eine einzelne Zone mit `zone: <Name>` in den Daten (Beispiel im englischen Teil).
 
 ## Meldungen
 

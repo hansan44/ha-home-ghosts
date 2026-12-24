@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.23.2
+
+More bug fixes:
+
+- **Nothing you change gets lost**: neither when you leave the page right after it, nor while the page is loading again after a short interruption. After a conflict with another browser the page goes on saving
+- A change in Home Assistant during the connection is no longer overwritten by an older state
+- **Lamps switched on by hand** are recognised from the first time on. One that went off while the app was away no longer counts as in use, which kept the room dark
+- **Check automatically when switched on** no longer switches real lamps while people at home pause the simulation, nor when a zone is created while it is running
+- **Shutters** that stay open 1 to 5 percent count as closed: no wrong message that they do not move, and their room counts as covered
+- The power sensor of another device is no longer taken for that of a lamp because of a similar name. If a sensor is no longer found by itself, choose it in the panel of the room
+- **Automations**: a trigger such as air pressure or an espresso machine is no longer taken for a wall switch. One that you switch on by hand while it is paused stays on, also after a restart of the app. A single automation the app cannot read no longer prevents the others from being paused
+- Two lamps with the same name each get their own switch for *not always there*
+
 ## 0.23.1
 
 Bug fixes:
