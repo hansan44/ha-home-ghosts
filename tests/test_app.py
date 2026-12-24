@@ -12,6 +12,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "home_ghosts", "app")]
 import main as app_module  # noqa: E402
+from aiohttp import web  # noqa: E402
 from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 from fake_ha import FakeHA  # noqa: E402
 from model import normalize  # noqa: E402
@@ -464,6 +465,35 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         self.ha.ignore = {"light.stehlampe": 1, "light.kueche": 1}
         await self.light_on()
         self.assertGreaterEqual(len([c for c in self.ha.calls if c[1] and c[0].startswith("light.")]), 2)
+
+    async def test_connection_is_closed_while_logging_in(self):
+        """Home Assistant is shutting down, or something unforeseen happens: try again, never give up."""
+        await self.configure()
+        real, tried = FakeHA.websocket, []
+
+        async def closing(ha, request):
+            tried.append(1)
+            if len(tried) > 2:
+                return await real(ha, request)
+            ws = web.WebSocketResponse()
+            await ws.prepare(request)
+            if len(tried) == 2:
+                await ws.send_json({"type": "auth_required"})
+                await ws.receive_json()
+            await ws.close()
+            return ws
+        await self.stop()
+        await self.runner.cleanup()
+        wait = asyncio.sleep
+        with mock.patch.object(FakeHA, "websocket", closing), mock.patch("ha.asyncio.sleep", lambda s: wait(min(s, 0.1))):
+            self.runner = await self.ha.start(PORT)
+            await self.launch()
+            await until(lambda: self.app.ha.connected)
+            with mock.patch.object(self.app.ha, "_event", side_effect=RuntimeError("unforeseen")), self.assertLogs("ha", "ERROR"):
+                await self.ha.set("sensor.x", "1")
+                await until(lambda: len(tried) == 4)
+            await until(lambda: self.app.ha.connected)
+        self.assertFalse(self.tasks[0].done())
 
     async def test_new_installation_takes_over_the_helper(self):
         await self.configure()

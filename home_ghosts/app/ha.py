@@ -40,6 +40,8 @@ class HomeAssistant:
                         await self._serve(ws)
             except (aiohttp.ClientError, OSError, asyncio.TimeoutError, ConnectionError) as err:
                 LOG.warning("Home Assistant connection failed: %s", err or type(err).__name__)
+            except Exception:  # whatever it is: without this loop nothing works any more
+                LOG.exception("Unexpected error, connecting again")
             finally:
                 self._drop()
             LOG.info("Reconnecting in %s s", delay)
@@ -47,9 +49,12 @@ class HomeAssistant:
             delay = min(delay * 2, 60)
 
     async def _authenticate(self, ws):
-        await ws.receive_json(timeout=15)
-        await ws.send_json({"type": "auth", "access_token": self.token})
-        reply = await ws.receive_json(timeout=15)
+        try:
+            await ws.receive_json(timeout=15)
+            await ws.send_json({"type": "auth", "access_token": self.token})
+            reply = await ws.receive_json(timeout=15)
+        except TypeError:         # what aiohttp raises when anything but text arrives
+            raise ConnectionError("closed while logging in") from None
         if reply.get("type") != "auth_ok":
             raise ConnectionError(f"authentication rejected: {reply.get('message')}")
 
