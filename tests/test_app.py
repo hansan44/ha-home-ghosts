@@ -1028,6 +1028,20 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await self.http.post("/api/switch", json={"on": False})
             await until(lambda: state("timer") == "on" and not self.app.guard.paused)
 
+    async def test_paused_automation_is_switched_on_by_hand_after_a_restart(self):
+        await self.configure()
+        await self.ha.set("automation.x", "on")
+        config = {**json.loads(json.dumps(self.app.config)), "automations": {"automation.x": "always"}}
+        self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+        await self.ha.set("input_boolean.home_ghosts", "on")
+        await until(lambda: self.lamp("automation.x") == "off")
+        await self.stop()
+        await self.launch()
+        await until(lambda: self.app.guard.running and self.app.guard.ready)
+        await self.ha.set("automation.x", "on", user="anna")
+        await asyncio.sleep(1.5)
+        self.assertEqual((self.lamp("automation.x"), self.app.guard.exempt, self.app.guard.paused), ("on", {"automation.x"}, set()))
+
     async def test_lamp_that_does_not_say_who_switched_it(self):
         await self.ha.set("automation.zone", "on")
         await self.ha.set("automation.other", "on")

@@ -127,6 +127,10 @@ class Guard:
             LOG.warning("Switching %s %s failed: %s", automation, "on" if on else "off", err or type(err).__name__)
             return False
 
+    def look(self):
+        """Which of the paused automations are off, after connecting."""
+        self.confirmed = {a for a in self.paused if self.ha.on(a) is False}
+
     def changed(self, automation):
         if automation not in self.paused:
             return

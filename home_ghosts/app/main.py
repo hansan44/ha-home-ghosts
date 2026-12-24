@@ -291,6 +291,7 @@ class App:
         self.engine = None
         self.lost = {e for e in self.power.lamps if self.ha.on(e) is None}       # after a start of Home Assistant many lamps appear later
         self.presence.look()
+        self.guard.look()
         for switch in self.switches:
             switch.helper = None
         self.speakers.user = self.ha.user
