@@ -54,7 +54,7 @@ function zoneCard(z) {
     el("p", { className: "hint", id: `zone-state-${z.id}` }),
     el("div", { className: "chips" }, module("lamps"), module("shutters"), module("music")),
     el("b", { className: "label", textContent: t("zone_rooms") }), toggles(t("zone_rooms"), C.rooms, r => r.zones.includes(z.id), r => toggleZone(r, z)),
-    el("p", { className: "hint", textContent: people ? t("zone_people", { people }) : t("zone_nobody") }), follow);
+    el("p", { className: "hint", textContent: people ? t("zone_people", { people }) : t("zone_nobody") }), checkButton(z.id), follow);
 }
 function zoneSettings() {
   return [el("h3", { textContent: t("zones") }), el("p", { className: "hint", textContent: t(C.zones.length ? "zones_on_h" : "zones_h") }), ...C.zones.map(zoneCard),

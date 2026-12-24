@@ -373,6 +373,7 @@ function renderLive() {
   if (live.connected && C.follow.on) $("status").textContent += ` · ${t("st_follows")}`;
   liveModules(); liveFollow(); liveZones();
   for (const r of C.rooms) renderTile(r, on);
+  liveCheck();
   if (tab === "log") renderLog();
 }
 function renderTile(r, on = new Set(live.on)) {
@@ -518,14 +519,21 @@ function enabledRow(entity, lamp, update) {
 const whyOut = e => live.out[e] && t("out_" + live.out[e]);
 /** Which sensor shows whether the lamp reacts; only for lamps that have one, or by hand. */
 function powerRow(entity, lamp) {
-  if (!C.settings.check_power || !D.power.length) return "";
+  if (!D.power.length) return "";
   const nameOf = id => D.power.find(s => s.entity_id === id)?.name ?? id;
   const box = el("div", { className: "chance" });
   const draw = open => {
     if (!open && !entity.power && !lamp.power) { box.replaceChildren(el("button", { textContent: t("power_add"), onclick: () => draw(true) })); return; }
-    const sensors = [...D.power, ...(lamp.power && lamp.power !== "none" && !D.power.some(s => s.entity_id === lamp.power) ? [{ entity_id: lamp.power, name: lamp.power }] : [])];
-    const pick = select([["", entity.power ? t("power_auto", { sensor: nameOf(entity.power) }) : t("power_no_auto")], ["none", t("power_none")], ...sensors.map(s => [s.entity_id, s.name])], lamp.power ?? "", v => { lamp.power = v || null; changed(); });
-    box.replaceChildren(el("label", {}, t("power_with"), pick));
+    const chosen = Array.isArray(lamp.power) ? lamp.power : lamp.power && lamp.power !== "none" ? [lamp.power] : [];
+    const store = list => { lamp.power = list.length > 1 ? list : list[0] ?? null; changed(); draw(true); };
+    const sensors = [...D.power, ...chosen.filter(id => !D.power.some(s => s.entity_id === id)).map(id => ({ entity_id: id, name: id }))].map(s => [s.entity_id, s.name]);
+    const first = select([["", entity.power ? t("power_auto", { sensor: nameOf(entity.power) }) : t("power_no_auto")], ["none", t("power_none")], ...sensors], lamp.power === "none" ? "none" : chosen[0] ?? "", v => {
+      if (v === "none") { lamp.power = "none"; changed(); draw(true); } else store(v ? [...new Set([v, ...chosen.slice(1)])] : []);
+    });
+    // With several sensors the highest value counts.
+    const more = chosen.slice(1).map((id, i) => select([["", t("remove")], ...sensors], id, v => { const list = [...chosen]; if (v) list[i + 1] = v; else list.splice(i + 1, 1); store([...new Set(list)]); }));
+    const add = chosen.length && chosen.length < 6 ? select([["", t("power_more")], ...sensors.filter(([id]) => !chosen.includes(id))], "", v => { if (v) store([...chosen, v]); }) : null;
+    box.replaceChildren(el("label", {}, t("power_with"), first), ...[...more, add].filter(Boolean).map(s => { s.setAttribute("aria-label", t("power_with")); return el("label", {}, s); }));
   };
   draw(false);
   return box;
@@ -541,7 +549,7 @@ function lampRows(r, update) {
     .sort((a, b) => rank(a) - rank(b));
   const rows = hits.slice(0, 40).map(e => {
     const lamp = chosen.get(e.entity_id), other = elsewhere.get(e.entity_id);
-    const notes = [e.entity_id, e.group && t("group"), other && t("used_in", { room: other.name }), lamp && live.missing.includes(e.entity_id) && t("missing"), lamp && whyOut(e.entity_id), lamp && e.entity_id in live.no_reaction && t(live.no_reaction[e.entity_id] ? "no_reaction_on" : "no_reaction_off")].filter(Boolean);
+    const notes = [e.entity_id, e.group && t("group"), other && t("used_in", { room: other.name }), lamp && live.missing.includes(e.entity_id) && t("missing"), lamp && whyOut(e.entity_id), lamp && e.entity_id in live.no_reaction && t(live.no_reaction[e.entity_id] ? "no_reaction_on" : "no_reaction_off"), lamp && ["no_load", "does_not_switch"].includes(live.check.result?.lamps[e.entity_id]) && t("check_" + live.check.result.lamps[e.entity_id])].filter(Boolean);
     const box = el("input", { type: "checkbox", checked: !!lamp, onchange: () => {
       if (lamp) r.lamps = r.lamps.filter(l => l !== lamp);
       else {
@@ -951,7 +959,7 @@ function nightSettings() {
   box.append(field(t("night_lights_from"), select(["one", "all"].map(k => [k, t("night_lights_from_" + k)]), s.night_lights_from, v => { s.night_lights_from = v; changed(); show(); }), " "));
   box.querySelector("em").replaceWith(hint);
   show();
-  return [flag("night_lights_off", show), box, flag("check_power", () => renderNotes())];
+  return [flag("night_lights_off", show), box];
 }
 /** Only lamps with a label take part. */
 function labelSetting() {
@@ -961,7 +969,7 @@ function labelSetting() {
 }
 function settingsPanel() {
   const s = C.settings, f = (key, min, max) => field(t(key), number(s, key, min, max), t(key + "_h"));
-  return [...moduleSwitches(), ...followSettings(), ...zoneSettings(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), ...nightSettings(), ...labelSetting(), f("sun_elevation", -18, 20),
+  return [...moduleSwitches(), ...followSettings(), ...zoneSettings(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), ...nightSettings(), ...labelSetting(), f("sun_elevation", -18, 20), ...checkSettings(),
     ...shutterSettings(), ...musicSettings(), ...lookSettings(), ...entitySettings(), ...automationSettings()];
 }
 

@@ -21,6 +21,7 @@ from entities import Entities
 from follow import Follow
 from guard import Guard
 from ha import CommandError, HomeAssistant
+from lampcheck import LampCheck
 from learnjob import LearnJob
 from livetest import LiveSpeakers, LiveTest
 from model import COLORS, PROFILE_SCALE, PROFILES, ROOM_TYPES, ConfigError, default_config, normalize, suggested_days
@@ -163,7 +164,8 @@ class App:
         self.lit = False          # the simulation has been in charge of the lamps
         self.engine = self.preview = self.simulated = None
         self.learn = LearnJob(self)
-        self.livetest = LiveTest(self)
+        self.livetest, self.check = LiveTest(self), LampCheck(self)
+        self.begun = None                  # zones that were on in the last round
         self.follow = Follow(self)
         self.preview_speed = 120
         self.preview_idle = 0
@@ -217,6 +219,10 @@ class App:
         if self.scope[0] != key:
             self.scope = key, scoped(self.config, self.zones.on, out)
         return self.scope[1]
+
+    def plan(self, zones=None):
+        """What would take part if just these zones were on (None: all)."""
+        return scoped(self.config, zones, frozenset(self.ready.out()))
 
     @property
     def active(self):
@@ -311,6 +317,13 @@ class App:
     def ha_event(self, kind, data):
         if kind == "entity_registry_updated":          # e.g. a label
             self.registry_old = self.registry_old or time.time()
+        elif kind == "home_ghosts_check_lamps":        # the way for automations and dashboards
+            wanted = str(data.get("zone") or "").casefold()
+            zones = {z["id"] for z in self.config["zones"] if wanted in (z["id"].casefold(), z["name"].casefold())}
+            if wanted and not zones:
+                LOG.warning("Lamp check: unknown zone %s", data.get("zone"))
+            elif not self.check.start(zones or None):
+                LOG.warning("The lamp check cannot start now")
 
     async def _read_registry(self):
         try:
@@ -417,6 +430,7 @@ class App:
         self.covers.check(now)
         self.speakers.check(now)
         self.guard.check(now)
+        self._begin()
         if self.livetest.busy:
             return
         if not self.enabled and (self.lit or self.lamps.owned - set(self.lamps.wanted)):
@@ -441,6 +455,13 @@ class App:
             self.engine.update_config(config, now)
         self.engine.shutters.active, self.engine.music.active = self.moving, self.sounding
         self.engine.step(now)
+
+    def _begin(self):
+        """On request the lamps are checked whenever the simulation, or a zone, is switched on; not when the app starts."""
+        now = (frozenset([""]) if self.zones.on is None else self.zones.on) if self.main.on else frozenset()
+        new, self.begun = now - (now if self.begun is None else self.begun), now
+        if new and self.config["settings"]["check_at_start"] and self.config["settings"]["module_lamps"]:
+            self.check.start(None if self.zones.on is None else new)
 
     def _drive_preview(self, elapsed):
         self.preview_idle = 0 if self.clients else self.preview_idle + elapsed
@@ -484,7 +505,7 @@ class App:
         if day is not None:
             now += timedelta(days=(day - now.weekday()) % 7)
         self.preview_speed, self.preview_idle = speed, 0
-        self.preview = Engine(scoped(self.config, None, frozenset(self.ready.out())), PreviewLamps(), self.tz, self.lat, self.lon,
+        self.preview = Engine(self.plan(), PreviewLamps(), self.tz, self.lat, self.lon,
                               now.timestamp(), random.Random(), VirtualShutters(
                                   now.hour < 12 and elevation(now.timestamp(), self.lat, self.lon) < self.config["settings"]["shutter_sun"],
                                   self.covers.adjustable), LiveSpeakers())
@@ -504,7 +525,7 @@ class App:
             self.simulated = self.current()
             self.engine.update_config(self.simulated, time.time())
         if self.preview:
-            self.preview.update_config(scoped(config, None, frozenset(self.ready.out())), self.preview.now)
+            self.preview.update_config(self.plan(), self.preview.now)
         self.lamps.release(before - after)
         if self.ha.connected and self._missing():
             self.spawn(self._retry_helper())
@@ -519,7 +540,7 @@ class App:
             "enabled": self.main.on, "zones": self.zones.live(), "connected": self.ha.connected, "helper": self.helper,
             "preview": self.preview_speed if self.preview else None, "live": self.livetest.on, "restoring": self.livetest.ending is not None, "rev": self.rev, "learn": self.learn.status(),
             "on": [e for e in lamps if on(e)],
-            "no_reaction": self.power.failed, "out": self.ready.out(),
+            "no_reaction": self.power.failed, "out": self.ready.out(), "check": self.check.live(),
             "shutters": {"on": self.shutters.on, "helper": self.shutters.helper},
             "closed": {c: closed(c) for r in self.config["rooms"] for c in r["covers"]},
             "moving": {} if self.preview else self.covers.moving(),
@@ -587,6 +608,14 @@ class App:
         except (CommandError, ConnectionError, asyncio.TimeoutError) as err:
             return web.json_response({"error": str(err) or type(err).__name__}, status=502)
 
+    async def post_check(self, request):
+        zone = (await self._json(request)).get("zone")
+        if zone is not None and zone not in [z["id"] for z in self.config["zones"]]:
+            raise web.HTTPBadRequest(text="unknown zone")
+        if not self.check.start(None if zone is None else {zone}):
+            return web.json_response({"error": "busy"}, status=409)
+        return web.json_response({})
+
     async def post_preview(self, request):
         body = await self._json(request)
         speed, start = body.get("speed", self.preview_speed), body.get("start")
@@ -594,6 +623,8 @@ class App:
         if speed not in PREVIEW_SPEEDS or not (start is None or (type(start) is int and 0 <= start <= 23)) \
                 or not (day is None or (type(day) is int and 0 <= day <= 6)):
             raise web.HTTPBadRequest(text="invalid speed, start or day")
+        if live is True and self.check.running:
+            return web.json_response({"error": "busy"}, status=409)
         if live is True and body.get("action") in ("start", "speed") and not self.ha.connected:
             return web.json_response({"error": "not connected"}, status=409)
         if body.get("action") == "start":
@@ -648,7 +679,7 @@ class App:
         app = web.Application(middlewares=[guard], client_max_size=2 * 1024 * 1024)
         app.add_routes([
             web.get("/", index), web.get("/health", health), web.get("/api/bootstrap", self.get_bootstrap),
-            web.put("/api/config", self.put_config), web.post("/api/switch", self.post_switch), web.post("/api/lamp_switch", self.post_lamp_switch),
+            web.put("/api/config", self.put_config), web.post("/api/switch", self.post_switch), web.post("/api/lamp_switch", self.post_lamp_switch), web.post("/api/check", self.post_check),
             web.post("/api/preview", self.post_preview), web.get("/api/live", self.get_live),
             web.get("/api/automations", self.guard.get), web.get("/api/entities", self.follow.get_entities), *self.learn.routes(), *self.speakers.routes(), web.static("/static", STATIC)])
         return app

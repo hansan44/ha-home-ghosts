@@ -5,6 +5,8 @@
 - **Zones** for homes with several apartments, or a part that stays lived in (*Options → Zones*). Each zone has its own rooms, people and switch, its own conditions to follow, and uses lamps, shutters and music or not. Rooms in several zones, such as a stairwell, are shared. Who may visit another zone is set for each person. A zone that is off is not touched. Without zones everything is as before
 - **Lamps that are not always there**, such as a floor lamp on a smart plug: a lamp can take part only while an entity is on. The app creates a switch for it if you like. Or choose a label of Home Assistant under *Options → Lamps*; then only lamps with this label are used
 - Nobody goes into a room any more whose lamps are all missing or unavailable. An unavailable lamp gets no commands until it is back
+- **Lamp check** (*Options → Do the lamps work?*): switches all lamps on together for half a minute, tells which ones do not switch or use no power, and puts everything back. For the whole home or one zone, by button, by the event `home_ghosts_check_lamps`, or on request whenever the simulation is switched on. The result is also in `binary_sensor.home_ghosts_lamp_check`
+- The check of the consumption also notices when a burning lamp goes dark, e.g. because its plug was pulled. A lamp can have several power sensors, and the minimum consumption can be set, as relays need a little themselves
 
 ## 0.20.1
 

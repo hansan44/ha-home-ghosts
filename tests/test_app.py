@@ -173,6 +173,44 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             self.app.lamps.set(lamp, True)
             await until(lambda: lamp not in self.app.lamps.wanted)           # nobody waits for the light any more
 
+    async def test_lamp_check(self):
+        await self.configure()
+        config = json.loads(json.dumps(self.app.config))
+        watt = lambda name, value: {"entity_id": name, "state": str(value), "attributes": {"device_class": "power", "unit_of_measurement": "W"}}
+        lamps = ["light.stehlampe", "light.kueche", "light.vitrine", "light.kallax", "light.flur"]
+        config["rooms"][0]["lamps"] = [{"entity_id": e, "power": f"sensor.w_{e[6:]}" if e in ("light.stehlampe", "light.kueche") else "none"} for e in lamps]
+        config["rooms"][1]["lamps"] = []
+        for name, value in (("sensor.w_stehlampe", 0.4), ("sensor.w_kueche", 0)):
+            self.ha.states[name] = watt(name, value)
+            await self.ha.set(name, str(value))
+        self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+        await self.ha.set("light.vitrine", "on")
+        await self.ha.set("light.kallax", "unavailable")
+        self.ha.ignore = {"light.flur": 99}
+        with mock.patch("lampcheck.AGAIN", 0.5), mock.patch("lampcheck.TIMEOUT", 1.5), mock.patch("lampcheck.MEASURE", (0.5, 1)), mock.patch("livetest.REPEAT", 0.5):
+            self.assertEqual((await self.http.post("/api/check", json={})).status, 200)
+            self.assertEqual((await self.http.post("/api/check", json={})).status, 409)           # one at a time
+            await until(lambda: self.lamp("light.kueche") == "on")
+            await self.ha.set("sensor.w_stehlampe", "12.5")
+            self.assertIn("light.kueche", self.app._load("state.json")["live_before"])        # survives a crash
+            await until(lambda: self.app.check.result and not self.app.livetest.busy)
+            self.assertEqual(self.app.check.result["lamps"], {"light.stehlampe": "ok", "light.kueche": "no_load", "light.vitrine": "not_measurable", "light.kallax": "does_not_switch", "light.flur": "does_not_switch"})
+            self.assertEqual([self.lamp(e) for e in lamps], ["off", "off", "on", "unavailable", "off"])                              # as before
+            await until(lambda: self.ha.states.get("binary_sensor.home_ghosts_lamp_check", {}).get("state") == "on")
+            self.assertEqual(set(self.app.check.problems()), {"light.kueche", "light.kallax", "light.flur"})
+            self.ha.calls.clear()
+            await self.ha.event("home_ghosts_check_lamps")
+            await until(lambda: self.app.check.running)
+            await until(lambda: not self.app.livetest.busy)
+            self.ha.calls.clear()
+            config["settings"]["check_at_start"] = True
+            self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+            await self.ha.set("input_boolean.home_ghosts", "on")
+            await until(lambda: self.app.check.running)
+            self.assertIsNone(self.app.engine)                    # waits until the check is over
+            await until(lambda: self.app.engine is not None, 12)
+        self.assertEqual((await self.http.post("/api/check", json={"zone": "x"})).status, 400)
+
     async def test_lost_command_is_repeated(self):
         await self.configure()
         self.ha.ignore = {"light.stehlampe": 1, "light.kueche": 1}

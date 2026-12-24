@@ -51,7 +51,7 @@ class LiveTest:
 
     @property
     def busy(self):
-        return self.on or self.ending is not None
+        return self.on or self.ending is not None or self.app.check.running
 
     def start(self):
         if not self.on:
@@ -68,6 +68,20 @@ class LiveTest:
             self.app.speakers.release()
             self._note(False)
             LOG.info("Live test ended")
+
+    # ------------------------------------------------------------- lamp check
+    def borrow(self):
+        """The lamp check uses the same way to put everything back."""
+        self.sent = {}
+        self._note(True)
+
+    def switch_on(self, entity, now):
+        self._touch(entity, self.ha.on(entity))
+        self._lamp(entity, True, now)
+
+    def give_back(self):
+        self.ending, self.sent = 0, {}
+        self._note(False)
 
     def _note(self, begin):
         """Learning must not take a test for everyday life."""
@@ -100,6 +114,8 @@ class LiveTest:
                 self._covers(preview, [c for r in rooms for c in r["covers"]])
             if self.app.music.on:
                 self._speakers(preview, now, {r["speaker"] for r in rooms})
+        elif self.app.check.running:
+            self.app.check.check(now)
         elif self.ending is not None:
             self._put_back(now)
 
@@ -161,6 +177,7 @@ class LiveTest:
         """The app is stopped: at least the lamps at once. The rest follows at the next start."""
         if self.on:
             self.end()
+        self.app.check.phase = None
         for entity, on in self.before.items():
             if self.ha.connected and not entity.startswith("cover.") and self.ha.on(entity) not in (None, on):
                 await self.app.lamps.call(entity, on)

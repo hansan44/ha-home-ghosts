@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "home_ghosts", "app"))
 from model import normalize  # noqa: E402
-from power import WAIT, PowerCheck, sensor_of, watts  # noqa: E402
+from power import PowerCheck, sensor_of, watts  # noqa: E402
 
 
 def sensor(value, unit="W", kind="power"):
@@ -27,7 +27,7 @@ class PowerTest(unittest.TestCase):
         self.sent, self.told = [], []
         self.app = SimpleNamespace(
             ha=self.ha, state={}, save_state=lambda: None, spawn=lambda x: None, no_reaction=self.told.append,
-            lamps=SimpleNamespace(call=lambda *a: self.sent.append(a)),
+            lamps=SimpleNamespace(owned=set(), call=lambda *a: self.sent.append(a)),
             config=normalize({"rooms": [{"id": "r", "type": "living", "lamps": [{"entity_id": "switch.a"}]}]}))
         self.check = PowerCheck(self.app)
         self.check.entries = {"switch.a": {"device_id": "d"}, "sensor.a_power": {"device_id": "d"}}
@@ -50,7 +50,7 @@ class PowerTest(unittest.TestCase):
     def test_working_lamp(self):
         self.learned()
         self.assertEqual((self.sent, self.told, self.check.failed, self.check.open), ([], [], {}, {}))
-        self.assertEqual((self.check.usual["switch.a"], self.check.patience("switch.a", True)), (7.5, WAIT))
+        self.assertEqual((self.check.usual["switch.a"], self.check.patience("switch.a", True)), (7.5, 63))
 
     def test_broken_lamp_is_reported_and_forgiven(self):
         self.learned()
@@ -118,6 +118,59 @@ class PowerTest(unittest.TestCase):
         self.ha.states["sensor.a_power"]["state"] = "0"
         self.check.expect("switch.a", True, self.now)           # is on already
         self.assertEqual(self.check.open, {})
+
+    def test_single_failure_of_a_lamp_known_well(self):
+        for _ in range(2):
+            self.learned(delay=5)
+        self.assertEqual(self.check.patience("switch.a", True), 45)
+        self.switch(True, None, seconds=80)
+        self.assertEqual((self.sent, self.told), ([("switch.a", True)], []))
+        self.switch(False, None)
+        self.switch(True, None, seconds=95)
+        self.assertEqual(self.told, ["switch.a"])
+
+    def test_relay_without_a_lamp(self):
+        """The relay itself needs a little; that is no lamp."""
+        for _ in range(2):
+            self.switch(True, 0.45, seconds=2 * 3600 + 60)
+            self.switch(False, 0)
+        self.assertEqual((self.told, self.check.usual), (["switch.a"], {}))
+        self.app.config["settings"]["min_power"] = 0.4                 # but this may be a tiny one
+        self.switch(True, 0.45)
+        self.assertEqual((self.check.failed, self.check.usual), ({}, {"switch.a": 0.5}))
+
+    def test_plug_is_pulled_while_the_lamp_is_on(self):
+        self.learned(delay=5)
+        self.app.lamps.owned.add("switch.a")
+        self.switch(True, 7.5, delay=5)
+        self.assertEqual(self.check.failed, {})
+        self.ha.states["sensor.a_power"]["state"] = "0"
+        for _ in range(60):
+            self.now += 1
+            self.check.check(self.now)
+        self.assertEqual((self.told, self.check.failed), (["switch.a"], {"switch.a": True}))
+        self.ha.states["sensor.a_power"]["state"] = "7.4"
+        self.check.check(self.now + 1)
+        self.assertEqual(self.check.failed, {})
+
+    def test_several_sensors(self):
+        self.ha.states["sensor.b_power"] = sensor(0)
+        self.app.config["rooms"][0]["lamps"][0]["power"] = ["sensor.a_power", "sensor.b_power"]
+        self.switch(True, 8)
+        self.assertEqual(self.check.usual, {"switch.a": 8.0})
+        self.assertEqual(self.check.value(["sensor.x", "sensor.b_power"]), 0)
+        self.assertIsNone(self.check.value(["sensor.x"]))
+        lamp = lambda power: normalize({"rooms": [{"id": "r", "lamps": [{"entity_id": "switch.a", "power": power}]}]})["rooms"][0]["lamps"][0]["power"]
+        self.assertEqual([lamp(p) for p in (["sensor.a", "sensor.b", "sensor.a"], ["sensor.a"], [], ["light.a", 5], "none", "sensor.a", None)],
+                         [["sensor.a", "sensor.b"], "sensor.a", None, None, "none", "sensor.a", None])
+
+    def test_other_lamps_of_the_same_kind_tell_how_fast_sensors_are(self):
+        self.app.config["rooms"][0]["lamps"].append({"entity_id": "switch.new", "power": None})
+        self.check.entries.update({"switch.a": {"device_id": "d", "platform": "matter"}, "switch.new": {"platform": "matter"}})
+        self.assertEqual(self.check.patience("switch.new", True), 3600)
+        for _ in range(2):
+            self.learned(delay=5)
+        self.assertEqual(self.check.patience("switch.new", True), 45)
 
     def test_can_be_switched_off(self):
         self.app.config["rooms"][0]["lamps"][0]["power"] = "none"

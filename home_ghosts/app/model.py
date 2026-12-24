@@ -193,6 +193,8 @@ SETTINGS = {  # key: (default, min, max)
     "forget_minutes": (30, 1, 600),
     "night_trip_percent": (25, 0, 100),
     "sun_elevation": (0, -18, 20),
+    "min_power": (1, 0.1, 100),               # watts; a relay without a lamp may need a little itself
+    "power_wait": (45, 10, 3600),             # seconds until a lamp without consumption is reported at the earliest
     "shutter_sun": (-3, -18, 20),
     "shutter_delay": (45, 0, 240),
     "shutter_skip_percent": (10, 0, 100),
@@ -208,6 +210,7 @@ FLAGS = {
     "module_lamps": True,         # the other modules have a switch of their own in Home Assistant
     "night_lights_off": True,     # nobody leaves a light on while somebody is asleep
     "check_power": True,          # see power.py
+    "check_at_start": False,      # see lampcheck.py
     "shutter_light": True,        # no light in rooms that are completely covered
     "shutter_drive": True,        # people move the shutters
     "pause_automations": False,   # automations that switch off the lamps of the simulation
@@ -355,6 +358,14 @@ def _times(raw, key, default, weekend_days=(), later=0):
     return [weekend if d in weekend_days else value for d in range(7)]
 
 
+def _sensors(raw):
+    """Power sensors of a lamp: None (found by itself), "none", one, or a list of several."""
+    if raw == "none" or _match(_SENSOR, raw):
+        return raw
+    chosen = list(dict.fromkeys(s for s in raw if _match(_SENSOR, s)))[:6] if isinstance(raw, list) else []
+    return chosen if len(chosen) > 1 else chosen[0] if chosen else None
+
+
 def _unique_id(item, seen, kind):
     if not _match(_ID, item.get("id")) or item["id"] in seen:
         raise ConfigError(f"invalid or duplicate {kind} id")
@@ -433,7 +444,7 @@ def normalize(raw):
                 # 0 is for night lights that have no other use.
                 lamps.append({"entity_id": eid, "chance": round(_num(lamp.get("chance"), 80, 0 if night == "on" else 1, 100)), "night": night,
                               "enabled": lamp["enabled"] if _match(_ANY_ENTITY, lamp.get("enabled")) or lamp.get("enabled") == "off" else None,        # takes part while this entity is on; None: always
-                              "power": lamp["power"] if lamp.get("power") == "none" or _match(_SENSOR, lamp.get("power")) else None})   # None: found by itself
+                              "power": _sensors(lamp.get("power"))})
         covers = []
         for eid in r["covers"][:50] if isinstance(r.get("covers"), list) and not door else ():
             if _match(_COVER, eid) and eid not in covered:

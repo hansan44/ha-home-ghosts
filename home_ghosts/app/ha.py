@@ -7,7 +7,7 @@ import logging
 import aiohttp
 
 LOG = logging.getLogger("ha")
-EVENTS = ("entity_registry_updated",)         # further events the app wants to know about
+EVENTS = ("entity_registry_updated", "home_ghosts_check_lamps")         # further events the app wants to know about
 
 
 class CommandError(Exception):

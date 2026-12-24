@@ -3,7 +3,7 @@
 Home Assistant often only knows what a lamp was told. If its device also measures power, the consumption has to rise when
 it goes on and fall when it goes off. If not, the command is sent once more, and if this happens again and again, the
 lamp is reported. Some sensors report within a second, others only once an hour if the load is small. So the time to wait
-is learned for each lamp.
+is learned for each lamp. While a lamp is on its consumption is watched as well: somebody may pull the plug.
 """
 from __future__ import annotations
 
@@ -12,12 +12,13 @@ import os.path
 import time
 
 LOG = logging.getLogger("power")
-WAIT = 90.0                   # seconds to wait at least; many sensors only report once a minute
 UNSURE = 3600.0               # as long as it is not known how fast the sensor of a lamp reports
 LONGEST = 3 * 3600.0
+SURE = 6                      # reactions seen until a single failure is enough
 KNOWN = 3                     # reactions seen until the usual delay is known
 RISE = 0.3                    # watts; less than any lamp needs
-DOUBT = 2                     # failures in a row before a lamp is reported
+DOUBT = 2                     # failures in a row before a lamp is reported, unless it clearly uses nothing and its sensor is known to be fast
+QUICK = 120                   # seconds; a sensor that has always been faster than that is fast
 UNITS = {"mW": 0.001, "W": 1.0, "kW": 1000.0, "MW": 1e6}
 
 
@@ -68,42 +69,68 @@ class PowerCheck:
         self.delays = {k: list(v) for k, v in (app.state.get("power_delays") or {}).items()}      # "entity on/off" -> latest delays in seconds
         self.failed = dict(app.state.get("no_reaction") or {})    # entity -> whether it should have gone on
         self.misses = {}
+        self.low = {}             # entity -> since when a burning lamp uses next to nothing
         self.found, self.until = {}, 0.0        # sensors found by themselves, kept for a minute
 
     @property
     def lamps(self):
         return {l["entity_id"]: l["power"] for r in self.app.config["rooms"] for l in r["lamps"]}
 
-    def sensor(self, entity):
+    def sensors(self, entity):
+        """Sensors that measure this lamp, chosen or found."""
         chosen = self.lamps.get(entity, "none")
         if chosen:
-            return None if chosen == "none" else chosen
+            return [] if chosen == "none" else [chosen] if isinstance(chosen, str) else chosen
         if self.until <= time.time():
             self.found, self.until = {}, time.time() + 60
         if entity not in self.found:
             self.found[entity] = sensor_of(entity, self.ha.states, self.entries)
-        return self.found[entity]
+        return [self.found[entity]] if self.found[entity] else []
 
-    def value(self, sensor):
-        return watts(self.ha.states.get(sensor)) if sensor else None
+    def value(self, sensors):
+        """With several the highest one counts: a lamp may be connected here or there."""
+        return max((w for w in (watts(self.ha.states.get(s)) for s in sensors) if w is not None), default=None)
+
+    def need(self, entity):
+        """Watts a burning lamp uses at least. Lamps known to need less than the general value are measured by their own."""
+        least, usual = self.app.config["settings"]["min_power"], self.usual.get(entity)
+        return min(least, usual / 2) if usual else least
 
     def expect(self, entity, on, now):
         """The simulation is about to switch a lamp."""
         self.open.pop(entity, None)
         if not self.app.config["settings"]["check_power"] or self.ha.on(entity) is not (not on):
             return                # already as wanted: nothing will change
-        sensor = self.sensor(entity)
-        before = self.value(sensor)
+        sensors = self.sensors(entity)
+        before = self.value(sensors)
+        self.low.pop(entity, None)
         usual = self.usual.get(entity)
         if before is None or not on and before < 2 * RISE:
             return
         if usual and (before > usual / 2 if on else before < usual / 2):
             return                # the sensor has not even reported the last change yet
-        self.open[entity] = {"on": on, "sensor": sensor, "before": before, "since": now, "due": now + self.patience(entity, on), "again": False}
+        self.open[entity] = {"on": on, "sensors": sensors, "before": before, "since": now, "due": now + self.patience(entity, on), "again": False}
+
+    def _seen(self, entity, on):
+        """Delays of the sensor of a lamp. At first those of other lamps of the same integration have to do."""
+        own = self.delays.get(self._key(entity, on), [])
+        if len(own) >= KNOWN:
+            return own
+        platform = lambda e: (self.entries.get(e) or {}).get("platform")
+        kind = platform(entity)
+        others = [d for e in self.lamps if kind and e != entity and platform(e) == kind for d in self.delays.get(self._key(e, on), [])]
+        return own + others if len(others) >= 2 * KNOWN else own
 
     def patience(self, entity, on):
-        seen = self.delays.get(self._key(entity, on), [])
-        return UNSURE if len(seen) < KNOWN else min(LONGEST, max(WAIT, 3 * max(seen)))
+        seen = self._seen(entity, on)
+        return UNSURE if len(seen) < KNOWN else min(LONGEST, max(self.app.config["settings"]["power_wait"], 3 * max(seen)))
+
+    def slow(self, entity):
+        """Whether the sensor is known to take its time."""
+        return max(self._seen(entity, True), default=0) > QUICK
+
+    def _clear_case(self, entity, entry, value):
+        return entry["on"] and value < self.need(entity) and len(self.delays.get(self._key(entity, True), [])) >= SURE and not self.slow(entity)
 
     @staticmethod
     def _key(entity, on):
@@ -111,13 +138,14 @@ class PowerCheck:
 
     def _reacted(self, entity, entry, value):
         if entry["on"]:
-            return value - entry["before"] >= RISE
+            return value - entry["before"] >= RISE and value >= self.need(entity)
         # Something else may be connected to the same sensor.
         return entry["before"] - value >= max(RISE, 0.5 * min(entry["before"], self.usual.get(entity, entry["before"])))
 
     def check(self, now):
         if not self.app.config["settings"]["check_power"]:
             self.open.clear()
+            self.low.clear()
             if self.failed:
                 self.failed.clear()
                 self.app.save_state()
@@ -126,7 +154,7 @@ class PowerCheck:
             del self.failed[entity]
             self.app.save_state()
         for entity, entry in list(self.open.items()):
-            value = self.value(entry["sensor"])
+            value = self.value(entry["sensors"])
             if value is not None and self._reacted(entity, entry, value):
                 del self.open[entity]
                 key = self._key(entity, entry["on"])
@@ -149,8 +177,27 @@ class PowerCheck:
                 entry["due"] = float("inf")           # keep watching: it may just be slower than usual
                 key = self._key(entity, entry["on"])
                 self.misses[key] = self.misses.get(key, 0) + 1
-                if entity not in self.failed and self.misses[key] >= DOUBT:
+                if entity not in self.failed and self.misses[key] >= (1 if self._clear_case(entity, entry, value) else DOUBT):
                     LOG.warning("%s was switched %s, but its consumption has not changed", entity, "on" if entry["on"] else "off")
                     self.failed[entity] = entry["on"]
                     self.app.save_state()
                     self.app.no_reaction(entity)
+        self._watch(now)
+
+    def _watch(self, now):
+        """Lamps that the simulation has switched on and that have used power before."""
+        for entity in [e for e in self.app.lamps.owned if e in self.lamps and self.ha.on(e) and e not in self.open]:
+            value = self.value(self.sensors(entity))
+            if value is None or entity not in self.usual:
+                continue
+            if value >= self.need(entity):
+                self.low.pop(entity, None)
+                if self.failed.pop(entity, None) is not None:
+                    self.app.save_state()
+            elif entity not in self.failed and now - self.low.setdefault(entity, now) >= self.patience(entity, True):
+                LOG.warning("%s is on, but no longer uses any power", entity)
+                self.failed[entity] = True
+                self.app.save_state()
+                self.app.no_reaction(entity)
+        for entity in [e for e in self.low if not self.ha.on(e)]:
+            del self.low[entity]
