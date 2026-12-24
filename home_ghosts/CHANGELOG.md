@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.23.6
+
+Better translations. If your language still has a text that sounds odd, please open an issue:
+
+- **French**: what Home Assistant calls *Pièces* is now called that here, too. It was *zones* before, which are something else in this app
+- **Spanish**: the path to the areas in the settings of Home Assistant is right, and some mistakes are gone
+- **Spanish, Italian, Dutch**: one word each for rooms and lamps instead of two
+- **French, Spanish, Italian**: zones and Ghost are always *activated* and *deactivated*, not switched on like a lamp
+- **Dutch**: clearer texts for the preview and for saved setups
+
 ## 0.23.5
 
 More bug fixes:

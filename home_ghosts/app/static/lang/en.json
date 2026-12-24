@@ -343,7 +343,7 @@
   "notify_test": "Send a test message",
   "notify_sent": "Test message sent",
   "min_power": "Minimum consumption (W)",
-  "min_power_h": "Below that a lamp counts as dark. Relays use about 0.4 W themselves; set it lower for very small lamps.",
+  "min_power_h": "Below that a lamp counts as off. Relays use about 0.4 W themselves; set it lower for very small lamps.",
   "power_wait": "Report after (s) at the earliest",
   "power_wait_h": "For sensors that report more slowly the app waits longer by itself.",
   "power_more": "+ another sensor",
