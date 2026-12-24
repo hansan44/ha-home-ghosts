@@ -3,7 +3,14 @@
 A Home Assistant app (add-on) that makes your home look lived in while you are away.
 Imaginary people walk through your rooms and use the lights the way real people do.
 
-*Deutsche Anleitung: [DOCS.md](home_ghosts/DOCS.md#deutsch)*
+**Instructions:** [Getting started](#getting-started) · [Full guide in English](home_ghosts/DOCS.md) · [Anleitung auf Deutsch](home_ghosts/DOCS.md#deutsch)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
+  <img src="docs/images/overview-light.png" alt="Floor plan of a made-up house in the preview: three ghosts cook, listen to music and work at a laptop, the lamps of their rooms are on">
+</picture>
+
+*All screenshots show a made-up house.*
 
 - Floor plan with freely arranged room tiles; pick the lamps and switches for each room
 - Room types with suggested average stay and variation
@@ -36,6 +43,32 @@ Click the button and install **Home Ghosts** from the app store, or by hand:
 Requires Home Assistant OS or a supervised installation (amd64 or aarch64).
 
 Updates appear in Home Assistant like those of any other app.
+
+## Getting started
+
+1. **Draw your home.** Open **Home Ghosts** from the sidebar. **Import areas** turns your Home Assistant areas into tiles with their lamps, **+ Room** adds more. Drag the tiles so they resemble your home.
+2. **Connect the rooms.** Press **Connect rooms** and tap two neighbouring rooms. People only walk along these connections. For another floor use **+ Stairs**.
+3. **Check the lamps.** Tap a room to choose its type and lamps, and how often each lamp is used.
+4. **Set the routine.** **Types** holds curves for how often and how long rooms are used. **Learn from everyday life** can work them out from your history instead.
+5. **Add the people** with the times they get up, go to bed and are out.
+6. **Try it.** **Start preview** plays a day in fast motion. No real device is switched unless you tick **Live**.
+7. **Switch it on** with **Ghost** at the top right when you leave, or let it happen automatically (see below).
+
+| Lamps of a room | Use in the course of the day | People |
+| --- | --- | --- |
+| <img src="docs/images/room.png" width="270" alt="Room panel: lamps with how often each is used"> | <img src="docs/images/types.png" width="270" alt="Types panel: curve of how often a living room is used during the day"> | <img src="docs/images/people.png" width="270" alt="People panel: times to get up and go to bed for each weekday"> |
+
+### Automatic start and other automations
+
+Under **Options → Switch Ghost automatically** you combine conditions, for example everybody is out and holiday mode is on. The marks show what is met right now.
+
+**Options → Automations** rates how likely your own automations are to interfere, such as "everything off at 11 pm". Those you choose are paused while the simulation runs and start again afterwards.
+
+| Conditions | Automations that interfere |
+| --- | --- |
+| <img src="docs/images/conditions.png" width="300" alt="Conditions that switch the simulation on, combined with AND and OR"> | <img src="docs/images/automations.png" width="300" alt="List of automations with a score from 0 to 100 and the reasons"> |
+
+Shutters, music, night lights, entities and everything else are explained in the [full guide](home_ghosts/DOCS.md).
 
 ## Translations
 
