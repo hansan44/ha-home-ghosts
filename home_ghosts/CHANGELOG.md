@@ -7,6 +7,7 @@
 - Nobody goes into a room any more whose lamps are all missing or unavailable. An unavailable lamp gets no commands until it is back
 - **Lamp check** (*Options → Do the lamps work?*): switches all lamps on together for half a minute, tells which ones do not switch or use no power, and puts everything back. For the whole home or one zone, by button, by the event `home_ghosts_check_lamps`, or on request whenever the simulation is switched on. The result is also in `binary_sensor.home_ghosts_lamp_check`
 - The check of the consumption also notices when a burning lamp goes dark, e.g. because its plug was pulled. A lamp can have several power sensors, and the minimum consumption can be set, as relays need a little themselves
+- **Real people take precedence**: choose motion or presence sensors for a room, and while somebody is there no ghost enters it or touches its lamps and shutters. The whole simulation or a zone can pause while certain people are at home. On request, lamps that somebody switches on by hand stay on (*Options → Real people*)
 
 ## 0.20.1
 

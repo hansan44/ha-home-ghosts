@@ -26,6 +26,7 @@ from learnjob import LearnJob
 from livetest import LiveSpeakers, LiveTest
 from model import COLORS, PROFILE_SCALE, PROFILES, ROOM_TYPES, ConfigError, default_config, normalize, suggested_days
 from power import PowerCheck, is_power, sensor_of
+from presence import Presence
 from ready import Ready
 from scope import scoped
 from shutters import RealShutters, VirtualShutters, usable
@@ -49,6 +50,7 @@ class RealLamps:
     def __init__(self, app):
         self.app, self.ha = app, app.ha
         self.owned = set(app.state.get("owned", []))
+        self.told = {}            # entity -> (on, time) of our last command
         self.wanted = {}          # entity -> [on, attempt, time of next check, since when it is unavailable]
 
     def get(self, entity):
@@ -68,6 +70,7 @@ class RealLamps:
             self._send(entity, on)
 
     def _send(self, entity, on):
+        self.told[entity] = on, time.time()
         self.app.spawn(self.call(entity, on))
 
     async def call(self, entity, on):
@@ -114,7 +117,10 @@ class RealLamps:
     def release(self, entities=None):
         """Switch off lamps that the simulation had switched on."""
         for entity in sorted(self.owned if entities is None else self.owned & entities):
-            if self.ha.on(entity) is not False or self.wanted.get(entity, [False])[0]:
+            if self.app.presence.with_people(entity):      # real people take over the light they are using
+                self.owned.discard(entity)
+                self.wanted.pop(entity, None)
+            elif self.ha.on(entity) is not False or self.wanted.get(entity, [False])[0]:
                 self.set(entity, False)
             else:
                 self.owned.discard(entity)
@@ -157,7 +163,7 @@ class App:
         self.lamps, self.covers, self.speakers = RealLamps(self), RealShutters(self), RealSpeakers(self)
         self.guard = Guard(self)
         self.power = PowerCheck(self)
-        self.ready = Ready(self)
+        self.ready, self.presence = Ready(self), Presence(self)
         self.entities = Entities(self, url, token)
         self.labels = []
         self.registry_old = None           # since when what is known of the entity registry is out of date
@@ -215,9 +221,9 @@ class App:
     def current(self):
         """The setup without the zones that are off and the lamps that are not in use."""
         out = frozenset(self.ready.out())
-        key = self.rev, self.zones.on, out
+        key = self.rev, self.zones.running, out
         if self.scope[0] != key:
-            self.scope = key, scoped(self.config, self.zones.on, out)
+            self.scope = key, scoped(self.config, self.zones.running, out)
         return self.scope[1]
 
     def plan(self, zones=None):
@@ -226,8 +232,9 @@ class App:
 
     @property
     def active(self):
-        """Whether anything is to be simulated: the main switch is on, and with zones at least one of them."""
-        return self.main.on and (self.zones.on is None or bool(self.zones.on))
+        """Whether anything is to be simulated: the main switch is on, and with zones at least one of them.
+        While people who are to pause it are at home, nothing is."""
+        return self.main.on and "" not in self.presence.homes and (self.zones.running is None or bool(self.zones.running))
 
     @property
     def enabled(self):
@@ -307,8 +314,10 @@ class App:
             if state and self.moving and state["state"] in ("opening", "closing", "open", "closed") and any(entity in r["covers"] for r in self.current()["rooms"]):
                 self.guard.cover_moved(entity, state)
         self.lamp_lost(entity)
+        if entity in self.power.lamps:
+            self.presence.lamp(entity, state or {})
         if entity in self.lamps.wanted or entity in self.lamps.owned:
-            if self.enabled and self.engine and state and state["state"] == "off" and self.lamps.wanted.get(entity, [True])[0] \
+            if self.enabled and self.engine and state and state["state"] == "off" and self.lamps.wanted.get(entity, [True])[0] and not self.presence.with_people(entity) \
                     and self.guard.lamp_off(entity, state):
                 self.engine.repair(entity)
             self.lamps.changed(entity)
@@ -429,6 +438,7 @@ class App:
         self.power.check(now)
         self.covers.check(now)
         self.speakers.check(now)
+        self.presence.check(now)
         self.guard.check(now)
         self._begin()
         if self.livetest.busy:
@@ -453,6 +463,8 @@ class App:
         if self.simulated is not config:   # a zone has been switched on or off
             self.simulated = config
             self.engine.update_config(config, now)
+        self.engine.hands = self.presence.hands
+        self.engine.occupy(self.presence.rooms)
         self.engine.shutters.active, self.engine.music.active = self.moving, self.sounding
         self.engine.step(now)
 
@@ -541,6 +553,7 @@ class App:
             "preview": self.preview_speed if self.preview else None, "live": self.livetest.on, "restoring": self.livetest.ending is not None, "rev": self.rev, "learn": self.learn.status(),
             "on": [e for e in lamps if on(e)],
             "no_reaction": self.power.failed, "out": self.ready.out(), "check": self.check.live(),
+            "occupied": sorted(self.presence.rooms), "hands": sorted(self.presence.hands), "home": "" in self.presence.homes,
             "shutters": {"on": self.shutters.on, "helper": self.shutters.helper},
             "closed": {c: closed(c) for r in self.config["rooms"] for c in r["covers"]},
             "moving": {} if self.preview else self.covers.moving(),

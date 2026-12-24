@@ -211,6 +211,62 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await until(lambda: self.app.engine is not None, 12)
         self.assertEqual((await self.http.post("/api/check", json={"zone": "x"})).status, 400)
 
+    async def test_real_presence(self):
+        await self.configure()
+        config = json.loads(json.dumps(self.app.config))
+        config["rooms"][0]["presence"], config["home"], config["settings"]["presence_hold"] = ["binary_sensor.motion"], ["person.anna"], 0
+        put = lambda: self.http.put("/api/config", json={"rev": self.app.rev, "config": config})
+        await self.ha.set("binary_sensor.motion", "off")
+        await self.ha.set("person.anna", "Work")                   # a zone of Home Assistant, not at home
+        self.assertEqual((await put()).status, 200)
+        with mock.patch("random.Random.uniform", lambda s, a, b: a), mock.patch("engine.Engine._choose", lambda s, p, now: "a"):
+            await self.ha.set("input_boolean.home_ghosts", "on")
+            await until(lambda: self.lamp("light.stehlampe") == "on")
+            await self.ha.set("binary_sensor.motion", "on")
+            await until(lambda: self.app.live()["occupied"] == ["a"])
+            self.ha.calls.clear()
+            await self.http.post("/api/switch", json={"on": False})
+            await until(lambda: not self.app.lamps.owned)
+            await asyncio.sleep(0.5)
+            self.assertEqual((self.ha.calls[1:], self.lamp("light.stehlampe")), ([], "on"))        # not switched off under them
+            await self.ha.set("light.stehlampe", "off")
+            await self.ha.set("binary_sensor.motion", "off")
+            await self.http.post("/api/switch", json={"on": True})
+            await until(lambda: self.lamp("light.stehlampe") == "on")
+            await self.ha.set("person.anna", "home")
+            await until(lambda: self.lamp("light.stehlampe") == "off" and self.app.engine is None)
+            self.assertTrue(self.app.main.on)
+            await until(lambda: self.ha.states.get("sensor.home_ghosts_status", {}).get("attributes", {}).get("code") == "home")
+            await self.ha.set("person.anna", "not_home")
+            await until(lambda: self.app.engine is not None, 12)
+
+    async def test_switched_on_by_hand(self):
+        await self.configure()
+        config = json.loads(json.dumps(self.app.config))
+        config["rooms"][0]["lamps"].append({"entity_id": "light.vitrine", "chance": 1})
+        put = lambda: self.http.put("/api/config", json={"rev": self.app.rev, "config": config})
+        self.assertEqual((await put()).status, 200)
+        await self.light_on()
+        await self.ha.set("light.vitrine", "on", "x", "anna")
+        await asyncio.sleep(0.3)
+        self.assertEqual(self.app.live()["hands"], [])                       # only on request
+        await self.ha.set("light.vitrine", "off", "x", "anna")
+        config["settings"]["respect_hand"] = True
+        self.assertEqual((await put()).status, 200)
+        await self.ha.set("light.vitrine", "on", "x", "anna")
+        await until(lambda: self.app.live()["hands"] == ["light.vitrine"])
+        await self.http.post("/api/switch", json={"on": False})
+        await until(lambda: not self.app.lamps.owned)
+        self.assertEqual(self.lamp("light.vitrine"), "on")
+        await self.ha.set("light.vitrine", "off")
+        await until(lambda: self.app.live()["hands"] == [])
+        await self.http.post("/api/switch", json={"on": True})
+        await until(lambda: self.app.engine is not None)
+        await self.ha.trigger("automation.evening", "time", "run1")
+        await self.ha.set("light.vitrine", "on", "run1")
+        await asyncio.sleep(0.3)
+        self.assertEqual(self.app.live()["hands"], [])                       # that was an automation
+
     async def test_lost_command_is_repeated(self):
         await self.configure()
         self.ha.ignore = {"light.stehlampe": 1, "light.kueche": 1}

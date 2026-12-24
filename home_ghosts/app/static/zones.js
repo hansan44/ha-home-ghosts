@@ -6,7 +6,7 @@ const openZones = new Set();                // cards whose conditions are shown
 
 /** Two at once: a single zone would be the same as none. */
 function addZones() {
-  const make = () => { const n = C.zones.length; const z = { id: newId(), name: `${t("zone")} ${n + 1}`, color: D.colors[n % D.colors.length], lamps: true, shutters: true, music: true, follow: { on: false, rule: { type: "and", items: [] } } }; C.zones.push(z); return z; };
+  const make = () => { const n = C.zones.length; const z = { id: newId(), name: `${t("zone")} ${n + 1}`, color: D.colors[n % D.colors.length], lamps: true, shutters: true, music: true, home: [], follow: { on: false, rule: { type: "and", items: [] } } }; C.zones.push(z); return z; };
   if (!C.zones.length) {
     const first = make();
     for (const r of C.rooms) r.zones = [first.id];
@@ -54,6 +54,7 @@ function zoneCard(z) {
     el("p", { className: "hint", id: `zone-state-${z.id}` }),
     el("div", { className: "chips" }, module("lamps"), module("shutters"), module("music")),
     el("b", { className: "label", textContent: t("zone_rooms") }), toggles(t("zone_rooms"), C.rooms, r => r.zones.includes(z.id), r => toggleZone(r, z)),
+    el("div", { className: "field" }, el("span", { textContent: t("home_pause") }), homeList(z)),
     el("p", { className: "hint", textContent: people ? t("zone_people", { people }) : t("zone_nobody") }), checkButton(z.id), follow);
 }
 function zoneSettings() {
@@ -66,7 +67,7 @@ function liveZones() {
     const now = live.zones[z.id], box = $(`zone-${z.id}`);
     if (!box || !now) continue;
     box.checked = now.on; box.disabled = !live.connected;
-    $(`zone-state-${z.id}`).textContent = t(now.running ? "zone_runs" : now.on ? "zone_waits" : "zone_off");
+    $(`zone-state-${z.id}`).textContent = t(now.running ? "zone_runs" : now.on && live.enabled && now.home ? "zone_home" : now.on ? "zone_waits" : "zone_off");
   }
   for (const r of C.rooms) roomNode(r.id)?.classList.toggle("resting", C.zones.length > 0 && live.enabled && !live.preview && r.zones.every(z => live.zones[z] && !live.zones[z].running));
 }

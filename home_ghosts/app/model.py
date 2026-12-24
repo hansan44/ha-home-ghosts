@@ -193,6 +193,7 @@ SETTINGS = {  # key: (default, min, max)
     "forget_minutes": (30, 1, 600),
     "night_trip_percent": (25, 0, 100),
     "sun_elevation": (0, -18, 20),
+    "presence_hold": (5, 0, 240),             # minutes a room still counts as occupied after its sensors went off
     "min_power": (1, 0.1, 100),               # watts; a relay without a lamp may need a little itself
     "power_wait": (45, 10, 3600),             # seconds until a lamp without consumption is reported at the earliest
     "shutter_sun": (-3, -18, 20),
@@ -211,6 +212,7 @@ FLAGS = {
     "night_lights_off": True,     # nobody leaves a light on while somebody is asleep
     "check_power": True,          # see power.py
     "check_at_start": False,      # see lampcheck.py
+    "respect_hand": False,        # lamps switched on by hand are left alone
     "shutter_light": True,        # no light in rooms that are completely covered
     "shutter_drive": True,        # people move the shutters
     "pause_automations": False,   # automations that switch off the lamps of the simulation
@@ -390,6 +392,10 @@ def _rule(raw, depth=0):
     return {"type": raw["type"] if raw.get("type") in ("and", "or", "not") else "and", "items": items}
 
 
+def _entities(raw, limit=20):
+    return list(dict.fromkeys(e for e in raw if _match(_ANY_ENTITY, e)))[:limit] if isinstance(raw, list) else []
+
+
 def _follow(raw):
     raw = raw if isinstance(raw, dict) else {}
     return {"on": raw.get("on") is True, "rule": _rule(raw.get("rule"))}
@@ -402,6 +408,7 @@ def _zones(raw):
         zones.append({"id": _unique_id(z, ids, "zone"), "name": _text(z.get("name"), f"Zone {i + 1}"),
                       "color": z["color"] if _match(_COLOR, z.get("color")) else COLORS[i % len(COLORS)],
                       "lamps": z.get("lamps") is not False, "shutters": z.get("shutters") is not False, "music": z.get("music") is not False,      # modules
+                      "home": _entities(z.get("home")),        # pauses while one of them is at home
                       "follow": _follow(z.get("follow"))})
     return zones
 
@@ -482,6 +489,7 @@ def normalize(raw):
             "floor": round(_num(r.get("floor"), 0, -9, 99)) if "stairs" in (rtype, *(a["type"] for a in also)) else None,  # stairs only
             "windowless": r.get("windowless") is True,
             "forget": None if door or _num(r.get("forget"), None, 0, 100) is None else round(_num(r["forget"], 0, 0, 100)),  # None: general value
+            "presence": _entities(r.get("presence")),         # while one of them is on, real people are here
             "area_id": r["area_id"] if isinstance(r.get("area_id"), str) else None,
             "lamps": lamps,
             "covers": covers,
@@ -535,4 +543,4 @@ def normalize(raw):
     given = raw.get("automations") if isinstance(raw.get("automations"), dict) else {}
     automations = {a: mode for a, mode in list(given.items())[:500] if _match(_AUTOMATION, a) and mode in ("never", "always")}
     return {"types": types, "zones": zones, "rooms": rooms, "links": links, "persons": persons, "settings": settings, "automations": automations,
-            "follow": _follow(raw.get("follow"))}
+            "follow": _follow(raw.get("follow")), "home": _entities(raw.get("home"))}

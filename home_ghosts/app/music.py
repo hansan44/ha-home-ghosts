@@ -67,7 +67,7 @@ class Music:
                 visit["left"] = None
                 if (silent or asleep) and room in self.playing:
                     self._end(room, now, here[0])
-                elif not visit["done"] and not silent and not asleep and visit["at"] <= now:
+                elif not visit["done"] and not silent and not asleep and visit["at"] <= now and room not in self.engine.occupied:
                     visit["done"] = True
                     long = max(p.until for p in here) - now >= self.settings["music_min_stay"] * MIN
                     if long and len(self.playing) < self.settings["music_max"] and self.rng.random() * 100 < self.settings["music_percent"]:

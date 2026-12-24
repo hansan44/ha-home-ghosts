@@ -209,6 +209,8 @@ nav button[aria-selected=true] { border-color: var(--accent); font-weight: 600; 
 .check-list li { padding: 6px 0 6px 10px; border-bottom: 1px solid var(--line); border-left: 4px solid var(--line); }
 .check-list .ok { border-left-color: #2f7d4f; }
 .check-list .no_load, .check-list .does_not_switch { border-left-color: var(--bad); }
+.entity-list { margin-bottom: 6px; }
+.entity-list > button { margin-top: 8px; }
 .days { width: 100%; border-collapse: collapse; margin-bottom: 14px; table-layout: fixed; }
 .days th { font-size: 13px; font-weight: 600; text-align: left; padding: 3px 2px; }
 .days thead th:first-child { width: 42px; }

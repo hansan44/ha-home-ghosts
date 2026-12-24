@@ -368,7 +368,7 @@ function renderLive() {
   $("preview-bar").classList.toggle("live", live.live);
   $("pv-hint").textContent = running && sim ? `${weekday(sim.now, "short", D.time_zone)} ${clock(sim.now)} · ${t(live.live ? "live_on" : "preview_on")}` : t(live.restoring ? "live_end" : $("pv-live").checked ? "live_hint" : "preview_hint");
   const others = live.shutters.on && hasCovers() || live.music.on && hasMusic(), lamps = C.settings.module_lamps;
-  $("status").textContent = !live.connected ? t("st_offline") : !live.enabled ? t("st_off") : !lamps ? t(others ? "st_shutters" : "st_nothing")
+  $("status").textContent = !live.connected ? t("st_offline") : !live.enabled ? t("st_off") : live.home && !running ? t("st_home") : !lamps ? t(others ? "st_shutters" : "st_nothing")
     : running || !sim ? "" : t(sim.dark ? "st_dark" : "st_light");
   if (live.connected && C.follow.on) $("status").textContent += ` · ${t("st_follows")}`;
   liveModules(); liveFollow(); liveZones();
@@ -381,7 +381,7 @@ function renderTile(r, on = new Set(live.on)) {
   if (!node) return;
   const burning = r.lamps.filter(l => on.has(l.entity_id));
   node.classList.toggle("lit", burning.length > 0);
-  node.querySelector(".forgot").textContent = sim?.forgotten.includes(r.id) ? t("forgotten") : r.lamps.length && r.lamps.every(l => live.out[l.entity_id] || live.missing.includes(l.entity_id)) ? t("room_unused") : "";
+  node.querySelector(".forgot").textContent = !live.preview && live.enabled && live.occupied.includes(r.id) ? t("room_occupied") : sim?.forgotten.includes(r.id) ? t("forgotten") : r.lamps.length && r.lamps.every(l => live.out[l.entity_id] || live.missing.includes(l.entity_id)) ? t("room_unused") : "";
   const here = (sim?.people ?? []).filter(p => p.room === r.id).map(p => [p, C.persons.find(c => c.id === p.id)]).filter(x => x[1]);
   drawPeople(node.querySelector(".people"), here, r);
   drawLamps(node, r, C.settings.tile_lamps ? burning : [], here.length);
@@ -487,6 +487,7 @@ function roomPanel() {
       el("span", {}, t("windowless"), el("span", { className: "hint", textContent: t("windowless_h") }))),
     field(t("forget_here"), forget, t("forget_here_h")),
     el("h3", { textContent: t("lamps") }), search, list, el("p", { className: "hint", textContent: t("lamps_h") }), el("p", { className: "hint", textContent: t("night_h") }),
+    ...presencePanel(r),
     ...coverPanel(r, refreshTile),
     ...speakerPanel(r),
     ...connections,
@@ -549,7 +550,7 @@ function lampRows(r, update) {
     .sort((a, b) => rank(a) - rank(b));
   const rows = hits.slice(0, 40).map(e => {
     const lamp = chosen.get(e.entity_id), other = elsewhere.get(e.entity_id);
-    const notes = [e.entity_id, e.group && t("group"), other && t("used_in", { room: other.name }), lamp && live.missing.includes(e.entity_id) && t("missing"), lamp && whyOut(e.entity_id), lamp && e.entity_id in live.no_reaction && t(live.no_reaction[e.entity_id] ? "no_reaction_on" : "no_reaction_off"), lamp && ["no_load", "does_not_switch"].includes(live.check.result?.lamps[e.entity_id]) && t("check_" + live.check.result.lamps[e.entity_id])].filter(Boolean);
+    const notes = [e.entity_id, e.group && t("group"), other && t("used_in", { room: other.name }), lamp && live.missing.includes(e.entity_id) && t("missing"), lamp && whyOut(e.entity_id), lamp && live.hands.includes(e.entity_id) && t("by_hand"), lamp && e.entity_id in live.no_reaction && t(live.no_reaction[e.entity_id] ? "no_reaction_on" : "no_reaction_off"), lamp && ["no_load", "does_not_switch"].includes(live.check.result?.lamps[e.entity_id]) && t("check_" + live.check.result.lamps[e.entity_id])].filter(Boolean);
     const box = el("input", { type: "checkbox", checked: !!lamp, onchange: () => {
       if (lamp) r.lamps = r.lamps.filter(l => l !== lamp);
       else {
@@ -969,7 +970,7 @@ function labelSetting() {
 }
 function settingsPanel() {
   const s = C.settings, f = (key, min, max) => field(t(key), number(s, key, min, max), t(key + "_h"));
-  return [...moduleSwitches(), ...followSettings(), ...zoneSettings(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), ...nightSettings(), ...labelSetting(), f("sun_elevation", -18, 20), ...checkSettings(),
+  return [...moduleSwitches(), ...followSettings(), ...zoneSettings(), ...presenceSettings(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), ...nightSettings(), ...labelSetting(), f("sun_elevation", -18, 20), ...checkSettings(),
     ...shutterSettings(), ...musicSettings(), ...lookSettings(), ...entitySettings(), ...automationSettings()];
 }
 

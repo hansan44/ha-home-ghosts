@@ -504,6 +504,43 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(set(visits) & {"office", "kitchen"}, set())
         self.assertGreater(len([1 for _, e, on in lamps.events if on]), 20)         # life goes on in the other rooms
 
+    def test_real_people_are_left_alone(self):
+        """While somebody is in the living room, ghosts neither enter it nor touch its lamps."""
+        cfg, state = flat(3, forget_percent=60), {"since": None, "inside": set(), "entered": []}
+
+        def each(e, lamps, now):
+            hour = datetime.fromtimestamp(now, TZ).hour
+            busy = frozenset(["living"]) if 18 <= hour < 21 else frozenset()
+            if busy != e.occupied:
+                e.occupy(busy)
+                state["since"] = len(lamps.events) if busy else None
+                state["inside"] = {p.id for p in e.people.values() if p.room == "living"}
+            if busy:
+                self.assertFalse([x for x in lamps.events[state["since"]:] if "living" in x[1]])
+                here = {p.id for p in e.people.values() if p.room == "living"}
+                state["entered"] += here - state["inside"]
+                state["inside"] &= here
+        _, lamps = run(cfg, days=3, each=each)
+        self.assertEqual(state["entered"], [])
+        used = {e.split(".")[1][:-2] for t, e, on in lamps.events if on and 19 <= datetime.fromtimestamp(t, TZ).hour < 21}
+        self.assertLessEqual(used, {"hall", "bath", "bed", "office"})             # the kitchen is behind the living room
+        self.assertIn("living", {e.split(".")[1][:-2] for _, e, _ in lamps.events})
+
+    def test_lamp_switched_on_by_hand_stays_on(self):
+        cfg = flat(2, forget_percent=0)
+
+        def each(e, lamps, now):
+            if int(now) % 86400 == 61200:                          # 18:00
+                lamps["light.office_0"] = True
+                e.hands.add("light.office_0")
+            if int(now) % 86400 == 72000:                          # 21:00: switched off again
+                lamps["light.office_0"] = False
+                e.hands.discard("light.office_0")
+            if "light.office_0" in e.hands:
+                self.assertTrue(lamps["light.office_0"])
+                self.assertFalse(any(x == "light.office_1" and now - t < 1 and on for t, x, on in lamps.events[-3:]))     # it is bright already
+        run(cfg, days=2, each=each)
+
     def test_unavailable_lamps(self):
         _, lamps = run(flat(), days=1, prepare=lambda l: l.update({k: None for k in l if "living" in k}))
         self.assertFalse([e for e in lamps.events if "living" in e[1]])

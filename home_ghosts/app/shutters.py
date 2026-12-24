@@ -84,7 +84,7 @@ class Shutters:
     def _ready(self, now):
         """Rooms where it is time to do something. Sleeping people are left in peace."""
         sleepers = {p.room for p in self.engine.people.values() if p.mode == "sleep"}
-        return {r for r, t in self.due.items() if t <= now and r not in sleepers}
+        return {r for r, t in self.due.items() if t <= now and r not in sleepers and r not in self.engine.occupied}
 
     def _cared_for(self, but=None):
         return {r for p in self.engine.people.values() if p is not but
@@ -149,6 +149,8 @@ class Shutters:
         t, rng, s = now, self.engine.rng, self.settings
         low, high = sorted((s["shutter_partial_from"], s["shutter_partial_to"]))
         moved = set()
+        if room in self.engine.occupied:
+            return t
         for cover in self._to_move(room, closed):
             goal = CLOSED if closed else OPEN
             # Every shutter for itself: completely closed, or else somewhere in the range.

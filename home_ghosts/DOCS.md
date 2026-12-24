@@ -136,6 +136,17 @@ A separate module. Choose a **speaker** in the panel of a room and what may be p
 - The score is an estimate. It is read from what is stored for the automation, including groups, areas, labels, scenes, scripts and blueprints. With templates it can only guess, and automations outside of Home Assistant, for example in a Hue bridge or Node-RED, are unknown to it.
 - Some lamps do not report who switched them. Then the app goes by the automation that ran a few seconds earlier and refers to this lamp.
 
+## Real people
+
+If somebody is there all the same, they take precedence over the ghosts.
+
+- **In a room**: choose motion or presence sensors in its panel. While one of them reports somebody, no ghost enters the room, and its lamps, night lights and shutters are not touched. Ghosts cannot pass through it either. If a ghost happens to be inside, it leaves the light on. A few minutes after the last report (**Wait afterwards**) the room counts as free again; lamps that are still on are then switched off sooner or later like forgotten ones.
+- **At home**: under **Options → Real people → Pause while at home** choose people or groups. While one of them is at home, nothing is simulated, although Ghost stays on. It is a safety net next to the conditions; zones have their own.
+- **By hand**: with **Leave lamps alone that are switched on by hand** a lamp that somebody switches on during the simulation stays on until it is switched off again. The app recognises this by the change that comes neither from itself nor from an automation. Off by default.
+- When the simulation ends, lamps in rooms with real people are not switched off.
+
+The preview does not know about real people.
+
 ## Entities
 
 The app creates everything by itself, you do not need any helpers. **Options → Entities in Home Assistant** lists them all.
@@ -148,7 +159,7 @@ The app creates everything by itself, you do not need any helpers. **Options →
 | `binary_sensor.home_ghosts_running` | On while the simulation is running |
 | `binary_sensor.home_ghosts_no_reaction` | On if a lamp does not react (see [below](#lamps-that-do-not-react)); attributes `lamps` and `names`. Only if at least one lamp has a power sensor |
 | `binary_sensor.home_ghosts_lamp_check` | On if the last [lamp check](#lamp-check) found a problem |
-| `sensor.home_ghosts_status` | Status as text; attribute `code`: `off`, `day` or `dark`; with zones also `zones` |
+| `sensor.home_ghosts_status` | Status as text; attribute `code`: `off`, `day`, `dark` or `home` (paused, somebody is at home); with zones also `zones` |
 | `sensor.home_ghosts_lamps` | Number of lamps of the floor plan that are on; attributes with lamps and rooms |
 | `sensor.home_ghosts_paused_automations` | Number of paused automations; attribute with their entity IDs |
 | `sensor.home_ghosts_music` | What is playing where, if a room has music |
@@ -212,7 +223,7 @@ The **window** in a tile shows how far each shutter of the room is down, an arro
 - In hallways and on stairs the light goes on when passing through. Other rooms are crossed in the dark.
 - When the last person leaves a room, the light goes off, unless they forget it. How often is set under **Options**, or for a single room in its panel. Later somebody comes by to switch it off. The last one to go to bed checks all lights. As long as somebody is asleep, no light is forgotten, unless you switch off **No light left on while sleeping**. There you also choose whether this applies as soon as one person is asleep or only when everybody at home is.
 - Each lamp can have a role **while sleeping**, set in the panel of its room. **On as a night light**: it goes on by itself as soon as somebody sleeps and off when nobody sleeps any more or it gets light outside. In a bedroom only those count who sleep there. Otherwise it is used like any other lamp; at 0 % it is only a night light. People still switch on the proper light when they get up at night. **May be left on**: an exception to *No light left on while sleeping*. This lamp can be forgotten all night, as often as light is forgotten in this room, and nobody gets up for it.
-- A lamp in the setup that is already on, or is switched on by someone else, counts as forgotten and **is switched off** too.
+- A lamp in the setup that is already on, or is switched on by someone else, counts as forgotten and **is switched off** too, unless you choose otherwise under [Real people](#real-people).
 - If a lamp does not react, the command is repeated twice. An unavailable lamp gets no commands; once it is back, it is switched one more time if that is still needed.
 - **Not always set up**: a lamp that is only there now and then, for example a floor lamp on a smart plug, can be left out *for the time being*, or take part only while an entity is on. **With a switch of its own** the app creates this switch, `input_boolean.home_ghosts_<lamp>`; it removes it when no lamp uses it any more. As an alternative choose a label under **Options → Only lamps with label**; lamps without it take no part.
 - If none of the lamps of a room is there or available, nobody chooses this room as a destination. People spend their time in the others instead. Sleeping and passing through go on as usual.
@@ -344,6 +355,17 @@ Ein eigenes Modul. Wähle im Raum-Panel einen **Lautsprecher** und was dort lauf
 - Der Score ist eine Schätzung. Er stammt aus dem, was für die Automation gespeichert ist, einschließlich Gruppen, Bereichen, Labels, Szenen, Skripten und Blueprints. Bei Templates kann er nur raten, und Automationen außerhalb von Home Assistant, etwa in der Hue-Bridge oder Node-RED, kennt er nicht.
 - Manche Lampen melden nicht, wer sie geschaltet hat. Dann richtet sich die App nach der Automation, die wenige Sekunden vorher lief und diese Lampe benutzt.
 
+## Echte Personen
+
+Ist doch jemand da, geht das den Ghosts vor.
+
+- **In einem Raum**: Wähle im Raum-Panel Bewegungs- oder Präsenzmelder. Solange einer davon jemanden meldet, betritt kein Ghost den Raum, und seine Lampen, Nachtlichter und Rollläden werden nicht angefasst. Ghosts können dann auch nicht hindurchgehen. Ist gerade ein Ghost darin, lässt er das Licht an. Einige Minuten nach der letzten Meldung (**Danach noch warten**) gilt der Raum wieder als frei; brennende Lampen gehen dann früher oder später aus wie vergessene.
+- **Zu Hause**: Unter **Optionen → Echte Personen → Pausieren, solange zu Hause** wählst du Personen oder Gruppen. Solange eine davon zu Hause ist, wird nichts simuliert, obwohl Ghost eingeschaltet bleibt. Das ist eine Absicherung neben den Bedingungen; Zonen haben ihre eigene.
+- **Von Hand**: Mit **Von Hand eingeschaltete Lampen in Ruhe lassen** bleibt eine Lampe, die jemand während der Simulation einschaltet, an, bis sie wieder ausgeschaltet wird. Die App erkennt das daran, dass die Änderung weder von ihr selbst noch von einer Automation kommt. Standardmäßig aus.
+- Endet die Simulation, werden Lampen in Räumen mit echten Personen nicht ausgeschaltet.
+
+Die Vorschau weiß nichts von echten Personen.
+
 ## Entitäten
 
 Die App legt alles selbst an, du brauchst keine Helfer zu erstellen. **Optionen → Entitäten in Home Assistant** führt alle auf.
@@ -356,7 +378,7 @@ Die App legt alles selbst an, du brauchst keine Helfer zu erstellen. **Optionen 
 | `binary_sensor.home_ghosts_running` | An, solange die Simulation läuft |
 | `binary_sensor.home_ghosts_no_reaction` | An, wenn eine Lampe nicht reagiert (siehe [unten](#lampen-die-nicht-reagieren)); Attribute `lamps` und `names`. Nur, wenn mindestens eine Lampe einen Leistungssensor hat |
 | `binary_sensor.home_ghosts_lamp_check` | An, wenn der letzte [Lampentest](#lampentest) ein Problem gefunden hat |
-| `sensor.home_ghosts_status` | Status als Text; Attribut `code`: `off`, `day` oder `dark`; mit Zonen auch `zones` |
+| `sensor.home_ghosts_status` | Status als Text; Attribut `code`: `off`, `day`, `dark` oder `home` (pausiert, jemand ist zu Hause); mit Zonen auch `zones` |
 | `sensor.home_ghosts_lamps` | Anzahl brennender Lampen aus dem Grundriss; Lampen und Räume als Attribute |
 | `sensor.home_ghosts_paused_automations` | Anzahl pausierter Automationen; Entitäts-IDs als Attribut |
 | `sensor.home_ghosts_music` | Was wo läuft, falls ein Raum Musik hat |
@@ -413,7 +435,7 @@ Das **Fenster** in einer Kachel zeigt, wie weit jeder Rollladen des Raums unten 
 - In Flur und Treppe geht das Licht beim Durchgehen an. Andere Räume werden im Dunkeln durchquert.
 - Verlässt die letzte Person einen Raum, geht das Licht aus, außer sie vergisst es. Wie oft, steht unter **Optionen** oder für einzelne Räume im Raum-Panel. Später kommt jemand vorbei und macht es aus. Wer zuletzt ins Bett geht, kontrolliert alle Lichter. Solange jemand schläft, wird kein Licht vergessen, außer du schaltest **Beim Schlafen kein Licht vergessen** aus. Dort wählst du auch, ob das gilt, sobald einer schläft, oder erst, wenn alle schlafen, die zu Hause sind.
 - Jede Lampe kann **beim Schlafen** eine Aufgabe haben, einstellbar im Raum-Panel. **Als Nachtlicht an**: Sie geht von selbst an, sobald jemand schläft, und aus, wenn niemand mehr schläft oder es draußen hell wird. Im Schlafzimmer zählen nur die Personen, die dort schlafen. Sonst wird sie benutzt wie jede andere Lampe; bei 0 % ist sie nur Nachtlicht. Wer nachts aufsteht, macht trotzdem das normale Licht an. **Darf anbleiben**: eine Ausnahme von *Beim Schlafen kein Licht vergessen*. Diese Lampe kann die ganze Nacht vergessen werden, so oft wie in diesem Raum Licht vergessen wird, und niemand steht dafür auf.
-- Eine ausgewählte Lampe, die schon brennt oder von jemand anderem eingeschaltet wird, gilt als vergessen und **wird ebenfalls ausgeschaltet**.
+- Eine ausgewählte Lampe, die schon brennt oder von jemand anderem eingeschaltet wird, gilt als vergessen und **wird ebenfalls ausgeschaltet**, außer du stellst es unter [Echte Personen](#echte-personen) anders ein.
 - Reagiert eine Lampe nicht, wird der Befehl zweimal wiederholt. Eine nicht verfügbare Lampe bekommt keine Befehle; ist sie wieder da, wird sie noch einmal geschaltet, falls das dann noch nötig ist.
 - **Steht nicht immer da**: Eine Lampe, die es nur zeitweise gibt, zum Beispiel eine Stehlampe an einem Zwischenstecker, kann *zurzeit nicht* mitmachen oder nur, solange eine Entität an ist. **Mit eigenem Schalter** legt die App diesen Schalter an, `input_boolean.home_ghosts_<lampe>`, und entfernt ihn, wenn keine Lampe ihn mehr nutzt. Alternativ wählst du unter **Optionen → Nur Lampen mit Label** ein Label; Lampen ohne es machen nicht mit.
 - Ist von den Lampen eines Raums keine da oder verfügbar, sucht sich niemand diesen Raum als Ziel aus. Die Personen verbringen ihre Zeit dann in den anderen. Schlafen und Durchgehen bleiben wie gewohnt.

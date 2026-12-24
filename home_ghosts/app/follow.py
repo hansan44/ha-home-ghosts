@@ -127,7 +127,7 @@ class Follow:
                 options = next((o for o in (["on", "off"], ["home", "not_home"], ["open", "closed"], ["locked", "unlocked"]) if value in o), ["on", "off"])
             if domain in ("person", "device_tracker"):
                 options = options + [z for z in zones if z]
-            result.append({"entity_id": entity, "name": attributes.get("friendly_name") or entity, "state": value[:100], "unit": attributes.get("unit_of_measurement"),
+            result.append({"entity_id": entity, "name": attributes.get("friendly_name") or entity, "state": value[:100], "unit": attributes.get("unit_of_measurement"), "kind": attributes.get("device_class"),
                            "options": [str(o) for o in options[:100]]})
         result.sort(key=lambda e: str(e["name"]).casefold())
         return web.json_response(result)

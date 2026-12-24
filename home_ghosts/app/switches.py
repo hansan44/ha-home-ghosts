@@ -129,9 +129,14 @@ class Zones:
         """Ids of the zones that are switched on, None if there are no zones."""
         return frozenset(i for i, s in self.switches.items() if s.on) if self.switches else None
 
+    @property
+    def running(self):
+        """Those on that are not paused because somebody is at home there."""
+        return self.on and self.on - self.app.presence.homes if self.switches else None
+
     def check(self, now):
         for follow in self.follows.values():
             follow.check(now)
 
     def live(self):
-        return {i: {"on": s.on, "helper": s.helper, "running": self.app.main.on and s.on, "follow": self.follows[i].live()} for i, s in self.switches.items()}
+        return {i: {"on": s.on, "helper": s.helper, "running": self.app.main.on and i in self.running and "" not in self.app.presence.homes, "home": i in self.app.presence.homes or "" in self.app.presence.homes, "follow": self.follows[i].live()} for i, s in self.switches.items()}
