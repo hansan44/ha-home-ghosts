@@ -28,6 +28,7 @@ class HomeAssistant:
         self._ws = None
         self._id = 0
         self._waiting = {}
+        self._newer = set()       # entities that have changed while the connection was being set up
 
     async def run(self):
         delay = 2
@@ -82,13 +83,15 @@ class HomeAssistant:
             await asyncio.gather(setup, return_exceptions=True)
 
     async def _setup(self):
-        # Subscribe first, so no change between the two calls is lost.
+        # Subscribe first, so no change between the two calls is lost. What such a change says is newer than the snapshot.
+        self._newer.clear()
         await self.call("subscribe_events", event_type="state_changed")
         await self.call("subscribe_events", event_type="automation_triggered")
         for kind in EVENTS:
             await self.call("subscribe_events", event_type=kind)
         for state in await self.call("get_states"):
-            self.states[state["entity_id"]] = state
+            if state["entity_id"] not in self._newer:
+                self.states[state["entity_id"]] = state
         try:
             self.user = (await self.call("auth/current_user")).get("id")
         except (CommandError, AttributeError):
@@ -108,6 +111,8 @@ class HomeAssistant:
         entity, new = data.get("entity_id"), data.get("new_state")
         if not entity:
             return
+        if not self.connected:
+            self._newer.add(entity)
         if new is None:
             self.states.pop(entity, None)
         else:

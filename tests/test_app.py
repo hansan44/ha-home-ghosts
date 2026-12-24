@@ -495,6 +495,24 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await until(lambda: self.app.ha.connected)
         self.assertFalse(self.tasks[0].done())
 
+    async def test_change_right_after_the_connection(self):
+        """What happens between the snapshot of all states and its arrival counts, not the snapshot."""
+        await until(lambda: self.app.helper)
+        await self.stop()
+        real = FakeHA.handle
+
+        async def handle(ha, ws, m):
+            result = await real(ha, ws, m)
+            if m["type"] == "get_states":
+                result = json.loads(json.dumps(result))
+                await ha.set("light.flur", "on")
+                await ha.set("light.bad", None)
+            return result
+        with mock.patch.object(FakeHA, "handle", handle):
+            await self.launch()
+            await until(lambda: self.app.ha.connected)
+        self.assertEqual((self.app.ha.on("light.flur"), "light.bad" in self.app.ha.states, self.app.ha.on("light.kueche")), (True, False, False))
+
     async def test_lamps_that_appear_after_the_connection(self):
         """Home Assistant has just started and loads the bridges of the lamps later."""
         await self.configure()
