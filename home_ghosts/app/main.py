@@ -287,6 +287,7 @@ class App:
         if self.engine:                    # otherwise nobody stops its music if the simulation is off by now
             self.speakers.release()
         self.engine = None
+        self.lost = {e for e in self.power.lamps if self.ha.on(e) is None}       # after a start of Home Assistant many lamps appear later
         for switch in self.switches:
             switch.helper = None
         self.speakers.user = self.ha.user

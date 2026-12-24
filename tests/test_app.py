@@ -495,6 +495,23 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await until(lambda: self.app.ha.connected)
         self.assertFalse(self.tasks[0].done())
 
+    async def test_lamps_that_appear_after_the_connection(self):
+        """Home Assistant has just started and loads the bridges of the lamps later."""
+        await self.configure()
+        await self.ha.set("input_boolean.home_ghosts", "on")
+        await until(lambda: self.app.enabled)
+        await self.stop()
+        await self.ha.set("light.stehlampe", None)
+        await self.ha.set("light.kueche", "unavailable")
+        with mock.patch("random.Random.uniform", lambda s, a, b: a), mock.patch("engine.Engine._dwell", lambda *a: 9e5):
+            await self.launch()
+            await until(lambda: self.app.enabled and self.app.engine)
+            await asyncio.sleep(3)
+            for lamp in self.LAMPS:
+                self.ha.states[lamp] = {"entity_id": lamp, "attributes": {}}
+                await self.ha.set(lamp, "off")
+            await until(lambda: "on" in [self.lamp(l) for l in self.LAMPS], 12)
+
     async def test_new_installation_takes_over_the_helper(self):
         await self.configure()
         await self.light_on()
