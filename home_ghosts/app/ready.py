@@ -18,6 +18,7 @@ class Ready:
     def __init__(self, app):
         self.app = app
         self.known = {}           # entity -> last known answer; it may be unavailable for a moment
+        self.owner = {}           # entity_id of such a switch -> lamp it was created for, until that is part of the setup
         self.made = dict(app.state.get("lamp_switches") or {})      # entity_id of a switch we created -> id of the helper
 
     def _on(self, entity):
@@ -44,16 +45,17 @@ class Ready:
     async def create(self, lamp):
         """A switch that tells whether a lamp is set up. Returns its entity_id."""
         ha, name = self.app.ha, self.app.name_of(lamp)
-        wanted = f"Home Ghosts {name}"
-        taken = {s.name for s in self.app.switches}
-        if wanted in taken:
-            wanted += " 2"
+        used = {l["enabled"]: l["entity_id"] for r in self.app.config["rooms"] for l in r["lamps"]}
+        taken = {slug(s.name) for s in self.app.switches} | {i for e, i in self.made.items() if used.get(e, self.owner.get(e)) != lamp}       # another lamp of the same name
+        wanted, number = f"Home Ghosts {name}", 2
+        while slug(wanted) in taken:
+            wanted, number = f"Home Ghosts {name} {number}", number + 1
         found = next((i["id"] for i in await ha.call("input_boolean/list") if i["id"] == slug(wanted)), None)
         item = found or (await ha.call("input_boolean/create", name=wanted, icon="mdi:floor-lamp"))["id"]
         if not found:
             await ha.call("input_boolean/update", input_boolean_id=item, name=self.app.texts["switch_lamp"].format(name=name), icon="mdi:floor-lamp")
         entity = next((e["entity_id"] for e in await ha.call("config/entity_registry/list") if e["platform"] == "input_boolean" and e["unique_id"] == item), f"input_boolean.{item}")
-        self.made[entity] = item
+        self.made[entity], self.owner[entity] = item, lamp
         self._save()
         await ha.call("call_service", domain="input_boolean", service="turn_on", target={"entity_id": entity})
         return entity
@@ -72,4 +74,5 @@ class Ready:
         except (ConnectionError, asyncio.TimeoutError):
             return                # next time
         self.made.pop(entity, None)
+        self.owner.pop(entity, None)
         self._save()

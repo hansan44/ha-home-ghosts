@@ -154,6 +154,25 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         await self.ha.event("entity_registry_updated", action="update")
         await until(lambda: self.app.ready.out() == {"light.stehlampe": "no_label"})
 
+    async def test_lamps_with_the_same_name_get_switches_of_their_own(self):
+        await self.configure()
+        self.ha.states["light.kueche"]["attributes"]["friendly_name"] = "Stehlampe"
+        await self.ha.set("light.kueche", "off")
+        await until(lambda: self.app.name_of("light.kueche") == "Stehlampe")
+
+        async def create(lamp):
+            return (await (await self.http.post("/api/lamp_switch", json={"lamp": lamp})).json())["entity"]
+        first = await create("light.stehlampe")
+        self.assertEqual([await create("light.kueche"), await create("light.stehlampe"), await create("light.kueche")], [f"{first}_2", first, f"{first}_2"])
+        config = json.loads(json.dumps(self.app.config))
+        config["rooms"][0]["lamps"][0]["enabled"] = first
+        self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+        await until(lambda: [h["entity_id"] for h in self.ha.helpers] == ["input_boolean.home_ghosts", first])      # nobody needs the other one
+        await self.stop()
+        await self.launch()
+        await until(lambda: self.app.ha.connected)
+        self.assertEqual([await create("light.stehlampe"), await create("light.kueche")], [first, f"{first}_2"])
+
     async def test_unavailable_lamp_is_not_bombarded(self):
         await self.configure()
         await self.light_on()
