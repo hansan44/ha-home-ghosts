@@ -556,6 +556,26 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         await self.light_on()
         self.assertGreaterEqual(len([c for c in self.ha.calls if c[1] and c[0].startswith("light.")]), 2)
 
+    async def test_lamp_that_does_not_go_off_is_left_alone_for_a_while(self):
+        await self.configure()
+        await self.light_on()
+        lamp = next(e for e in ("light.stehlampe", "light.kueche") if self.lamp(e) == "on")
+        told = lambda: self.ha.calls.count((lamp, False))
+        self.ha.ignore[lamp] = 1000
+        with mock.patch.object(app_module, "COOLDOWN", 4, create=True):
+            await self.ha.set("input_boolean.home_ghosts", "off")
+            await until(lambda: told() == 3)                     # as often as any other command
+            await asyncio.sleep(3)
+            self.assertEqual(told(), 3)
+            await until(lambda: told() == 4)                     # still ours, so it is tried again later
+            await until(lambda: told() == 6)
+            await self.ha.set("input_boolean.home_ghosts", "on")
+            await until(lambda: self.app.enabled)
+            await self.ha.set("input_boolean.home_ghosts", "off")
+            await until(lambda: told() > 6, 3)                   # somebody asks for it: at once
+        self.ha.ignore.clear()
+        await until(lambda: self.lamp(lamp) == "off" and not self.app.lamps.owned)
+
     async def test_connection_is_closed_while_logging_in(self):
         """Home Assistant is shutting down, or something unforeseen happens: try again, never give up."""
         await self.configure()

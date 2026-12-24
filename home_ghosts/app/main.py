@@ -43,6 +43,7 @@ LOG = logging.getLogger("main")
 STATIC = Path(__file__).parent / "static"
 INGRESS_PROXY = "172.30.32.2"
 RETRY_DELAYS = (10, 30, 90)
+COOLDOWN = 300                # seconds until a lamp that did not go off is tried again
 HELPER_RETRY = 15
 LATE, FORGET = 300, 86400     # seconds a lamp may be unavailable until it is no longer switched on, or off
 PREVIEW_SPEEDS = (1, 30, 120, 600)
@@ -56,6 +57,11 @@ class RealLamps:
         self.owned = set(app.state.get("owned", []))
         self.told = {}            # entity -> (on, time) of our last command
         self.wanted = {}          # entity -> [on, attempt, time of next check, since when it is unavailable]
+        self.resting = {}         # entity -> until when a lamp that did not go off is left alone
+
+    def loose(self, now):
+        """Lamps still on that nobody is about to switch off, apart from those that did not react a moment ago."""
+        return {e for e in self.owned if e not in self.wanted and self.resting.get(e, 0) <= now}
 
     def get(self, entity):
         current = self.ha.on(entity)
@@ -64,6 +70,7 @@ class RealLamps:
         return current
 
     def set(self, entity, on):
+        self.resting.pop(entity, None)
         self.app.power.expect(entity, on, time.time())
         there = self.ha.on(entity) is not None
         self.wanted[entity] = [on, 0, time.time() + RETRY_DELAYS[0], None if there else time.time()]
@@ -113,6 +120,8 @@ class RealLamps:
                 if attempt + 1 >= len(RETRY_DELAYS):
                     LOG.warning("%s does not react, giving up", entity)
                     del self.wanted[entity]
+                    if not on:
+                        self.resting[entity] = now + COOLDOWN
                     self.changed(entity)
                 else:
                     entry[1], entry[2] = attempt + 1, now + RETRY_DELAYS[attempt + 1]
@@ -460,14 +469,15 @@ class App:
         self._begin()
         if self.livetest.busy:
             return
-        if not self.enabled and (self.lit or self.lamps.owned - set(self.lamps.wanted)):
+        loose = self.lamps.loose(now)
+        if not self.enabled and (self.lit or loose):
             if self.engine:
                 self.speakers.release()
+            self.lamps.release(None if self.lit else loose)
             self.lit, self.engine = False, None
-            self.lamps.release()
         config = self.current()
         if self.enabled:                   # lamps of zones that have been switched off
-            self.lamps.release(self.lamps.owned - set(self.lamps.wanted) - {l["entity_id"] for r in config["rooms"] for l in r["lamps"]})
+            self.lamps.release(loose - {l["entity_id"] for r in config["rooms"] for l in r["lamps"]})
         if not self.running:
             if self.engine:
                 self.speakers.release()
