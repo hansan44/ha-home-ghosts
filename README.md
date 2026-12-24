@@ -101,6 +101,8 @@ python3 tests/test_learn.py             # learning from made-up homes with a kno
 pip install aiohttp
 python3 tests/test_follow.py            # following other entities
 python3 tests/test_app.py               # server against a fake Home Assistant
+pip install playwright
+python3 tests/test_ui.py                # interface in a real browser (Chromium), against a fake Home Assistant
 
 # try the interface without a real Home Assistant:
 python3 tests/fake_ha.py 8123 &

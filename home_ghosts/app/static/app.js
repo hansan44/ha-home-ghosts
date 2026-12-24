@@ -696,10 +696,15 @@ function usageEditor(data, onchange, { disabled = false, counts }) {
     const p = active != null && points()[active], fixed = active === 0 || active === points().length - 1;
     const undo = el("button", { textContent: t("undo"), disabled: !history.length, onclick: () => { Object.assign(data, history.pop()); active = null; commit(); } });
     const whole = el("button", { textContent: t("whole_curve"), "aria-pressed": picked.whole, onclick: () => { picked.whole = !picked.whole; active = null; draw(); } });
+    let taken = p && hhmm(p[0] % 24);
+    const take = e => {            // not with every digit, as "change" would
+      const [h, m] = e.target.value.split(":").map(Number), x = Math.round((h + m / 60) * 4) / 4;
+      if (e.target.value === taken || !Number.isFinite(x)) return;
+      taken = e.target.value;
+      remember(); movePoint(x, p[1]); commit();
+    };
     pointbar.replaceChildren(...(disabled ? [] : p ? [
-      el("input", { type: "time", step: 900, value: hhmm(p[0] % 24), disabled: fixed, "aria-label": t("time"), onchange: e => {
-        const [h, m] = e.target.value.split(":").map(Number), x = Math.round((h + m / 60) * 4) / 4;
-        if (Number.isFinite(x)) { remember(); movePoint(x, p[1]); commit(); } } }),
+      el("input", { type: "time", step: 900, value: taken, disabled: fixed, "aria-label": t("time"), onblur: take, onkeydown: e => { if (e.key === "Enter") take(e); } }),
       el("input", { type: "number", min: kind().low, max: kind().high, step: "any", value: p[1], "aria-label": t(kind().name), onchange: e => { if (Number.isFinite(e.target.valueAsNumber)) { remember(); movePoint(p[0], e.target.valueAsNumber); commit(); } } }),
       el("button", { className: "danger", textContent: t("del_point"), disabled: fixed, onclick: removePoint }), undo] : [whole, undo]));
 
@@ -781,6 +786,7 @@ function usageEditor(data, onchange, { disabled = false, counts }) {
   };
   chart.onpointerdown = e => {
     if (e.button || disabled || drag) return;
+    if (pointbar.contains(document.activeElement)) document.activeElement.blur();       // takes over what has been typed
     const pos = where(e);
     chart.setPointerCapture(e.pointerId);
     drag = { id: e.pointerId, pos, point: picked.whole ? null : nearest(pos), base: points().map(p => [...p]), moved: false };
@@ -820,7 +826,7 @@ function usageEditor(data, onchange, { disabled = false, counts }) {
 function dayTable(data, columns, onchange, { disabled = false, check = null } = {}) {
   const table = el("table", { className: `days${check ? " wide" : ""}${columns.length > 2 ? " narrow" : ""}` });
   const fill = () => {
-    const focused = table.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
+    const active = table.contains(document.activeElement) && document.activeElement, focused = active && active.getAttribute("aria-label");
     const row = (label, value, set, off, all) => {
       const box = check && el("input", { type: "checkbox", "aria-label": label.long, checked: check.get(all ? null : label.day), onchange: ev => { check.set(all ? null : label.day, ev.target.checked); onchange(); fill(); } });
       return el("tr", { className: all ? "all" : "" }, el("th", { scope: "row" }, check ? el("label", {}, box, label.text) : label.text),
@@ -832,16 +838,23 @@ function dayTable(data, columns, onchange, { disabled = false, check = null } = 
         }));
     };
     const same = key => data[key].every(v => v === data[key][0]) ? data[key][0] : null;
-    table.replaceChildren(el("thead", {}, el("tr", {}, el("th"), ...columns.map(([name]) => el("th", { scope: "col", textContent: name })))),
+    const parts = [el("thead", {}, el("tr", {}, el("th"), ...columns.map(([name]) => el("th", { scope: "col", textContent: name })))),
       el("tbody", {}, row({ text: t("all_days"), long: t("all_days") }, same, (key, v) => { data[key] = Array(7).fill(v); setTimeout(fill); }, disabled, true),
         ...Array.from({ length: 7 }, (_, d) => row({ day: d, text: dayName(d, "short"), long: dayName(d, "long") }, key => data[key][d],
-          (key, v) => { data[key][d] = v; setTimeout(fill); }, disabled || (check && !check.get(d)), false))));
+          (key, v) => { data[key][d] = v; setTimeout(fill); }, disabled || (check && !check.get(d)), false)))];
+    if (active && active.type === "time") {      // it reports every digit: whoever is typing has to stay in this field
+      const fresh = [...parts[1].querySelectorAll("td, th")], at = [...table.tBodies[0].querySelectorAll("td, th")].indexOf(active.parentNode), value = fresh[at].firstChild.value;
+      if (active.value !== value) active.value = value;
+      [...table.tBodies[0].querySelectorAll("td, th")].forEach((cell, i) => { if (i !== at) cell.replaceWith(fresh[i]); });
+      return;
+    }
+    table.replaceChildren(...parts);
     if (focused) [...table.querySelectorAll("[aria-label]")].find(n => n.getAttribute("aria-label") === focused)?.focus();
   };
   fill();
   return table;
 }
-const timeCell = (value, set) => el("input", { type: "time", value: value ?? "", onchange: e => { if (e.target.value) set(e.target.value); else e.target.value = value ?? ""; } });
+const timeCell = (value, set) => el("input", { type: "time", value: value ?? "", onchange: e => { if (e.target.value) set(value = e.target.value); else e.target.value = value ?? ""; } });
 const numberCell = (min, max) => (value, set) => el("input", { type: "number", min, max, step: "any", inputMode: "decimal", value: value ?? "", placeholder: "…",
   onchange: e => { const v = e.target.valueAsNumber; if (Number.isFinite(v)) set(Math.min(max, Math.max(min, v))); else e.target.value = value ?? ""; } });
 const USAGE = [[0, "u0"], [0.5, "u05"], [1, "u1"], [1.5, "u15"], [2, "u2"], [3, "u3"]];

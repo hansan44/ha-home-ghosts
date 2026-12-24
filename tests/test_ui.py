@@ -1,0 +1,147 @@
+"""The user interface in a real browser, against a fake Home Assistant (needs aiohttp, playwright and Chromium; skipped without)."""
+import asyncio
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, "..", "home_ghosts", "app")]
+import main as app_module  # noqa: E402
+from aiohttp.test_utils import TestServer  # noqa: E402
+from fake_ha import FakeHA  # noqa: E402
+from model import normalize  # noqa: E402
+from test_app import PORT, ROOMS, until  # noqa: E402
+
+try:
+    from playwright.async_api import async_playwright
+except ImportError:
+    async_playwright = None
+CHROMIUM = next((p for p in (os.environ.get("CHROMIUM"), "/usr/bin/chromium", "/usr/bin/chromium-browser") if p and os.path.exists(p)), None)
+WEEK = [0, 1, 2, 3, 4, 5, 6]
+
+
+@unittest.skipUnless(async_playwright, "playwright is not installed")
+class BrowserTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.ha = FakeHA()
+        self.runner = await self.ha.start(PORT)
+        self.app = app_module.App(self.dir.name, f"http://127.0.0.1:{PORT}/api/websocket", "x", dev=True)
+        self.tasks = [asyncio.create_task(self.app.ha.run()), asyncio.create_task(self.app.loop())]
+        self.server = TestServer(self.app.web_app())
+        await self.server.start_server()
+        self.url = str(self.server.make_url("/"))
+        await until(lambda: self.app.helper)
+        self.app.set_config(normalize(self.setup_config()))
+        self.playwright = await async_playwright().start()
+        # With this switch time fields ask in the language in their attribute "lang": 24 hours, or AM and PM. Without it only the installed language of the browser counts.
+        self.browser = await self.playwright.chromium.launch(executable_path=CHROMIUM, args=["--no-sandbox", "--enable-blink-features=LangAttributeAwareFormControlUI"])
+        self.errors = []
+
+    async def asyncTearDown(self):
+        await self.browser.close()
+        await self.playwright.stop()
+        for task in self.tasks:
+            task.cancel()
+        await asyncio.gather(*self.tasks, return_exceptions=True)
+        await self.server.close()
+        await self.runner.cleanup()
+        self.assertEqual(self.errors, [])
+
+    @staticmethod
+    def setup_config():
+        config = json.loads(json.dumps(ROOMS))
+        config["rooms"][0].update(covers=["cover.wohnzimmer"], speaker="media_player.wohnzimmer", music=[{"name": "Jazz", "type": "music", "id": "pl/2"}])
+        config["rooms"].append({"id": "d", "type": "door"})
+        config["links"].append({"a": "a", "b": "d"})
+        config["persons"][0].update(out=True, out_days=WEEK, out_from=["08:00"] * 7, out_to=["17:00"] * 7)
+        config["rules"] = {"window": {"days": WEEK, "from": ["16:30"] * 7, "to": ["23:30"] * 7}, "shutter_from": {"from": ["15:00"] * 7}}
+        return config
+
+    async def open(self, language="de"):
+        page = await (await self.browser.new_context(viewport={"width": 1400, "height": 950})).new_page()
+        await page.add_init_script("""const create = document.createElement.bind(document);
+            document.createElement = (tag, ...more) => { const node = create(tag, ...more); if (tag === "input") node.lang = "%s"; return node; };""" % language)
+        page.on("pageerror", lambda e: self.errors.append(str(e)))
+        await page.goto(self.url)
+        await self.loaded(page)
+        return page
+
+    @staticmethod
+    async def loaded(frame):
+        await frame.wait_for_function("typeof C !== 'undefined' && C && live")
+
+    async def show(self, page, tab):
+        await page.evaluate("t => { tab = t; renderPanel(); document.querySelectorAll('details').forEach(d => d.open = true); }", tab)
+        await page.wait_for_timeout(100)
+
+    async def type(self, page, field, keys):
+        """Like somebody at a keyboard: click on the hours, then type."""
+        await field.scroll_into_view_if_needed()
+        box = await field.bounding_box()
+        await page.mouse.click(box["x"] + 10, box["y"] + box["height"] / 2)
+        for key in keys:
+            await page.keyboard.press(key, delay=20)
+            await page.wait_for_timeout(100)
+
+    async def test_typing_times_into_the_tables(self):
+        page = await self.open()
+        for tab, table, column, value in (("persons", 0, 0, lambda c: c["persons"][0]["wake"]), ("persons", 0, 1, lambda c: c["persons"][0]["sleep"]),
+                                          ("persons", 1, 0, lambda c: c["persons"][0]["out_from"]), ("persons", 1, 1, lambda c: c["persons"][0]["out_to"]),
+                                          ("settings", 0, 0, lambda c: c["rules"]["window"]["from"]), ("settings", 0, 1, lambda c: c["rules"]["window"]["to"]),
+                                          ("settings", 1, 0, lambda c: c["rules"]["shutter_from"]["from"])):
+            for row, keys, result in ((1, "0730", "07:30"), (7, "2215", "22:15"), (0, "1845", "18:45")):
+                with self.subTest(tab=tab, table=table, column=column, row=row):
+                    await self.show(page, tab)
+                    tables = page.locator("table.days")
+                    cell = tables.nth(table).locator("tbody tr").nth(row).locator("input[type=time]").nth(column)
+                    await self.type(page, cell, keys)
+                    self.assertEqual(await cell.input_value(), result)
+                    days = WEEK if row == 0 else [row - 1]
+                    await until(lambda: all(value(self.app.config)[d] == result for d in days), 4)
+                    shown = [await i.input_value() for i in await tables.nth(table).locator("tbody tr").locator("input[type=time]").all()]
+                    now, columns = value(self.app.config), len(shown) // 8
+                    self.assertEqual([shown[8 * 0 + column], *shown[columns + column::columns]], [now[0] if len(set(now)) == 1 else "", *now])
+
+    async def test_typing_times_with_am_and_pm(self):
+        page = await self.open("en")
+        await self.show(page, "persons")
+        cell = page.locator("table.days").first.locator("tbody tr").nth(1).locator("input[type=time]")
+        for i, keys, result in ((0, "0730A", "07:30"), (1, "1015P", "22:15")):
+            await self.type(page, cell.nth(i), keys)
+            self.assertEqual(await cell.nth(i).input_value(), result)
+        await until(lambda: (self.app.config["persons"][0]["wake"][0], self.app.config["persons"][0]["sleep"][0]) == ("07:30", "22:15"), 4)
+
+    async def test_typing_times_into_single_fields(self):
+        page = await self.open()
+        await self.show(page, "settings")
+        field = page.locator("#content input[type=time]:not(table input)").first
+        await self.type(page, field, "0730")
+        await until(lambda: "07:30" in (self.app.config["settings"]["music_quiet_from"], self.app.config["settings"]["music_quiet_to"]), 4)
+
+    async def test_typing_the_time_of_a_point_of_a_curve(self):
+        config = json.loads(json.dumps(self.app.config))
+        config["rooms"][0]["days"]["curve"] = [[[0, 10], [5, 20], [7, 60], [12, 40], [24, 10]]] * 7
+        self.app.set_config(normalize(config))
+        page = await self.open()
+        await page.evaluate("selected = 'a'; tab = 'room'; renderPanel(); document.querySelectorAll('details').forEach(d => d.open = true)")
+        point = page.locator(".chart .handle").nth(2)
+        curve = lambda: self.app.config["rooms"][0]["days"]["curve"][0]
+        count = await page.locator(".chart .handle").count()
+        field = page.locator(".pointbar input[type=time]")
+        for keys, leave in (("0730", ["Enter"]), ("0815", ["Tab", "Tab"])):
+            await point.focus()
+            await page.keyboard.press("Enter")
+            await self.type(page, field, keys)
+            self.assertEqual(await field.input_value(), f"{keys[:2]}:{keys[2:]}")
+            for key in leave:                      # the first Tab goes to the little clock
+                await page.keyboard.press(key)
+            await until(lambda: [p[0] for p in curve()][2:3] == [int(keys[:2]) + int(keys[2:]) / 60], 4)
+        self.assertEqual(len(curve()), count)
+
+
+if __name__ == "__main__":
+    unittest.main()
