@@ -7,7 +7,7 @@ Imaginary people walk through your rooms and use the lights the way real people 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
-  <img src="docs/images/overview-light.png" alt="Floor plan of a made-up house in the preview: three ghosts cook, listen to music and work at a laptop, the lamps of their rooms are on">
+  <img src="docs/images/overview-light.png" alt="Floor plan of a made-up house in the preview: three ghosts cook, watch TV and paint, and somebody forgot the light in the hallway">
 </picture>
 
 *All screenshots show a made-up house.*
@@ -51,7 +51,7 @@ Updates appear in Home Assistant like those of any other app.
 
 1. **Draw your home.** Open **Home Ghosts** from the sidebar. **Import areas** turns your Home Assistant areas into tiles with their lamps, **+ Room** adds more. Drag the tiles so they resemble your home.
 2. **Connect the rooms.** Press **Connect rooms** and tap two neighbouring rooms. People only walk along these connections. For another floor use **+ Stairs**.
-3. **Check the lamps.** Tap a room to choose its type and lamps, and how often each lamp is used.
+3. **Check the lamps.** Tap a room to choose its type and lamps, how often each lamp is used, and special roles such as night light or television light.
 4. **Set the routine.** **Types** holds curves for how often and how long rooms are used. **Learn from everyday life** can work them out from your history instead.
 5. **Add the people** with the times they get up, go to bed and are out.
 6. **Try it.** **Start preview** plays a day in fast motion. No real device is switched unless you tick **Live**.
@@ -70,6 +70,15 @@ Under **Options → Switch Ghost automatically** you combine conditions, for exa
 | Conditions | Automations that interfere |
 | --- | --- |
 | <img src="docs/images/conditions.png" width="300" alt="Conditions that switch the simulation on, combined with AND and OR"> | <img src="docs/images/automations.png" width="300" alt="List of automations with a score from 0 to 100 and the reasons"> |
+
+### Several apartments
+
+Under **Options → Zones** you divide a house into parts that are simulated independently, each with its own rooms, people, switch and conditions. Shared rooms such as a stairwell belong to several zones. The stripe on top of a tile shows its zone.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/zones-dark.png">
+  <img src="docs/images/zones-light.png" alt="Made-up house with two apartments as zones: coloured stripes on the tiles, a shared stairwell, and the settings of one zone">
+</picture>
 
 Shutters, music, night lights, entities and everything else are explained in the [full guide](home_ghosts/DOCS.md).
 
