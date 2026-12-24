@@ -4,7 +4,7 @@ const GRID = 20, GAP = 5;                  // GAP: tiles are drawn this much sma
 let D, C, live;                             // bootstrap data, config, live state
 let tab = "room", selected = null, selectedLink = null, connecting = false, connectFrom = null;
 let shownUse = null;                        // type whose values the room panel shows
-let view = { x: 40, y: 40, k: 1 }, saveTimer = null, saving = false, dirty = false, lampQuery = "", shownType = null, gesture = null;
+let view = { x: 40, y: 40, k: 1 }, saveTimer = null, saving = false, dirty = false, loading = false, edits = 0, lampQuery = "", shownType = null, gesture = null;
 
 const t = (key, vars = {}) => (L[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k]);
 const room = id => C.rooms.find(r => r.id === id);
@@ -46,7 +46,7 @@ async function api(method, path, body) {
 /* ---------- saving ---------- */
 function changed() {
   recordPlan();
-  dirty = true;
+  dirty = true; edits++;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, 500);
 }
@@ -73,8 +73,13 @@ async function save() {
 
 /* ---------- loading and live updates ---------- */
 async function load() {
-  D = await api("GET", "bootstrap");
-  C = D.config; lastPlan = planCopy(); live = D.live; dirty = false;
+  const before = edits;
+  let fresh;
+  loading = true;
+  try { fresh = await api("GET", "bootstrap"); } finally { loading = false; }
+  if (C && (edits !== before || gesture)) Object.assign(fresh, { config: C, rev: D.rev });       // changed meanwhile: keep that. If somebody else was faster, saving will tell
+  else { C = fresh.config; lastPlan = planCopy(); dirty = false; }
+  D = fresh; live = D.live;
   if (!room(selected)) selected = null;
   await showLanguage();
   render();
@@ -100,7 +105,7 @@ function listen() {
   ws.onmessage = e => {
     const before = live;
     live = JSON.parse(e.data);
-    if (live.rev > D.rev && !saving && !dirty && !gesture) { D.rev = live.rev; load(); return; }
+    if (live.rev > D.rev && !saving && !dirty && !gesture && !loading) { load().catch(() => { /* with the next message */ }); return; }
     if (live.connected && (!before.connected || (D.error && !D.retried))) { D.retried = true; if (!dirty && !saving) load(); }
     renderLive();
     if (JSON.stringify(live.no_reaction) !== JSON.stringify(before.no_reaction)) renderNotes();

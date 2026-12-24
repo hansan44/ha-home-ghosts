@@ -164,6 +164,33 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
         await self.rename(page, "Kept")
         await until(lambda: self.app.config["rooms"][0]["name"] == "Kept", 4)
 
+    async def test_goes_on_editing_while_the_page_loads_again(self):
+        page = await self.open()
+
+        async def slowly(route):
+            answer = await route.fetch()
+            await asyncio.sleep(1)
+            await route.fulfill(response=answer)
+        await page.route("**/api/bootstrap", slowly)
+        for elsewhere in (False, True):
+            if elsewhere:                                              # another browser was faster: its change must not be lost
+                config = json.loads(json.dumps(self.app.config))
+                config["rooms"][1]["name"] = "Elsewhere"
+                self.app.set_config(normalize(config))
+            else:
+                await page.evaluate("load(), null")
+            await page.wait_for_function("loading")
+            await page.wait_for_timeout(200)
+            await self.rename(page, f"Typed {elsewhere}")
+            await page.wait_for_function("!loading")
+            if elsewhere:
+                await page.wait_for_function("C.rooms[1].name === 'Elsewhere' && !dirty && !saving", timeout=9000)
+                self.assertTrue(await page.evaluate("$('toast').textContent"))
+            else:
+                self.assertEqual(await page.evaluate("C.rooms[0].name"), "Typed False")
+                await until(lambda: self.app.config["rooms"][0]["name"] == "Typed False", 4)
+        self.assertEqual([r["name"] for r in self.app.config["rooms"]][1], "Elsewhere")
+
 
 if __name__ == "__main__":
     unittest.main()
