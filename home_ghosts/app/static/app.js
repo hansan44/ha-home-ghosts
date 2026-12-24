@@ -981,7 +981,7 @@ function labelSetting() {
 function settingsPanel() {
   const s = C.settings, f = (key, min, max) => field(t(key), number(s, key, min, max), t(key + "_h"));
   return [...moduleSwitches(), ...followSettings(), ...zoneSettings(), ...presenceSettings(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), ...nightSettings(), ...labelSetting(), ...lightRules(C), f("sun_elevation", -18, 20), ...(C.rooms.some(r => r.lamps.some(l => l.role === "tv")) ? [f("tv_percent", 0, 100), f("tv_flicker_seconds", 1, 60)] : []), ...checkSettings(),
-    ...shutterSettings(), ...musicSettings(), ...lookSettings(), ...entitySettings(), ...automationSettings()];
+    ...shutterSettings(), ...musicSettings(), ...problemSettings(), ...lookSettings(), ...entitySettings(), ...automationSettings()];
 }
 
 function renderLog() {

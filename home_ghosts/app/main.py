@@ -29,6 +29,7 @@ from livetest import LiveSpeakers, LiveTest
 from model import COLORS, PROFILE_SCALE, PROFILES, ROOM_TYPES, ConfigError, default_config, normalize, suggested_days
 from power import PowerCheck, is_power, sensor_of
 from presence import Presence
+from problems import Problems
 from ready import Ready
 from scope import scoped
 from shutters import RealShutters, VirtualShutters, usable
@@ -163,7 +164,7 @@ class App:
         self.guard = None
         self.ha = HomeAssistant(url, token, self.ha_ready, self.ha_state, lambda *event: self.guard.triggered(*event), self.ha_event)
         self.lamps, self.covers, self.speakers = RealLamps(self), RealShutters(self), RealSpeakers(self)
-        self.guard, self.flicker = Guard(self), Flicker(self)
+        self.guard, self.flicker, self.problems = Guard(self), Flicker(self), Problems(self)
         self.power = PowerCheck(self)
         self.ready, self.presence, self.darkness = Ready(self), Presence(self), Darkness(self)
         self.entities = Entities(self, url, token)
@@ -412,6 +413,7 @@ class App:
                 self.zones.check(now)
                 self._drive(now)
                 self.entities.check(now)
+                self.problems.check(now)
                 if self.preview:
                     self._drive_preview(min(now - last, 1))
                 self.livetest.check(now)
@@ -583,11 +585,12 @@ class App:
             entities, covers, speakers, areas = await self.lamp_choices()
         except (CommandError, ConnectionError, asyncio.TimeoutError) as err:
             error = str(err) or type(err).__name__
+        targets = await self.problems.targets() if not error else []
         return web.json_response({
             "config": self.config, "rev": self.rev, "types": {t: suggested_days(t) for t in ROOM_TYPES}, "colors": COLORS,
             "profiles": {t: [v / PROFILE_SCALE for v in p] for t, p in PROFILES.items()},
             "entities": entities, "covers": covers, "speakers": speakers, "areas": areas, "labels": self.labels, "power": sorted(({"entity_id": e, "name": self.name_of(e)} for e, s in self.ha.states.items() if is_power(s)), key=lambda s: s["name"].casefold()), "error": error, "language": self.language, "languages": LANGUAGES,
-            "time_zone": str(self.tz), "speeds": PREVIEW_SPEEDS, "live": self.live()})
+            "time_zone": str(self.tz), "speeds": PREVIEW_SPEEDS, "notify": targets, "live": self.live()})
 
     async def put_config(self, request):
         body = await self._json(request)
@@ -696,7 +699,7 @@ class App:
         app = web.Application(middlewares=[guard], client_max_size=2 * 1024 * 1024)
         app.add_routes([
             web.get("/", index), web.get("/health", health), web.get("/api/bootstrap", self.get_bootstrap),
-            web.put("/api/config", self.put_config), web.post("/api/switch", self.post_switch), web.post("/api/lamp_switch", self.post_lamp_switch), web.post("/api/check", self.post_check),
+            web.put("/api/config", self.put_config), web.post("/api/switch", self.post_switch), web.post("/api/lamp_switch", self.post_lamp_switch), web.post("/api/check", self.post_check), web.post("/api/notify_test", self.problems.post_test),
             web.post("/api/preview", self.post_preview), web.get("/api/live", self.get_live),
             web.get("/api/automations", self.guard.get), web.get("/api/entities", self.follow.get_entities), *self.learn.routes(), *self.speakers.routes(), web.static("/static", STATIC)])
         return app
@@ -717,7 +720,7 @@ async def main():
     await asyncio.wait(work, return_when=asyncio.FIRST_COMPLETED)
     work[1].cancel()
     try:
-        await asyncio.wait_for(asyncio.gather(app.livetest.shut_down(), app.guard.stop(), app.speakers.shut_down(), app.entities.shut_down()), 5)
+        await asyncio.wait_for(asyncio.gather(app.livetest.shut_down(), app.guard.stop(), app.speakers.shut_down(), app.problems.shut_down(), app.entities.shut_down()), 5)
     except asyncio.TimeoutError:
         LOG.warning("Paused automations and speakers will be put back at the next start")
 

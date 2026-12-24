@@ -456,6 +456,8 @@ class RealShutters:
             elif due <= now:
                 if attempts >= 2 or at is None:
                     LOG.warning("%s does not move, giving up", entity)
+                    if at is not None:
+                        self.app.problems.once("shutter_stuck", entity)
                     del self.wanted[entity]
                 else:
                     entry[1:] = [attempts + 1, now + TRAVEL]

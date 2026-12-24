@@ -339,6 +339,62 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         boot = await (await self.http.get("/api/bootstrap")).json()
         self.assertEqual({e["entity_id"]: e["dim"] for e in boot["entities"] if e["entity_id"] in ("light.stehlampe", "light.kueche")}, {"light.stehlampe": True, "light.kueche": False})
 
+    async def test_problems_are_reported(self):
+        await self.configure()
+        config = json.loads(json.dumps(self.app.config))
+        config["rules"]["darkness"] = {"entity": "sensor.lux", "op": "below", "value": "50"}
+        put = lambda: self.http.put("/api/config", json={"rev": self.app.rev, "config": config})
+        await self.ha.set("sensor.lux", "20")
+        self.assertEqual((await put()).status, 200)
+        shown = lambda: [(s, m.get("notification_id"), m.get("message")) for d, s, m in self.ha.messages if d == "persistent_notification"]
+        fired = lambda: [(d["kind"], d["severity"], d["entity_id"], d["room"]) for e, d in self.ha.fired if e == "home_ghosts_problem"]
+        with mock.patch("problems.LASTS", {"lamp_unavailable": 0, "entity_unavailable": 0, "shutter_held": 0, "no_reaction": 0}), mock.patch("problems.GATHER", 0.3):
+            await self.ha.set("input_boolean.home_ghosts", "on")
+            await until(lambda: self.app.engine)
+            await self.ha.set("sensor.lux", "unavailable")
+            await self.ha.set("light.stehlampe", "unavailable")
+            await until(lambda: len(shown()) == 2 and len(fired()) == 2)
+            self.assertEqual({s[1] for s in shown()}, {"home_ghosts_lamp_unavailable", "home_ghosts_entity_unavailable"})
+            self.assertIn("Lampe nicht erreichbar: Stehlampe", [s[2] for s in shown()])
+            self.assertEqual({f[:3] for f in fired()}, {("lamp_unavailable", "warning", "light.stehlampe"), ("entity_unavailable", "warning", "sensor.lux")})
+            await self.ha.set("light.stehlampe", "off")
+            await until(lambda: shown()[-1][:2] == ("dismiss", "home_ghosts_lamp_unavailable"))
+            await self.ha.set("light.stehlampe", "unavailable")                # not again within six hours
+            await until(lambda: "light.stehlampe" in self.app.problems.told["lamp_unavailable"])
+            await asyncio.sleep(0.8)
+            self.assertEqual((len(shown()), len(fired())), (3, 2))
+            # Information is only sent on request, the event always.
+            self.app.problems.once("automation", "automation.x")
+            await until(lambda: len(fired()) == 3)
+            self.assertEqual(len(shown()), 3)
+            config["settings"].update(notify="notify.mobile_app_phone", notify_level="info")
+            self.assertEqual((await put()).status, 200)
+            self.app.problems.once("automation", "automation.y")
+            await until(lambda: self.ha.messages[-1][:2] == ("notify", "mobile_app_phone"))
+            self.assertIn("automation.y", self.ha.messages[-1][2]["message"])
+            self.assertEqual((await self.http.post("/api/notify_test")).status, 200)
+            await self.ha.set("notify.telegram", "unknown")
+            config["settings"]["notify"] = "notify.telegram"
+            self.assertEqual((await put()).status, 200)
+            await until(lambda: "notify.telegram" in self.app.ha.states)
+            self.assertEqual((await self.http.post("/api/notify_test")).status, 200)
+            self.assertEqual((self.ha.messages[-1][1], self.ha.messages[-1][2]["entity_id"]), ("send_message", "notify.telegram"))
+            before = len(self.ha.messages)
+            config["settings"]["notify"] = "off"
+            self.assertEqual((await put()).status, 200)
+            await self.app.problems.shut_down()
+            self.assertEqual((fired()[-1][0], len(self.ha.messages)), ("stopped", before))
+        boot = await (await self.http.get("/api/bootstrap")).json()
+        self.assertEqual([n["id"] for n in boot["notify"]], ["notify.mobile_app_phone", "notify.telegram"])
+
+    async def test_nothing_is_reported_while_everything_is_fine(self):
+        await self.configure()
+        with mock.patch("problems.LASTS", {"lamp_unavailable": 0, "entity_unavailable": 0, "shutter_held": 0, "no_reaction": 0}), mock.patch("problems.GATHER", 0):
+            await self.light_on()
+            await self.ha.set("light.vitrine", "unavailable")                  # not part of the setup
+            await asyncio.sleep(1.5)
+        self.assertEqual((self.ha.messages, [f for f in self.ha.fired if f[0] == "home_ghosts_problem"]), ([], []))
+
     async def test_lost_command_is_repeated(self):
         await self.configure()
         self.ha.ignore = {"light.stehlampe": 1, "light.kueche": 1}

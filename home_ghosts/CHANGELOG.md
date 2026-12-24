@@ -12,6 +12,7 @@
 - **Shutters wait for open doors and windows**: choose their contacts in the panel of the room. A tilted window can allow part of the way. A shutter can also be left to your own automation, which is told by an event, a helper or a script what is wanted
 - Shutters close at the earliest at a time set for each weekday, and on request only after it has been dark for some minutes
 - **Evening light and television light**, two new roles for a lamp next to the night light. The first is on every evening until a set time, whether somebody is there or not. The second is on while somebody watches TV in the room, and flickers a little if the lamp can be dimmed
+- **Messages when something does not work**, e.g. an unavailable lamp or sensor, or a shutter that does not move: as a notification in Home Assistant, by a `notify` service, or not at all (*Options → Messages*). The same problem is reported at most every six hours. For automations there is always the event `home_ghosts_problem`
 
 ## 0.20.1
 

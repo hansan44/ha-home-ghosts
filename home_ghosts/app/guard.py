@@ -99,6 +99,8 @@ class Guard:
         mode = self.app.config["automations"].get(automation)
         hand = by_hand(source) and mode != "always"
         self._remember(automation, entity, "hand" if hand else "off")
+        if not hand and self.running:
+            self.app.problems.once("automation", automation)
         if hand or mode == "never" or not self.running or not (self.catching or mode == "always") or automation in self.exempt or self._locked(automation):
             return False
         LOG.info("%s switched off %s, pausing it while the simulation is running", automation, entity)
@@ -110,6 +112,8 @@ class Guard:
         cause = self._cause(entity, state)
         if cause:
             self._remember(cause[0], entity, "cover")
+            if self.running and not by_hand(cause[1]):
+                self.app.problems.once("automation", cause[0])
 
     # ------------------------------------------------------------- pause and resume
     def _pause(self, automation):

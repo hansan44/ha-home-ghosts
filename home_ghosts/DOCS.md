@@ -208,6 +208,25 @@ actions:
       zone: Ground floor
 ```
 
+## Messages
+
+If something does not work, the app tells you with a notification in Home Assistant. Under **Options → Messages** you can choose a `notify` service or entity instead, for example your phone or a group, or switch messages off. By default only warnings are reported; information can be added. What happens together comes in one message, and the same problem is not reported again within 6 hours; the time can be changed. A notification in Home Assistant disappears by itself once a lasting problem is over.
+
+For your own automations there is always the event `home_ghosts_problem`, whatever is chosen, with `kind`, `severity`, `entity_id`, `name`, `room` and `message`:
+
+| `kind` | Severity | Meaning |
+| --- | --- | --- |
+| `lamp_unavailable` | warning | A lamp has been unavailable for 10 minutes while the simulation is running |
+| `no_reaction` | warning | A lamp [does not react](#lamps-that-do-not-react) according to its power sensor |
+| `lamp_check` | warning | The [lamp check](#lamp-check) has found a problem |
+| `shutter_stuck` | warning | A shutter does not move |
+| `entity_unavailable` | warning | An entity the simulation depends on has been missing or unavailable for 10 minutes: conditions, sensors for darkness and presence, door contacts, … |
+| `shutter_held` | info | A shutter has been waiting for half an hour because a door or window is open |
+| `automation` | info | One of your automations has switched a lamp off or moved a shutter while the simulation is running |
+| `stopped` | info | The app was stopped or updated while the main switch was on |
+
+If the app itself crashes it cannot tell. *Watchdog* on its page in Home Assistant starts it again.
+
 ## Appearance
 
 **Options → Appearance**: the app's own violet, a colour of your choice, or **from Home Assistant**. The latter follows the theme in the user profile of whoever is looking, including light and dark. Very pale or dark colours are strengthened as far as needed to stay readable.
@@ -432,6 +451,25 @@ Der Sensor wird von selbst gefunden, über das Gerät oder den Namen. Im Raum-Pa
 | `not_measurable` | An; es gibt keinen Leistungssensor, oder er ist zu langsam. Kein Problem |
 
 Das Ergebnis steht auch in `binary_sensor.home_ghosts_lamp_check` (Attribute `results`, `names` und `checked`). **Beim Einschalten automatisch testen** startet ihn jedes Mal, wenn Ghost oder eine Zone eingeschaltet wird. Eine Automation oder ein Dashboard startet ihn mit dem Ereignis `home_ghosts_check_lamps`, für eine einzelne Zone mit `zone: <Name>` in den Daten (Beispiel im englischen Teil).
+
+## Meldungen
+
+Klappt etwas nicht, sagt es dir die App mit einer Benachrichtigung in Home Assistant. Unter **Optionen → Meldungen** kannst du stattdessen einen `notify`-Dienst oder eine `notify`-Entität wählen, zum Beispiel dein Handy oder eine Gruppe, oder Meldungen abschalten. Normalerweise werden nur Warnungen gemeldet, Hinweise lassen sich dazunehmen. Was zusammen auftritt, kommt in einer Meldung, und dasselbe Problem wird 6 Stunden lang nicht noch einmal gemeldet; die Zeit ist einstellbar. Eine Benachrichtigung in Home Assistant verschwindet von selbst, sobald ein anhaltendes Problem vorbei ist.
+
+Für eigene Automationen gibt es, egal was gewählt ist, immer das Ereignis `home_ghosts_problem` mit `kind`, `severity`, `entity_id`, `name`, `room` und `message`:
+
+| `kind` | Stufe | Bedeutung |
+| --- | --- | --- |
+| `lamp_unavailable` | warning | Eine Lampe ist seit 10 Minuten nicht erreichbar, während die Simulation läuft |
+| `no_reaction` | warning | Eine Lampe [reagiert nicht](#lampen-die-nicht-reagieren), sagt ihr Leistungssensor |
+| `lamp_check` | warning | Der [Lampentest](#lampentest) hat ein Problem gefunden |
+| `shutter_stuck` | warning | Ein Rollladen bewegt sich nicht |
+| `entity_unavailable` | warning | Eine Entität, von der die Simulation abhängt, fehlt seit 10 Minuten oder ist nicht verfügbar: Bedingungen, Sensoren für Dunkelheit und Anwesenheit, Türkontakte … |
+| `shutter_held` | info | Ein Rollladen wartet seit einer halben Stunde, weil eine Tür oder ein Fenster offen ist |
+| `automation` | info | Eine deiner Automationen hat bei laufender Simulation eine Lampe ausgeschaltet oder einen Rollladen bewegt |
+| `stopped` | info | Die App wurde bei eingeschaltetem Hauptschalter gestoppt oder aktualisiert |
+
+Stürzt die App selbst ab, kann sie nichts melden. *Watchdog* auf ihrer Seite in Home Assistant startet sie wieder.
 
 ## Darstellung
 

@@ -196,6 +196,7 @@ SETTINGS = {  # key: (default, min, max)
     "presence_hold": (5, 0, 240),             # minutes a room still counts as occupied after its sensors went off
     "tv_percent": (75, 0, 100),               # how often somebody who stays in a room with a television lamp watches
     "tv_flicker_seconds": (4, 1, 60),         # average time until the lamp changes a little
+    "notify_hours": (6, 1, 168),              # the same problem is not reported again within this time
     "min_power": (1, 0.1, 100),               # watts; a relay without a lamp may need a little itself
     "power_wait": (45, 10, 3600),             # seconds until a lamp without consumption is reported at the earliest
     "shutter_sun": (-3, -18, 20),
@@ -231,6 +232,7 @@ CLOCKS = {"music_quiet_from": "22:00", "music_quiet_to": "07:00"}        # no mu
 CHOICES = {                                  # the first one is the default
     "color_source": ("own", "custom", "ha"),    # colours of the app: its own, a chosen one, those of the Home Assistant user
     "language": ("auto", *LANGUAGES),           # auto: that of Home Assistant
+    "notify_level": ("warning", "info"),        # what is reported; info includes everything
     "night_lights_from": ("one", "all"),        # night_lights_off applies when one person is asleep, or not before all are
 }
 APP_COLOR = "#5b4bd6"
@@ -241,6 +243,7 @@ _ENTITY = re.compile(r"^(light|switch)\.[a-z0-9_]+$")
 _COVER = re.compile(r"^cover\.[a-z0-9_]+$")
 _SPEAKER = re.compile(r"^media_player\.[a-z0-9_]+$")
 _SENSOR = re.compile(r"^sensor\.[a-z0-9_]+$")
+_NOTIFY = re.compile(r"^notify\.[a-z0-9_]{1,200}$")
 _VIA = re.compile(r"^(input_boolean|script)\.[a-z0-9_]+$")
 _ANY_ENTITY = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]{1,200}$")
 _AUTOMATION = re.compile(r"^automation\.[a-z0-9_]+$")
@@ -605,6 +608,8 @@ def normalize(raw):
     settings.update({k: given[k] if _match(_TIME, given.get(k)) else v for k, v in CLOCKS.items()})
     settings.update({k: given[k] if given.get(k) in v else v[0] for k, v in CHOICES.items()})
     settings["lamp_label"] = _text(given.get("lamp_label"), "", 100)       # only lamps with this label of Home Assistant take part; empty: all
+    notify = given.get("notify")               # where problems are reported: in Home Assistant, not at all, or by a service or entity
+    settings["notify"] = notify if notify == "off" or _match(_NOTIFY, notify) else "persistent"
     settings["color"] = given["color"] if _match(_COLOR, given.get("color")) else APP_COLOR
     rules = raw["rules"] if isinstance(raw.get("rules"), dict) else {}
     given = raw.get("automations") if isinstance(raw.get("automations"), dict) else {}

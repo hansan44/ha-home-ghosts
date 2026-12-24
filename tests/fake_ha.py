@@ -31,6 +31,7 @@ class FakeHA:
         self.states.update({f"media_player.{e}": {"entity_id": f"media_player.{e}", "state": "off" if e == "kueche" else "idle", "attributes": {
             "friendly_name": n, "supported_features": f, "volume_level": .5, **({"shuffle": False} if f & 32768 else {"source_list": ["Tuner", "AUX"]})}} for e, n, _, f in SPEAKERS})
         self.slow = 0             # seconds until a speaker is heard
+        self.messages = []        # (domain, service, what)
         self.fired = []           # events the app has fired
         self.dimmed = []          # (lamp, brightness and colour)
         self.told = []            # (script, variables)
@@ -43,7 +44,7 @@ class FakeHA:
         self.labels = {}          # entity -> labels
         self.history = {}         # entity -> [[time, state], ...]
 
-    async def event(self, kind, **data):
+    async def event(self, kind, /, **data):
         for (ws, wanted), number in list(self.clients.items()):
             if wanted == kind:
                 await ws.send_json({"id": number, "type": "event", "event": {"event_type": kind, "data": data}})
@@ -145,6 +146,10 @@ class FakeHA:
                     asyncio.get_running_loop().call_later(self.slow, lambda: asyncio.ensure_future(self.set(entity, state)))
                     return None
                 await self.set(entity, state)
+        elif kind == "get_services":
+            return {"notify": {"send_message": {}, "persistent_notification": {}, "mobile_app_phone": {"name": "Phone"}}, "light": {"turn_on": {}}}
+        elif kind == "call_service" and m["domain"] in ("notify", "persistent_notification"):
+            self.messages.append((m["domain"], m["service"], {**m.get("target", {}), **m["service_data"]}))
         elif kind == "fire_event":
             self.fired.append((m["event_type"], m["event_data"]))
             await self.event(m["event_type"], **m["event_data"])

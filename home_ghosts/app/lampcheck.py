@@ -68,6 +68,8 @@ class LampCheck:
             self.result = {"time": datetime.fromtimestamp(now, self.app.tz).isoformat(timespec="seconds"), "zones": self.zones, "lamps": found}
             self.app.state["lamp_check"] = self.result
             self.app.livetest.give_back()          # also saves the result
+            for entity in self.problems():
+                self.app.problems.once("lamp_check", entity)
             LOG.info("Lamp check: %s", ", ".join(f"{e} {r}" for e, r in found.items() if r != "ok") or "everything is fine")
 
     def _judge(self, entity):
