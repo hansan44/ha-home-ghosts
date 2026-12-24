@@ -27,6 +27,8 @@ TRAVEL = 120                  # seconds until a shutter should have arrived
 OPEN, CLOSED = 0, 100
 ASKED = 600                   # seconds an automation has to move a shutter
 STOPPING = 240                # seconds after a command in which a shutter is stopped if something gets in its way
+UNDER_WAY = 90                # seconds after a command in which a shutter may be moving without saying so. Not longer: told to stop while it stands, many go to a favourite position
+STOP_AGAIN, STOPS = 3, 3      # seconds until a shutter that still goes down is told again to stop, and how often at most
 CLOSE_ENOUGH = 5              # percent; motors do not stop exactly
 SET_POSITION = 4              # feature flag of Home Assistant
 
@@ -338,6 +340,7 @@ class RealShutters:
         self.wanted = {}          # entity -> [position, attempts, time of next check]
         self.last = {}            # last command, for shutters that do not report their position
         self.asked = {}           # entity -> (position, until then an automation may take care of it)
+        self.closing = {}         # entity -> what we know about it since we told it to go down, until it stands
 
     def get(self, entity):
         """Percent closed, None: unavailable or not to be touched."""
@@ -406,14 +409,44 @@ class RealShutters:
             self.app.spawn(self._ask(entity, position, reason))
             return
         self.wanted[entity] = [position, 1, time.time() + TRAVEL]
-        self._send(entity, position)
+        self._send(entity, position, time.time())
 
     def stop(self, entity):
         """Something got in its way while it was closing."""
         self.wanted.pop(entity, None)
-        if self.ha.states.get(entity, {}).get("state") == "closing" and not self.delegated(entity):
-            self.app.spawn(self._service(entity, "stop_cover"))
         self.asked.pop(entity, None)
+        if entity in self.closing:
+            self._halt(entity, time.time())
+        elif self._state(entity) == "closing" and not self.delegated(entity):
+            self.app.spawn(self._service(entity, "stop_cover"))
+
+    def _state(self, entity):
+        return self.ha.states.get(entity, {}).get("state")
+
+    def _halt(self, entity, now):
+        """Stops a shutter we have sent down. Some say late that they are moving, some never do: these are told once, soon after the command."""
+        entry = self.closing[entity]
+        if self._state(entity) == "closing":
+            wanted = entry["stops"] < STOPS and now - entry["told"] >= STOP_AGAIN
+        else:
+            wanted = not entry["stops"] and now - entry["since"] < UNDER_WAY
+        if wanted:
+            entry["stops"], entry["told"] = entry["stops"] + 1, now
+            self.app.spawn(self._service(entity, "stop_cover"))
+
+    def _watch(self, now):
+        """Something may get in the way of those that are going down, whoever wanted it and whether or not the simulation is still running."""
+        for entity, entry in list(self.closing.items()):
+            state, at, limit = self._state(entity), self.get(entity), self.limit(entity)[0]
+            if state == "closing":
+                entry["moved"] = True
+            # Without any feedback the state is only a guess: "closed" as soon as the command is sent.
+            guess = bool(self.ha.states.get(entity, {}).get("attributes", {}).get("assumed_state")) and now - entry["since"] < UNDER_WAY
+            stands = at is not None and state != "closing" and (entry["moved"] or at >= entry["position"] and not guess)
+            if stands or self.delegated(entity) or now - entry["since"] > STOPPING:
+                del self.closing[entity]
+            elif at is not None and limit < entry["position"] and limit <= at:
+                self._halt(entity, now)
 
     async def _ask(self, entity, position, reason):
         """Tells an automation what is wanted. Like Home Assistant, target counts percent open."""
@@ -429,7 +462,10 @@ class RealShutters:
         except (self.ha.CommandError, ConnectionError, asyncio.TimeoutError) as err:
             LOG.warning("Asking for %s failed: %s", entity, err or type(err).__name__)
 
-    def _send(self, entity, position):
+    def _send(self, entity, position, now):
+        self.closing.pop(entity, None)
+        if position > (self.get(entity) or OPEN):
+            self.closing[entity] = {"position": position, "since": now, "moved": False, "stops": 0, "told": 0}
         self.app.spawn(self._call(entity, position))
 
     async def _call(self, entity, position):
@@ -445,6 +481,7 @@ class RealShutters:
             LOG.warning("Moving %s failed: %s", entity, err or type(err).__name__)
 
     def check(self, now):
+        self._watch(now)
         for entity, entry in list(self.wanted.items()):
             position, attempts, due = entry
             state, at = self.ha.states.get(entity, {}).get("state"), self.get(entity)
@@ -461,4 +498,4 @@ class RealShutters:
                     del self.wanted[entity]
                 else:
                     entry[1:] = [attempts + 1, now + TRAVEL]
-                    self._send(entity, position)
+                    self._send(entity, position, now)

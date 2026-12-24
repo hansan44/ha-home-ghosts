@@ -4,6 +4,8 @@ import random
 import sys
 import unittest
 from datetime import datetime
+from types import SimpleNamespace
+from unittest import mock
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "home_ghosts", "app")]
 from engine import Engine  # noqa: E402
@@ -235,6 +237,113 @@ class ShutterTest(unittest.TestCase):
                          "automations": {"automation.a": "never", "automation.b": "x", "light.c": "always"}, "settings": {"pause_automations": "yes"}})
         self.assertEqual([r["covers"] for r in cfg["rooms"]], [["cover.x"], [], []])
         self.assertEqual((cfg["automations"], cfg["settings"]["pause_automations"]), ({"automation.a": "never"}, False))
+
+
+class StopTest(unittest.TestCase):
+    """The door is opened while a real shutter goes down."""
+    COVER, DOOR = "cover.terrace", "binary_sensor.door"
+
+    def setUp(self):
+        self.sent, self.now = [], 1000.0
+        ha = SimpleNamespace(states={self.COVER: {"state": "open", "attributes": {"device_class": "shutter"}}, self.DOOR: {"state": "off"}}, CommandError=RuntimeError, call=self.call)
+        app = SimpleNamespace(ha=ha, spawn=self.spawn, problems=SimpleNamespace(once=lambda *a: None),
+                              config={"cover_options": {self.COVER: {"blockers": [{"entity": self.DOOR, "limit": None}], "via": "cover"}}})
+        self.real, self.states = RealShutters(app), ha.states
+        patch = mock.patch("shutters.time.time", lambda: self.now)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    async def call(self, kind, service, **more):
+        self.sent.append((round(self.now - 1000), service))
+
+    @staticmethod
+    def spawn(coro):
+        try:
+            coro.send(None)
+        except StopIteration:
+            pass
+
+    def wait(self, seconds):
+        for _ in range(seconds):
+            self.now += 1
+            self.real.check(self.now)
+
+    def stops(self):
+        return [t for t, service in self.sent if service == "stop_cover"]
+
+    def set(self, state, entity=COVER, **attributes):
+        self.states[entity] = {"state": state, "attributes": {"device_class": "shutter", **attributes}}
+        self.real.check(self.now)
+
+    def test_door_is_opened_before_the_shutter_says_that_it_moves(self):
+        self.real.set(self.COVER, 100)
+        self.wait(1)
+        self.set("on", self.DOOR)
+        self.assertEqual(self.stops(), [1])
+        self.set("closing")                         # the command to stop was too early
+        self.wait(2)
+        self.assertEqual(self.stops(), [1])
+        self.wait(1)
+        self.assertEqual(self.stops(), [1, 4])
+        self.set("open")
+        self.wait(300)
+        self.assertEqual(self.stops(), [1, 4])      # it stands: not again, that may mean "favourite position"
+        self.assertEqual(self.sent[0], (0, "close_cover"))
+        self.assertEqual(len(self.sent), 3)
+
+    def test_shutter_that_never_says_that_it_moves(self):
+        for more in ({}, {"assumed_state": True}):
+            self.sent.clear()
+            self.now = 1000.0
+            self.set("off", self.DOOR)
+            self.set("open", **more)
+            self.real.set(self.COVER, 100)
+            if more:
+                self.set("closed", **more)          # only a guess
+            self.wait(20)
+            self.set("on", self.DOOR)
+            self.wait(300)
+            self.assertEqual(self.stops(), [20], more)
+
+    def test_no_stop_while_it_stands(self):
+        for moved in (True, False):
+            self.sent.clear()
+            self.now = 1000.0
+            self.set("off", self.DOOR)
+            self.set("open")
+            self.real.set(self.COVER, 100)
+            if moved:                               # somebody stops it halfway
+                self.set("closing")
+                self.wait(5)
+                self.set("open", current_position=40)
+            self.real.wanted.clear()
+            self.wait(10 if moved else 95)
+            self.set("on", self.DOOR)
+            self.real.stop(self.COVER)
+            self.wait(300)
+            self.assertEqual(self.stops(), [], moved)
+
+    def test_stop_is_not_repeated_forever(self):
+        self.real.set(self.COVER, 100)
+        self.set("closing")
+        self.set("on", self.DOOR)
+        self.wait(100)
+        self.assertEqual(self.stops(), [0, 3, 6])
+
+    def test_opening_and_closed_doors(self):
+        self.set("closed")
+        self.real.set(self.COVER, 0)
+        self.set("on", self.DOOR)
+        self.wait(50)
+        self.set("open")
+        self.set("off", self.DOOR)
+        self.real.set(self.COVER, 100)
+        self.set("closing")
+        self.wait(30)
+        self.set("closed")
+        self.set("on", self.DOOR)
+        self.wait(200)
+        self.assertEqual([s for _, s in self.sent], ["open_cover", "close_cover"])
 
 
 class BlockerTest(unittest.TestCase):
