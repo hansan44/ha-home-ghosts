@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.25.3
+
+- A message in Home Assistant, e.g. that a lamp is unavailable, stayed there forever if the app was restarted or updated before the problem was over
+
 ## 0.25.2
 
 - **Lamp check**: a sensor that only reported how well it is received was still taken for one that had measured the lamp

@@ -546,6 +546,29 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         boot = await (await self.http.get("/api/bootstrap")).json()
         self.assertEqual([n["id"] for n in boot["notify"]], ["notify.mobile_app_phone", "notify.telegram"])
 
+    async def test_message_disappears_after_a_restart(self):
+        """What the app has shown before it was started again, e.g. for an update, is still its own."""
+        await self.configure()
+        shown = lambda: [(s, m.get("notification_id"), m.get("message")) for d, s, m in self.ha.messages if d == "persistent_notification"]
+        with mock.patch("problems.LASTS", {"lamp_unavailable": 0, "entity_unavailable": 0, "shutter_held": 0, "no_reaction": 0}), mock.patch("problems.GATHER", 0.3):
+            await self.ha.set("input_boolean.home_ghosts", "on")
+            await self.ha.set("light.stehlampe", "unavailable")
+            await until(lambda: len(shown()) == 1)
+            await self.stop()
+            await self.launch()
+            await until(lambda: self.app.engine)
+            await asyncio.sleep(1.5)
+            self.assertEqual(len(shown()), 1)                   # still true, and already told
+            await self.stop()
+            await self.ha.set("light.stehlampe", "off")
+            await self.launch()
+            await until(lambda: shown()[-1][:2] == ("dismiss", "home_ghosts_lamp_unavailable"))
+            await self.stop()
+            await self.launch()
+            await until(lambda: self.app.engine)
+            await asyncio.sleep(1.5)
+            self.assertEqual(len(shown()), 2)
+
     async def test_nothing_is_reported_while_everything_is_fine(self):
         await self.configure()
         with mock.patch("problems.LASTS", {"lamp_unavailable": 0, "entity_unavailable": 0, "shutter_held": 0, "no_reaction": 0}), mock.patch("problems.GATHER", 0):

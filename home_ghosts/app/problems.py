@@ -28,7 +28,7 @@ class Problems:
     def __init__(self, app):
         self.app, self.ha = app, app.ha
         self.since = {}           # (kind, entity) -> since when it lasts
-        self.told = {}            # kind -> entities that Home Assistant shows at the moment
+        self.told = {k: set(v) for k, v in (app.state.get("problems_shown") or {}).items() if k in LASTS}       # kind -> entities that Home Assistant shows at the moment
         self.waiting = {}         # kind -> [entities to be told, since when]
 
     # ------------------------------------------------------------- what is wrong
@@ -84,6 +84,7 @@ class Problems:
             over = {e for e in shown or () if (kind, e) not in lasting}
             if over:
                 shown -= over
+                self._remember()
                 if kind in self.waiting:
                     self.waiting[kind][0] -= over
                 if self.setting == "persistent" and self._wanted(kind):
@@ -115,8 +116,14 @@ class Problems:
     def _tell(self, kind, entity, now):
         if kind in LASTS:
             self.told.setdefault(kind, set()).add(entity)
+            self._remember()
         if self._due(kind, entity, now):
             self.waiting.setdefault(kind, [set(), now])[0].add(entity)
+
+    def _remember(self):
+        """So that it also disappears if the app has been started again in between."""
+        self.app.state["problems_shown"] = {k: sorted(v) for k, v in self.told.items() if v}
+        self.app.save_state()
 
     def message(self, kind, entities):
         return self.app.texts[f"problem_{kind}"].replace("{what}", ", ".join(sorted(self.app.name_of(e) for e in entities)))
