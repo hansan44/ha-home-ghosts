@@ -3,6 +3,7 @@
 ## 0.25.2
 
 - **Lamp check**: a sensor that only reported how well it is received was still taken for one that had measured the lamp
+- Lamps with poor radio reception: if such a lamp reports *off* although it shines (see 0.24.1) and becomes unavailable right after it was switched off, it is told again as soon as it is back, five times at most
 
 ## 0.25.1
 

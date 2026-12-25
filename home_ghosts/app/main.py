@@ -45,6 +45,7 @@ INGRESS_PROXY = "172.30.32.2"
 RETRY_DELAYS = (10, 30, 90)
 COOLDOWN = 300                # seconds until a lamp that did not go off is tried again
 BOUNCE = 6                    # seconds after our command to switch on in which a lamp may wrongly report off
+UNHEARD, TELL = 30, 5         # seconds in which such a lamp may go away because it has not heard the command to go off, and how often it is told at most
 HELPER_RETRY = 15
 LATE, FORGET = 300, 86400     # seconds a lamp may be unavailable until it is no longer switched on, or off
 PREVIEW_SPEEDS = (1, 30, 120, 600)
@@ -62,6 +63,7 @@ class RealLamps:
         self.resting = {}         # entity -> until when a lamp that did not go off is left alone
         self.shone = set()        # lamps that have reported on
         self.doubted = set(app.state.get("doubted", []))       # lamps that report off, but are taken to be on
+        self.ended = {}           # entity -> (when it was told to go off after that, how often)
 
     def on(self, entity):
         """Whether a lamp is on. Some report off a moment after they were switched on, although they shine."""
@@ -71,7 +73,14 @@ class RealLamps:
     def noticed(self, entity, state):
         """An off that follows from our own command to switch on is not believed until the lamp is told to go off, or reports on again."""
         current = self.ha.on(entity)
-        if current:
+        if current is None and entity in self.ended and not self.wanted.get(entity, [False])[0]:
+            at, times = self.ended[entity]
+            if time.time() - at < UNHEARD and times < TELL:        # once more when it is back
+                self.doubted.add(entity)
+                self.owned.add(entity)
+                self.wanted[entity] = [False, 0, time.time() + RETRY_DELAYS[0], time.time()]
+                self.app.save_state()
+        elif current:
             self.shone.add(entity)
             if entity in self.doubted:
                 self.doubted.discard(entity)
@@ -109,11 +118,15 @@ class RealLamps:
 
     async def call(self, entity, on):
         self.told[entity] = on, time.time()
+        if on:
+            self.ended.pop(entity, None)
         try:
             await self.ha.call("call_service", domain="homeassistant",
                                service="turn_on" if on else "turn_off", target={"entity_id": entity})
             if not on and not self.told[entity][0] and entity in self.doubted:       # unless it is to be on again by now
                 self.doubted.discard(entity)
+                at, times = self.ended.get(entity, (0, 0))
+                self.ended[entity] = time.time(), times + 1 if time.time() - at < 600 else 1
                 self.app.save_state()
         except (CommandError, ConnectionError, asyncio.TimeoutError) as err:
             LOG.warning("Switching %s %s failed: %s", entity, "on" if on else "off", err or type(err).__name__)

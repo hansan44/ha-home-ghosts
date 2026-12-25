@@ -43,6 +43,7 @@ class FakeHA:
         self.bouncing = set()     # lamps that report off right after they were switched on, although they shine
         self.shining = set()      # those of them that really are on
         self.bounces = []         # their tasks
+        self.deaf = 0             # number of commands to go off they do not hear; they become unavailable instead
         self.helper_ready = True
         self.related = {}         # entity -> automations
         self.configs = {}         # automation or script -> what is stored for it
@@ -72,9 +73,9 @@ class FakeHA:
             await ws.send_json({"id": number, "type": "event", "event": {"event_type": "state_changed",
                                 "data": {"entity_id": entity, "new_state": self.states.get(entity)}}})
 
-    async def _bounce(self, entity):
+    async def _bounce(self, entity, state="off"):
         await asyncio.sleep(0.3)
-        await self.set(entity, "off", "call", "app")
+        await self.set(entity, state, "call", "app")
 
     async def handle(self, ws, m):
         kind = m["type"]
@@ -188,6 +189,10 @@ class FakeHA:
             if self.ignore.get(entity, 0) > 0:
                 self.ignore[entity] -= 1
             elif entity in self.bouncing:
+                if not on and self.deaf:
+                    self.deaf -= 1
+                    self.bounces.append(asyncio.create_task(self._bounce(entity, "unavailable")))
+                    return None
                 fresh = on and entity not in self.shining
                 (self.shining.add if on else self.shining.discard)(entity)
                 await self.set(entity, "on" if on else "off", "call", "app")

@@ -671,6 +671,30 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.5)
         self.assertEqual(self.app.live()["on"], [])
 
+    async def test_lamp_that_goes_away_when_it_is_switched_off(self):
+        """It said off before, so nobody can see whether the command has arrived. It is told again when it is back, but not forever."""
+        await self.configure()
+        self.ha.bouncing = {"light.stehlampe", "light.kueche"}
+        for deaf, left in ((2, 0), (9, 1)):
+            self.ha.deaf = deaf
+            await self.light_on()
+            lamp = next(iter(self.ha.shining))
+            await until(lambda: self.app.ha.on(lamp) is False)
+            self.ha.calls.clear()
+            await self.ha.set("input_boolean.home_ghosts", "off")
+            for _ in range(min(deaf, 5)):
+                await until(lambda: self.app.ha.on(lamp) is None)
+                await asyncio.sleep(0.2)
+                await self.ha.set(lamp, "off")
+                await until(lambda: self.app.ha.on(lamp) is False)
+            await until(lambda: not self.app.lamps.owned and not self.app.lamps.wanted)
+            await asyncio.sleep(1)
+            self.assertEqual((len(self.ha.shining), self.ha.calls.count((lamp, False))), (left, min(deaf + 1, 5)))
+            self.assertEqual(self.app.live()["on"], [])
+            self.ha.deaf = 0
+            self.ha.shining.clear()
+            self.app.lamps.ended.clear()
+
     async def test_lamp_that_says_off_is_switched_off_after_a_restart(self):
         await self.configure()
         self.ha.bouncing = {"light.stehlampe", "light.kueche"}
