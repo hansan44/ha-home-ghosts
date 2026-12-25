@@ -23,7 +23,7 @@ class LampCheck:
         self.lamps, self.todo, self.zones, self.since, self.again = [], [], [], 0.0, False
         self.lit = {}             # lamp -> since when it reports on
         self.burning = set()      # those that were on before
-        self.readings = {}        # lamp -> {sensor: its state before}
+        self.readings = {}        # lamp -> {sensor: its value before}
 
     @property
     def running(self):
@@ -40,7 +40,7 @@ class LampCheck:
         self.zones = [z["name"] for z in self.app.config["zones"] if zones is not None and z["id"] in zones]
         self.lamps, self.todo, self.again, self.phase, self.since, self.lit = lamps, list(lamps), False, "switch", 0.0, {}
         self.burning = {e for e in lamps if self.app.lamps.on(e)}
-        self.readings = {e: {s: self.ha.states.get(s) for s in self.app.power.sensors(e)} for e in lamps}
+        self.readings = {e: {s: self._reading(s) for s in self.app.power.sensors(e)} for e in lamps}
         self.app.livetest.borrow()
         for entity in lamps:
             self.app.lamps.wanted.pop(entity, None)
@@ -80,6 +80,9 @@ class LampCheck:
                 self.app.problems.once("lamp_check", entity)
             LOG.info("Lamp check: %s", ", ".join(f"{e} {r}" for e, r in found.items() if r != "ok") or "everything is fine")
 
+    def _reading(self, sensor):
+        return (self.ha.states.get(sensor) or {}).get("state")
+
     def _judge(self, entity, now):
         """A value from before tells nothing: with a small load some sensors take an hour to report."""
         if not self.ha.on(entity):
@@ -88,7 +91,7 @@ class LampCheck:
         value = power.value(power.sensors(entity))
         if value is None:
             return "not_measurable"
-        reported = any(self.ha.states.get(s) is not old for s, old in self.readings[entity].items())
+        reported = any(self._reading(s) != old for s, old in self.readings[entity].items())
         if value >= power.need(entity):
             return "ok" if reported or entity in self.burning else "not_measurable"
         overdue = power.overdue(entity, now - self.lit.get(entity, now))

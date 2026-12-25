@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.25.2
+
+- **Lamp check**: a sensor that only reported how well it is received was still taken for one that had measured the lamp
+
 ## 0.25.1
 
 Fixed two false alarms with power sensors that take minutes or hours to report:

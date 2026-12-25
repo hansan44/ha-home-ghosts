@@ -268,8 +268,7 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.http.post("/api/check", json={})).status, 200)
             await until(lambda: self.app.check.phase == "measure")
             for n, (_, now, _, _) in cases.items():
-                if now is not None:
-                    await self.ha.set(f"sensor.w_{n}", str(now))
+                await self.ha.set(f"sensor.w_{n}", str(cases[n][0] if now is None else now))          # something else about the sensor may change, e.g. how well it is received
             await until(lambda: self.app.check.result and not self.app.livetest.busy)
         self.assertEqual(self.app.check.result["lamps"], {f"light.{n}": result for n, (*_, result) in cases.items()})
 
