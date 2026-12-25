@@ -26,7 +26,7 @@ from ha import CommandError, HomeAssistant
 from lampcheck import LampCheck
 from learnjob import LearnJob
 from livetest import LiveSpeakers, LiveTest
-from model import COLORS, PROFILE_SCALE, PROFILES, ROOM_TYPES, ConfigError, default_config, normalize, suggested_days
+from model import COLORS, PROFILE_SCALE, PROFILES, ROOM_TYPES, ConfigError, default_config, normalize, suggested_days, treated_as
 from power import PowerCheck, is_power, sensor_of
 from presence import Presence
 from problems import Problems
@@ -582,8 +582,8 @@ class App:
         if start is not None:
             begin = now.replace(hour=start, minute=0, second=0, microsecond=0)
             now = begin if begin >= now else begin + timedelta(days=1)
-        if day is not None:
-            now += timedelta(days=(day - now.weekday()) % 7)
+        if day is not None:                # the next one that counts as this weekday
+            now += timedelta(days=next((d for d in range(366) if treated_as(self.config["day_as"], now + timedelta(days=d)) == day), 0))
         self.preview_speed, self.preview_idle = speed, 0
         self.preview = Engine(self.plan(), PreviewLamps(), self.tz, self.lat, self.lon,
                               now.timestamp(), random.Random(), VirtualShutters(

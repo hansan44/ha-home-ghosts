@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+from datetime import date, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "home_ghosts", "app")]
@@ -397,6 +398,30 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await shown("#content input"))
         await page.click("#edit")
         self.assertEqual(await shown("nav, #content input, .room.selected"), [])
+
+    async def test_special_days(self):
+        page = await self.open()
+        await self.show(page, "settings")
+        today = date.fromisoformat(await page.evaluate("dateAt()"))
+        day = lambda n: (today + timedelta(days=n)).isoformat()
+        rows, other = page.locator(".special-day"), lambda n: ((today + timedelta(days=n)).weekday() + 2) % 7
+        self.assertEqual(await rows.count(), 14)
+        self.assertTrue((await rows.first.inner_text()).startswith("heute ·"))
+        for n in (0, 1, 13):
+            self.assertEqual(await rows.nth(n).locator("option").count(), 7)                # as usual, and the six others
+            await rows.nth(n).locator("select").select_option(str(other(n)))
+        await until(lambda: self.app.config["day_as"] == {day(n): other(n) for n in (0, 1, 13)}, 4)
+        await rows.nth(1).locator("select").select_option("")
+        length = page.locator(".field", has_text="Tage in der Liste").locator("input")
+        await length.fill("3")
+        await length.press("Tab")
+        self.assertEqual(await rows.count(), 4)                                             # the one that is set stays visible
+        await until(lambda: (self.app.config["day_as"], self.app.config["settings"]["days_ahead"]) == ({day(n): other(n) for n in (0, 13)}, 3), 4)
+        await page.click("#edit")
+        names = "Montag Dienstag Mittwoch Donnerstag Freitag Samstag Sonntag".split()
+        self.assertEqual(await page.locator("#day-hint").inner_text(), f"Heute wie {names[other(0)]}")
+        await page.evaluate("C.day_as = {}; liveDays()")
+        self.assertFalse(await page.locator("#day-hint").is_visible())
 
     async def test_what_is_shown_without_edit(self):
         config = json.loads(json.dumps(self.app.config))                                   # somebody at home with light on, whatever the time

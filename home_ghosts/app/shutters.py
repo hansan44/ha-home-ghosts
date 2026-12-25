@@ -280,7 +280,7 @@ class Shutters:
         """Before the time from which shutters may be closed. The strictest zone of a shared room counts."""
         moment = datetime.fromtimestamp(now, self.engine.tz)
         times = [self.engine.rules[z]["shutter_from"] for z in self.engine._zones_of(room)]
-        return moment.hour >= 12 and any(f"{moment:%H:%M}" < t["from"][moment.weekday()] for t in times if t)
+        return moment.hour >= 12 and any(f"{moment:%H:%M}" < t["from"][self.engine.weekday(moment)] for t in times if t)
 
     def woke(self, person, now):
         if self.driving and self.evening.get(person.room) is False:

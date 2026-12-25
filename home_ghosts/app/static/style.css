@@ -166,6 +166,12 @@ main { flex: 1; display: flex; min-height: 0; }
 .now-line > div { flex: 1; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .now-line .ghost { flex: none; }
 #now h3:first-child { margin-top: 0; }
+#day-hint { margin: 0 0 14px; font-weight: 600; }
+.special-day { display: flex; align-items: center; gap: 12px; padding: 4px 0; font-size: 14px; }
+.special-day > span { flex: 1; min-width: 0; }
+.special-day > select { flex: 0 0 auto; width: 48%; }
+.special-day.other > select { border-color: var(--accent); font-weight: 600; }
+.special-days { margin-bottom: 14px; }
 /* Only looking: no tools, no grid, nothing that seems to be movable. */
 body:not(.editing) :is(nav, #toolbar > button:not(#edit), #preview-bar:not(.active), #preview-bar label, .room .grip) { display: none; }
 body:not(.editing) #canvas { background-image: none; }

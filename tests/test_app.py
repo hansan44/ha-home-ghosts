@@ -924,6 +924,20 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         await until(lambda: self.app.preview and self.app.preview.log_count > 5)
         self.assertEqual(self.ha.calls, [])
 
+    async def test_preview_of_a_weekday_with_special_days(self):
+        """The preview of a Sunday shows a day that counts as one."""
+        await self.configure()
+        today = datetime.now(self.app.tz).date()
+        tomorrow = today + timedelta(days=1)
+        other = (tomorrow.weekday() + 3) % 7
+        config = {**self.app.config, "day_as": {tomorrow.isoformat(): other}}
+        self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+        self.assertEqual(self.app._load("config.json")["day_as"], {tomorrow.isoformat(): other})
+        for day, after in ((other, 1), (tomorrow.weekday(), 8), ((tomorrow.weekday() + 1) % 7, 2)):
+            self.assertEqual((await self.http.post("/api/preview", json={"action": "start", "day": day, "start": 23})).status, 200)
+            begin = datetime.fromtimestamp(self.app.preview.now, self.app.tz).date()
+            self.assertEqual(((begin - today).days, self.app.preview.weekday(begin)), (after, day))
+
     async def test_bad_requests(self):
         await self.configure()
         for method, path, body, status in (

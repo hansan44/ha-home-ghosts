@@ -14,7 +14,7 @@ function showMode() {
   $("edit").textContent = t(editing ? "done" : "edit");
   $("edit").classList.toggle("primary", editing);
 }
-const statusPanel = () => [el("div", { id: "now" }), el("h3", { textContent: t("tab_log") }), el("ul", { className: "log", id: "log" })];
+const statusPanel = () => [el("p", { id: "day-hint", hidden: true }), el("div", { id: "now" }), el("h3", { textContent: t("tab_log") }), el("ul", { className: "log", id: "log" })];
 
 /** Who is where, and which lamps are on. Called with every live message. */
 function liveStatus() {

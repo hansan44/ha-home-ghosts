@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 
 from texts import LANGUAGES
 
@@ -104,14 +104,19 @@ def curve_at(points, hour, top=100):
                       + y1 * s * s * (3 - 2 * s) + tangent(i) * h * s * s * (s - 1)))
 
 
-def day_index(rtype, moment):
+def treated_as(day_as, day):
+    """Weekday a date or local time counts as: its own, or another one from the setup, e.g. Sunday for a public holiday."""
+    return day_as.get(day.isoformat()[:10], day.weekday()) if day_as else day.weekday()
+
+
+def day_index(rtype, moment, day_as=None):
     """Weekday whose values apply. Rooms with a profile count the night until 5 am to the day before."""
-    return (moment - timedelta(hours=5) if rtype in PROFILES else moment).weekday()
+    return treated_as(day_as, moment - timedelta(hours=5) if rtype in PROFILES else moment)
 
 
-def weight(rtype, days, moment):
+def weight(rtype, days, moment, day_as=None):
     """Chance of a room to be chosen at a local time, relative to other rooms."""
-    day = day_index(rtype, moment)
+    day = day_index(rtype, moment, day_as)
     if rtype in PROFILES:
         slot = 0 if 5 <= moment.hour < 10 else 1 if 10 <= moment.hour < 17 else 2 if 17 <= moment.hour < 22 else 3
         return PROFILES[rtype][slot] * days["usage"][day] / PROFILE_SCALE
@@ -119,9 +124,9 @@ def weight(rtype, days, moment):
     return (curve_at(days["curve"][day], moment.hour + moment.minute / 60) / 100) ** 2
 
 
-def stay(rtype, days, moment):
+def stay(rtype, days, moment, day_as=None):
     """Average stay and standard deviation in minutes for somebody who enters at a local time."""
-    day = day_index(rtype, moment)
+    day = day_index(rtype, moment, day_as)
     if rtype in PROFILES:
         return days["mean"][day], days["sd"][day]
     mean = curve_at(days["stay"][day], moment.hour + moment.minute / 60, STAY_MAX)
@@ -206,6 +211,7 @@ SETTINGS = {  # key: (default, min, max)
     "shutter_full_percent": (100, 0, 100),    # how often a shutter is closed completely ...
     "shutter_partial_from": (70, 10, 95),     # ... otherwise it stops somewhere in this range
     "shutter_partial_to": (90, 10, 95),
+    "days_ahead": (14, 1, 60),                # length of the list of days that can count as another weekday
     "music_percent": (60, 0, 100),            # how often somebody puts on music ...
     "music_min_stay": (10, 0, 240),           # ... if they stay at least this long
     "music_volume": (20, 1, 100),
@@ -238,7 +244,7 @@ CHOICES = {                                  # the first one is the default
 APP_COLOR = "#5b4bd6"
 
 COLORS = ("#7c6cf0", "#e0719b", "#2fa58c", "#d98a2b", "#3f8fd6", "#a3a02f")
-MAX_ROOMS, MAX_PERSONS, MAX_LINKS, MAX_KINDS, MAX_ZONES = 100, 12, 500, 6, 12
+MAX_ROOMS, MAX_PERSONS, MAX_LINKS, MAX_KINDS, MAX_ZONES, MAX_DAYS = 100, 12, 500, 6, 12, 400
 _ENTITY = re.compile(r"^(light|switch)\.[a-z0-9_]+$")
 _COVER = re.compile(r"^cover\.[a-z0-9_]+$")
 _SPEAKER = re.compile(r"^media_player\.[a-z0-9_]+$")
@@ -447,18 +453,32 @@ def _cover_options(raw, covers):
     return result
 
 
+def _day_as(raw):
+    """{date: weekday it counts as}. Days that are over are dropped; the night still belongs to the day before."""
+    result, oldest = {}, date.today() - timedelta(days=2)
+    for key, weekday in raw.items() if isinstance(raw, dict) else ():
+        try:
+            day = date.fromisoformat(key)
+        except (TypeError, ValueError):
+            continue
+        if day >= oldest and type(weekday) is int and 0 <= weekday < 7 and weekday != day.weekday():
+            result[day.isoformat()] = weekday
+    return dict(sorted(result.items())[:MAX_DAYS])
+
+
 RULES = {"darkness": _darkness, "window": _window, "shutter_from": _earliest}        # for the whole home, and different ones for zones
 
 
-def in_window(window, moment):
+def in_window(window, moment, day_as=None):
     """Whether lamps may be on at a local time. Hours after midnight belong to the evening before."""
     if not window:
         return True
-    clock, today = f"{moment.hour:02d}:{moment.minute:02d}", moment.weekday()
-    for day in (today, (today - 1) % 7):
+    clock = f"{moment.hour:02d}:{moment.minute:02d}"
+    for ago in (0, 1):
+        day = treated_as(day_as, moment - timedelta(days=ago))
         begin, end = window["from"][day], window["to"][day]
         late = begin >= end                # until after midnight
-        if day in window["days"] and (clock >= begin and (late or clock < end) if day == today else late and clock < end):
+        if day in window["days"] and (late and clock < end if ago else clock >= begin and (late or clock < end)):
             return True
     return False
 
@@ -616,5 +636,5 @@ def normalize(raw):
     given = raw.get("automations") if isinstance(raw.get("automations"), dict) else {}
     automations = {a: mode for a, mode in list(given.items())[:500] if _match(_AUTOMATION, a) and mode in ("never", "always")}
     return {"types": types, "zones": zones, "rooms": rooms, "links": links, "persons": persons, "settings": settings, "automations": automations,
-            "cover_options": _cover_options(raw.get("cover_options"), sorted(covered)), "follow": _follow(raw.get("follow")), "home": _entities(raw.get("home")),
+            "cover_options": _cover_options(raw.get("cover_options"), sorted(covered)), "follow": _follow(raw.get("follow")), "home": _entities(raw.get("home")), "day_as": _day_as(raw.get("day_as")),
             "rules": {k: clean(rules.get(k)) for k, clean in RULES.items()}}

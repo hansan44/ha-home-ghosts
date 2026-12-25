@@ -264,6 +264,7 @@ The **window** in a tile shows how far each shutter of the room is down, an arro
 - **Copy to other days** transfers frequency and stay of one weekday to others.
 - The countdown next to a ghost runs until it moves on, gets up or comes home. It can change, e.g. when the setup is edited.
 - Times to get up, go to bed and go out are set for each weekday. A bedtime belongs to the evening of its day, even after midnight.
+- **Public holidays and days off** (under **Options**): choose for each of the next days which weekday it counts as, for example Sunday for a public holiday. This applies to all people and zones, and to everything that is set for each weekday. The evening before stays as it is; if people should stay up later, change that day as well, for example to Saturday. You choose how many days the list shows. Learning always goes by the real weekday.
 - Whoever goes out walks to the front door and is away until the time to come back; times vary like the others. The last one to leave checks the lights. While everyone is out, no lamp is switched.
 - Lamps are only used when it is [dark outside](#darkness-and-hours). Rooms marked **No/small windows** use them all day.
 - In hallways and on stairs the light goes on when passing through. Other rooms are crossed in the dark.
@@ -524,6 +525,7 @@ Das **Fenster** in einer Kachel zeigt, wie weit jeder Rollladen des Raums unten 
 - **Auf andere Tage kopieren** überträgt Häufigkeit und Aufenthalt eines Wochentags auf andere.
 - Der Countdown neben einem Geist läuft, bis er weitergeht, aufsteht oder nach Hause kommt. Er kann sich ändern, z. B. wenn die Einrichtung bearbeitet wird.
 - Aufstehen, Bettzeit und Außer-Haus-Zeiten gelten je Wochentag. Die Bettzeit gehört zum Abend ihres Tages, auch nach Mitternacht.
+- **Feiertage und freie Tage** (unter **Optionen**): Wähle für jeden der nächsten Tage, als welcher Wochentag er zählt, zum Beispiel ein Feiertag als Sonntag. Das gilt für alle Personen und Zonen und für alles, was je Wochentag eingestellt ist. Der Abend davor bleibt, wie er ist; soll es dann später werden, stelle auch diesen Tag um, zum Beispiel auf Samstag. Wie viele Tage die Liste zeigt, bestimmst du. Das Lernen richtet sich immer nach dem echten Wochentag.
 - Wer rausgeht, läuft zur Haustür und ist bis zur Rückkehr weg; die Zeiten schwanken wie die übrigen. Wer zuletzt geht, kontrolliert die Lichter. Solange alle weg sind, wird keine Lampe geschaltet.
 - Lampen werden nur benutzt, wenn es [draußen dunkel](#dunkelheit-und-zeiten) ist. Räume mit **Keine/kleine Fenster** nutzen sie ganztags.
 - In Flur und Treppe geht das Licht beim Durchgehen an. Andere Räume werden im Dunkeln durchquert.

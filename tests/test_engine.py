@@ -1,8 +1,9 @@
+import json
 import os
 import random
 import sys
 import unittest
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "home_ghosts", "app"))
@@ -57,6 +58,65 @@ def run(cfg, days=3, seed=1, start=(2026, 12, 10, 15), prepare=None, each=None):
 
 def house(*stairs, links=()):
     return {"rooms": [{"id": i, "name": n, "type": "stairs", "floor": f} for i, n, f in stairs], "links": [{"a": a, "b": b} for a, b in links]}
+
+
+class SpecialDaysTest(unittest.TestCase):
+    """Days that count as another weekday, such as a public holiday as a Sunday."""
+    FRIDAY = date(2026, 12, 25)
+
+    def engine(self, day_as, **more):
+        person = {"id": "p", "jitter": 0, "wake": ["07:00"] * 5 + ["09:00"] * 2, "sleep": ["22:00"] * 5 + ["01:00", "23:00"], "out": True, "out_days": [0, 1, 2, 3, 4], "out_from": "08:00", "out_to": "17:00"}
+        cfg = normalize({"rooms": [{"id": "a", "type": "living", "covers": ["cover.a"]}, {"id": "b", "type": "hallway"}, {"id": "d", "type": "door"}], "links": [{"a": "a", "b": "b"}, {"a": "b", "b": "d"}], "persons": [person], **more})
+        for days, key in ((cfg["rooms"][0], "curve"), (cfg["rooms"][1], "usage")):
+            days["days"] = json.loads(json.dumps(suggested_days(days["type"])))
+            days["days"][key][6] = [[0, 50], [24, 50]] if key == "curve" else 3
+        cfg["day_as"] = day_as
+        return Engine(cfg, {}, TZ, 51.5, 10.0, self.at(12), random.Random(1))
+
+    def at(self, hour, day=25):
+        return datetime(2026, 12, day, hour, tzinfo=TZ).timestamp()
+
+    def test_setup(self):
+        today = date.today()
+        day = lambda n: (today + timedelta(days=n)).isoformat()
+        other = lambda n: ((today + timedelta(days=n)).weekday() + 1) % 7
+        given = {day(3): other(3), day(0): other(0), day(-1): other(-1), day(-3): other(-3), day(1): (other(1) - 1) % 7, day(2): 7, day(4): True, day(5): "6", "2099-02-30": 1, "x": 1, "": 2}
+        self.assertEqual(list(normalize({"day_as": given})["day_as"].items()), [(day(n), other(n)) for n in (-1, 0, 3)])       # the night belongs to the day before
+        for broken in (None, [], "x", 5):
+            self.assertEqual(normalize({"day_as": broken})["day_as"], {})
+        self.assertEqual([normalize({"settings": {"days_ahead": n}})["settings"]["days_ahead"] for n in (0, 7, 999, None)], [1, 7, 60, 14])
+
+    def test_people(self):
+        for day_as, up, bed, out in (({}, 7, 22, 1), ({"2026-12-25": 6}, 9, 23, 0), ({"2026-12-25": 5}, 9, 25, 0), ({"2026-12-24": 6, "2026-12-26": 0}, 7, 22, 1)):
+            with self.subTest(day_as=day_as):
+                e = self.engine(day_as)
+                p = e.people["p"]
+                self.assertEqual(e._window(p, self.FRIDAY), (self.at(up), self.at(0) + bed * 3600))
+                self.assertEqual(len(e._outings(p, self.FRIDAY)), out)
+        e = self.engine({"2026-12-25": 5})
+        self.assertEqual(e._awake(e.people["p"], self.at(0, 26) + 1800), self.at(1, 26))              # still up after midnight
+
+    def test_rooms(self):
+        usual, sunday = self.engine({}), self.engine({"2026-12-25": 6})
+        p = lambda e: e.people["p"]
+        weight = lambda e, room, now: e._uses(p(e), room, datetime.fromtimestamp(now, TZ), now)
+        for room in ("a", "b"):
+            self.assertNotEqual(weight(usual, room, self.at(12)), weight(sunday, room, self.at(12)))
+            self.assertEqual(weight(usual, room, self.at(12, 27)), weight(sunday, room, self.at(12)))
+            self.assertEqual(weight(usual, room, self.at(12, 26)), weight(sunday, room, self.at(12, 26)))
+        self.assertEqual(weight(usual, "b", self.at(3, 28)), weight(sunday, "b", self.at(3, 26)))      # the night still belongs to the day before
+
+    def test_hours_for_lamps_and_shutters(self):
+        window = {"days": list(range(7)), "from": ["19:00"] * 6 + ["17:00"], "to": ["22:00"] * 6 + ["01:00"]}
+        rules = {"window": window, "shutter_from": {"from": ["16:00"] * 6 + ["18:00"]}}
+        usual, sunday, both = (self.engine(d, rules=rules) for d in ({}, {"2026-12-25": 6}, {"2026-12-25": 6, "2026-12-26": 6}))
+        hours = lambda e: [e._light(None, self.at(h, d))[1] for d, h in ((25, 17), (25, 23), (26, 0), (26, 2))]
+        self.assertEqual(hours(usual), [False, False, False, False])
+        self.assertEqual(hours(sunday), [True, True, True, False])
+        self.assertEqual(hours(both), [True, True, True, False])
+        self.assertEqual([e.shutters._early("a", self.at(17)) for e in (usual, sunday)], [False, True])
+        later = self.engine({"2026-12-25": 6}, rules={"window": {**window, "from": ["16:00"] * 6 + ["18:00"]}})
+        self.assertEqual(hours(later), [False, True, True, False])                                     # not the hours of Thursday
 
 
 class StairsTest(unittest.TestCase):

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.25.0
+
+**Public holidays and days off.** Single days can count as another weekday, for example a public holiday as a Sunday: people then get up later, do not leave for work and use the rooms as on a Sunday, and the hours for lamps and shutters follow as well. *Edit → Options → Public holidays and days off* lists the next days, 14 by default and up to 60. Without **Edit**, the page tells if today is such a day. Days that are over disappear by themselves.
+
 ## 0.24.3
 
 Fixed: with **Lamps may be on only at certain hours**, the hours of a day also counted on the day after. Lamps could then be on for too long, or on a day that is not ticked. This only shows if the days have different hours.

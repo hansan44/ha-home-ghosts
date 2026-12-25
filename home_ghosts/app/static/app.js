@@ -419,7 +419,7 @@ function renderLive() {
   $("status").textContent = !live.connected ? t("st_offline") : !live.enabled ? t("st_off") : live.home && !running ? t("st_home") : !lamps ? t(others ? "st_shutters" : "st_nothing")
     : running || !sim ? "" : t(sim.hours === false ? "st_window" : sim.dark ? "st_dark" : "st_light");
   if (live.connected && C.follow.on) $("status").textContent += ` · ${t("st_follows")}`;
-  liveModules(); liveFollow(); liveZones(); liveRules();
+  liveModules(); liveFollow(); liveZones(); liveRules(); liveDays();
   for (const r of C.rooms) renderTile(r, on);
   liveCheck();
   liveStatus();
@@ -1064,7 +1064,7 @@ function labelSetting() {
 }
 function settingsPanel() {
   const s = C.settings, f = (key, min, max) => field(t(key), number(s, key, min, max), t(key + "_h"));
-  return [...moduleSwitches(), ...followSettings(), ...zoneSettings(), ...presenceSettings(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), ...nightSettings(), ...labelSetting(), ...lightRules(C), f("sun_elevation", -18, 20), ...(C.rooms.some(r => r.lamps.some(l => l.role === "tv")) ? [f("tv_percent", 0, 100), f("tv_flicker_seconds", 1, 60)] : []), ...checkSettings(),
+  return [...moduleSwitches(), ...followSettings(), ...daySettings(), ...zoneSettings(), ...presenceSettings(), el("h3", { textContent: t("lights") }), f("forget_percent", 0, 100), f("forget_minutes", 1, 600), f("night_trip_percent", 0, 100), ...nightSettings(), ...labelSetting(), ...lightRules(C), f("sun_elevation", -18, 20), ...(C.rooms.some(r => r.lamps.some(l => l.role === "tv")) ? [f("tv_percent", 0, 100), f("tv_flicker_seconds", 1, 60)] : []), ...checkSettings(),
     ...shutterSettings(), ...musicSettings(), ...problemSettings(), ...lookSettings(), ...entitySettings(), ...automationSettings(), ...saveSettings()];
 }
 

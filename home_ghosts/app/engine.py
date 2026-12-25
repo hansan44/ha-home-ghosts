@@ -13,7 +13,7 @@ import random
 from collections import deque
 from datetime import datetime, time, timedelta
 
-from model import ROOM_TYPES, connections, effective_days, in_window, kinds, parts, stay, weight as room_weight, zone_rules
+from model import ROOM_TYPES, connections, effective_days, in_window, kinds, parts, stay, treated_as, weight as room_weight, zone_rules
 from music import Music, VirtualSpeakers
 from shutters import SHUT, Shutters, VirtualShutters
 from sun import elevation
@@ -86,7 +86,7 @@ class Engine:
     # ---------------------------------------------------------------- setup
     def update_config(self, cfg, now):
         reach = self._reach()
-        self.settings = cfg["settings"]
+        self.settings, self.day_as = cfg["settings"], cfg["day_as"]
         self.rooms = {r["id"]: r for r in cfg["rooms"]}
         self.kinds = {r["id"]: kinds(r) for r in cfg["rooms"]}
         self.days = {r["id"]: {p["type"]: effective_days(cfg, p) for p in parts(r)} for r in cfg["rooms"]}
@@ -188,9 +188,13 @@ class Engine:
         return p
 
     # ------------------------------------------------------------- schedule
+    def weekday(self, day):
+        """Of a date or local time; public holidays may count as Sunday."""
+        return treated_as(self.day_as, day)
+
     def _moment(self, p, day, key):
         rng = random.Random(f"{self.seed}{p.id}{day}{key}")
-        hour, minute = map(int, p.cfg[key][day.weekday()].split(":"))
+        hour, minute = map(int, p.cfg[key][self.weekday(day)].split(":"))
         base = datetime.combine(day, time(hour, minute), self.tz).timestamp()
         return base + rng.uniform(-1, 1) * p.cfg["jitter"] * MIN
 
@@ -199,9 +203,9 @@ class Engine:
         return (datetime.fromtimestamp(moment, self.tz) + timedelta(days=1)).timestamp()
 
     def _window(self, p, day):
-        wake = self._moment(p, day, "wake")
+        wake, weekday = self._moment(p, day, "wake"), self.weekday(day)
         sleep = self._moment(p, day, "sleep")
-        if p.cfg["sleep"][day.weekday()] <= p.cfg["wake"][day.weekday()]:  # after midnight
+        if p.cfg["sleep"][weekday] <= p.cfg["wake"][weekday]:  # after midnight
             sleep = self._next_day(sleep)
         return wake, sleep
 
@@ -213,12 +217,12 @@ class Engine:
 
     def _outings(self, p, day):
         """Times away from home on this day as (start, end)."""
-        wake, sleep = self._window(p, day)
+        (wake, sleep), weekday = self._window(p, day), self.weekday(day)
         result, free = [], [(wake + 60 * MIN, sleep - 60 * MIN)]
-        if p.cfg["out"] and day.weekday() in p.cfg["out_days"] \
-                and random.Random(f"{self.seed}{p.id}{day}out").random() * 100 < p.cfg["out_percent"][day.weekday()]:
+        if p.cfg["out"] and weekday in p.cfg["out_days"] \
+                and random.Random(f"{self.seed}{p.id}{day}out").random() * 100 < p.cfg["out_percent"][weekday]:
             start, end = self._moment(p, day, "out_from"), self._moment(p, day, "out_to")
-            if p.cfg["out_to"][day.weekday()] <= p.cfg["out_from"][day.weekday()]:
+            if p.cfg["out_to"][weekday] <= p.cfg["out_from"][weekday]:
                 end = self._next_day(end)
             if start < wake and self._next_day(start) < sleep:   # up at night, leaves after midnight
                 start, end = self._next_day(start), self._next_day(end)
@@ -267,7 +271,7 @@ class Engine:
     def _light(self, zone, now):
         rules = self.rules[zone]
         dark = self.sense(zone) if rules["darkness"] else None
-        return self._is_dark(now) if dark is None else dark, not rules["window"] or in_window(rules["window"], datetime.fromtimestamp(now, self.tz))
+        return self._is_dark(now) if dark is None else dark, not rules["window"] or in_window(rules["window"], datetime.fromtimestamp(now, self.tz), self.day_as)
 
     def _open(self, room):
         """Whether lamps may be on in the room at this hour. A shared room goes by the zone that allows more."""
@@ -553,7 +557,7 @@ class Engine:
 
     def _dwell(self, room, now, kind=None):
         kind = kind if kind in self.kinds[room] else self.kinds[room][0]
-        mean, sd = stay(kind, self.days[room][kind], datetime.fromtimestamp(now, self.tz))
+        mean, sd = stay(kind, self.days[room][kind], datetime.fromtimestamp(now, self.tz), self.day_as)
         value = self.rng.gauss(mean, sd)
         return max(mean * 0.1, mean - 2 * sd, min(mean + 2 * sd, value)) * MIN
 
@@ -661,7 +665,7 @@ class Engine:
         for kind in self.kinds[room]:
             if kind in but:
                 continue
-            weight = room_weight(kind, self.days[room][kind], local)
+            weight = room_weight(kind, self.days[room][kind], local, self.day_as)
             if kind in BATH:
                 if any(o is not p and room in (o.room, o.target) for o in self.people.values()):
                     weight = 0
