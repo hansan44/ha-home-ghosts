@@ -328,6 +328,7 @@
   "check_ok": "correctas",
   "check_no_load": "encendida, pero sin consumo",
   "check_does_not_switch": "no se enciende",
+  "check_unavailable": "no disponible",
   "check_not_measurable": "encendida, consumo no medible",
   "check_at_start": "Probar automáticamente al activar",
   "check_at_start_h": "Cada vez que se activa Ghost o una zona, también por condiciones. Desde fuera se ven entonces todas las lámparas encendidas un momento.",

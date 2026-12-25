@@ -1,6 +1,6 @@
 "use strict";
 /* Do the lamps work? The lamp check, and watching their consumption. Shares the helpers of app.js. */
-const CHECK_CODES = ["ok", "no_load", "does_not_switch", "not_measurable"];
+const CHECK_CODES = ["ok", "no_load", "does_not_switch", "unavailable", "not_measurable"];
 
 async function startCheck(zone) {
   if (!confirm(t("check_q"))) return;

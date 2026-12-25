@@ -171,6 +171,9 @@ class LiveTest:
                 LOG.warning("Not as before: %s", ", ".join(wrong))
             self.ending, self.before, self.sent = None, {}, {}
             self.app.lamps.owned |= {e for e in self.app.state.pop("was_owned", ()) if self.app.lamps.on(e) is not False}
+            for entity in [e for e in wrong if lamps[e] is False and self.ha.on(e) is None]:
+                self.app.lamps.owned.add(entity)          # may still be on: goes off as soon as it is back
+                self.app.lamps.set(entity, False)
             self.app.state.pop("live_before", None)
             self.app.save_state()
 

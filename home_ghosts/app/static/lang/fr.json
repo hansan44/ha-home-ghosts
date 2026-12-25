@@ -328,6 +328,7 @@
   "check_ok": "en ordre",
   "check_no_load": "allumée, mais sans consommation",
   "check_does_not_switch": "ne s’allume pas",
+  "check_unavailable": "indisponible",
   "check_not_measurable": "allumée, consommation non mesurable",
   "check_at_start": "Tester automatiquement à la mise en marche",
   "check_at_start_h": "Chaque fois que Ghost ou une zone est activé, y compris par des conditions. De l’extérieur, on voit alors brièvement toutes les lampes s’allumer.",

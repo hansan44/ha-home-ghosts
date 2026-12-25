@@ -328,6 +328,7 @@
   "check_ok": "in orde",
   "check_no_load": "aan, maar zonder verbruik",
   "check_does_not_switch": "schakelt niet",
+  "check_unavailable": "niet beschikbaar",
   "check_not_measurable": "aan, verbruik niet meetbaar",
   "check_at_start": "Automatisch testen bij inschakelen",
   "check_at_start_h": "Telkens wanneer Ghost of een zone aangaat, ook door voorwaarden. Van buiten zie je dan even alle lampen aangaan.",

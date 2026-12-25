@@ -328,6 +328,7 @@
   "check_ok": "in Ordnung",
   "check_no_load": "an, aber ohne Verbrauch",
   "check_does_not_switch": "schaltet nicht",
+  "check_unavailable": "nicht verfügbar",
   "check_not_measurable": "an, Verbrauch nicht messbar",
   "check_at_start": "Beim Einschalten automatisch testen",
   "check_at_start_h": "Jedes Mal, wenn Ghost oder eine Zone eingeschaltet wird, auch durch Bedingungen. Von außen sieht man dann kurz alle Lampen angehen.",

@@ -328,6 +328,7 @@
   "check_ok": "all right",
   "check_no_load": "on, but uses no power",
   "check_does_not_switch": "does not switch",
+  "check_unavailable": "unavailable",
   "check_not_measurable": "on, consumption cannot be measured",
   "check_at_start": "Check automatically when switched on",
   "check_at_start_h": "Every time Ghost or a zone is switched on, also by conditions. From outside all lamps can then be seen going on for a moment.",

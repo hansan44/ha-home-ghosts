@@ -12,7 +12,7 @@ AGAIN = 8                     # seconds until the command is repeated
 STEADY = 2                    # seconds a lamp has to report on; some fall back to off right after they were switched on
 TIMEOUT = 25                  # seconds a lamp may take; some bulbs need more than twelve
 MEASURE = (5, 10)             # seconds from then on until the consumption counts; many plugs report it late
-PROBLEMS = ("no_load", "does_not_switch")
+PROBLEMS = ("no_load", "does_not_switch", "unavailable")
 
 
 class LampCheck:
@@ -78,7 +78,7 @@ class LampCheck:
 
     def _judge(self, entity):
         if not self.ha.on(entity):
-            return "does_not_switch"
+            return "unavailable" if self.ha.on(entity) is None else "does_not_switch"
         power = self.app.power
         value = power.value(power.sensors(entity))
         if value is None:

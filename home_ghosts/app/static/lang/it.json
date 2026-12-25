@@ -328,6 +328,7 @@
   "check_ok": "a posto",
   "check_no_load": "accesa, ma senza consumo",
   "check_does_not_switch": "non si accende",
+  "check_unavailable": "non disponibile",
   "check_not_measurable": "accesa, consumo non misurabile",
   "check_at_start": "Prova automaticamente all’attivazione",
   "check_at_start_h": "Ogni volta che si attiva Ghost o una zona, anche tramite condizioni. Da fuori si vedono allora per un attimo accendersi tutte le luci.",

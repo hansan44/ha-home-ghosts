@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24.2
+
+Fixed: a lamp that became unavailable during the lamp check or a preview with real lamps, for example because of poor radio reception, stayed on if it was away for more than 40 seconds. Now it is switched off as soon as it is back. The lamp check also has a result of its own for such lamps, *unavailable* instead of *does not switch*.
+
 ## 0.24.1
 
 Fixed: some lamps, for example on Homematic IP switches, report *off* a moment after they were switched on, although they shine. The app believed that and left them on, sometimes for hours. Now it still counts them as on and switches them off when the ghost leaves. The lamp check no longer says that such a lamp cannot be switched on, and it switches it off again afterwards. The same goes for the preview with real lamps.

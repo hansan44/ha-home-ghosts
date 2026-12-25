@@ -231,7 +231,7 @@ nav button[aria-selected=true] { border-color: var(--accent); font-weight: 600; 
 .check-list { list-style: none; margin: 0 0 14px; padding: 0; font-size: 14px; }
 .check-list li { padding: 6px 0 6px 10px; border-bottom: 1px solid var(--line); border-left: 4px solid var(--line); }
 .check-list .ok { border-left-color: #2f7d4f; }
-.check-list .no_load, .check-list .does_not_switch { border-left-color: var(--bad); }
+.check-list .no_load, .check-list .does_not_switch, .check-list .unavailable { border-left-color: var(--bad); }
 .entity-list { margin-bottom: 6px; }
 .entity-list > button { margin-top: 8px; }
 .days { width: 100%; border-collapse: collapse; margin-bottom: 14px; table-layout: fixed; }

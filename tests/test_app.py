@@ -231,7 +231,7 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await self.ha.set("sensor.w_stehlampe", "12.5")
             self.assertIn("light.kueche", self.app._load("state.json")["live_before"])        # survives a crash
             await until(lambda: self.app.check.result and not self.app.livetest.busy)
-            self.assertEqual(self.app.check.result["lamps"], {"light.stehlampe": "ok", "light.kueche": "no_load", "light.vitrine": "not_measurable", "light.kallax": "does_not_switch", "light.flur": "does_not_switch"})
+            self.assertEqual(self.app.check.result["lamps"], {"light.stehlampe": "ok", "light.kueche": "no_load", "light.vitrine": "not_measurable", "light.kallax": "unavailable", "light.flur": "does_not_switch"})
             self.assertEqual([self.lamp(e) for e in lamps], ["off", "off", "on", "unavailable", "off"])                              # as before
             await until(lambda: self.ha.states.get("binary_sensor.home_ghosts_lamp_check", {}).get("state") == "on")
             self.assertEqual(set(self.app.check.problems()), {"light.kueche", "light.kallax", "light.flur"})
@@ -694,6 +694,29 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await until(lambda: self.app.check.result and not self.app.livetest.busy, 15)
         self.assertEqual(set(self.app.check.result["lamps"].values()), {"not_measurable"})
         self.assertEqual((self.ha.shining, self.lamp("light.kueche")), (set(), "off"))
+
+    async def test_lamp_that_is_away_for_long_after_the_lamp_check(self):
+        """It is switched off as soon as it is back, even if the app was started again in the meantime."""
+        await self.configure()
+        lamp, self.ha.bouncing = "light.kueche", {"light.kueche"}
+        for again in (False, True):
+            self.app.check.result = None
+            with mock.patch("lampcheck.AGAIN", 1), mock.patch("lampcheck.TIMEOUT", 6), mock.patch("lampcheck.MEASURE", (0.5, 1)), mock.patch("livetest.REPEAT", 0.5), mock.patch("livetest.GIVE_UP", 1):
+                self.assertEqual((await self.http.post("/api/check", json={})).status, 200)
+                await until(lambda: self.app.ha.on(lamp))
+                await until(lambda: self.app.ha.on(lamp) is False)
+                await self.ha.set(lamp, "unavailable")
+                await until(lambda: self.app.check.result and not self.app.livetest.busy, 15)
+            self.assertEqual(self.app.check.result["lamps"], {"light.stehlampe": "not_measurable", lamp: "unavailable"})
+            self.assertIn(lamp, self.app.check.problems())
+            if again:
+                await self.stop()
+                await self.launch()
+                await until(lambda: self.app.helper)
+            await asyncio.sleep(1)
+            self.assertEqual(self.ha.shining, {lamp})
+            await self.ha.set(lamp, "off")
+            await until(lambda: not self.ha.shining and not self.app.lamps.owned)
 
     async def test_live_test_with_a_lamp_that_says_off(self):
         await self.configure()
