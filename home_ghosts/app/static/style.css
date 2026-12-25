@@ -176,6 +176,8 @@ main { flex: 1; display: flex; min-height: 0; }
 body:not(.editing) :is(nav, #toolbar > button:not(#edit, #meddle), #preview-bar:not(.active), #preview-bar label, .room .grip) { display: none; }
 body:not(.editing) #canvas { background-image: none; }
 body:not(.editing) .room { cursor: inherit; }
+.chance.dim > label { padding: 3px 0; }
+.chance.dim > label:first-child input { width: auto; }
 /* Teasing the ghosts: rooms can be chosen, but stay where they are. */
 .editing #meddle { display: none; }
 .meddling .room:not(.door) { cursor: pointer; }

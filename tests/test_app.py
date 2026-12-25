@@ -466,6 +466,97 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         covers.check(time.time() + 1000)
         self.assertEqual(self.moved(), [])
 
+    async def dimmed(self, **lamp):
+        """The simulation is on, and the lamp of the first room with it, within a range."""
+        self.ha.states["light.stehlampe"]["attributes"].update(supported_color_modes=["color_temp", "xy"], color_mode="color_temp", color_temp_kelvin=2700, brightness=230)
+        await self.ha.set("light.stehlampe", "off")
+        await self.configure()
+        config = json.loads(json.dumps(self.app.config))
+        config["rooms"][0]["lamps"][0].update(dim={"from": 20, "to": 30}, **lamp)
+        config["rooms"][1]["lamps"][0]["dim"] = {"from": 20, "to": 30}                 # only knows on and off
+        config["settings"].update(tv_percent=100, tv_flicker_seconds=1)
+        self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+        await until(lambda: self.app.ha.states["light.stehlampe"]["attributes"].get("brightness") == 230)
+
+    async def on_in(self, room):
+        with mock.patch("random.Random.uniform", lambda s, a, b: a), mock.patch("engine.Engine._choose", lambda s, p, now: room), mock.patch("engine.ON_AFTER", {"tv": (0, 0)}):
+            await self.ha.set("input_boolean.home_ghosts", "on")
+            await until(lambda: "on" in (self.lamp("light.stehlampe"), self.lamp("light.kueche")), 100)
+
+    async def test_lamps_are_switched_on_within_their_range(self):
+        await self.dimmed()
+        await self.ha.set("light.stehlampe", "on")                             # how people use it
+        await until(lambda: "light.stehlampe" in self.app.flicker.usual)
+        await self.ha.set("light.stehlampe", "off")
+        await until(lambda: self.app.ha.on("light.stehlampe") is False)
+        await self.on_in("a")
+        self.assertEqual([e for e, _ in self.ha.dimmed], ["light.stehlampe"])
+        self.assertTrue(20 <= self.ha.dimmed[0][1]["brightness_pct"] <= 30 and len(self.ha.dimmed[0][1]) == 1)
+        with mock.patch("flicker.SETTLE", 0):
+            await asyncio.sleep(2.5)
+            self.assertEqual(len(self.ha.dimmed), 1)                          # stays like that, also after a restart
+            await self.stop()
+            await self.launch()
+            await until(lambda: self.app.engine)
+            await asyncio.sleep(1.5)
+            self.assertEqual([d for _, d in self.ha.dimmed[1:] if "brightness_pct" not in d], [])
+            await self.ha.set("input_boolean.home_ghosts", "off")
+            await until(lambda: self.lamp("light.stehlampe") == "off" and not self.app.lamps.owned)
+            count = len(self.ha.dimmed)
+            await self.ha.set("light.stehlampe", "on")                         # somebody is back
+            await until(lambda: len(self.ha.dimmed) > count)
+            self.assertEqual(self.ha.dimmed[-1][1], {"brightness": 230, "color_temp_kelvin": 2700, "transition": 1})
+            self.assertEqual(self.app.flicker.before, {})
+
+    async def test_lamp_without_brightness_is_just_switched_on(self):
+        await self.dimmed()
+        await self.on_in("b")
+        self.assertEqual((self.ha.dimmed, self.lamp("light.kueche")), ([], "on"))
+        # What it was like before is not known: nothing is given back.
+        self.app.lamps.set("light.stehlampe", True)
+        await until(lambda: self.lamp("light.stehlampe") == "on")
+        self.assertIsNone(self.app.flicker.before["light.stehlampe"]["look"])
+        with mock.patch("flicker.SETTLE", 0):
+            await self.ha.set("input_boolean.home_ghosts", "off")
+            await until(lambda: self.lamp("light.stehlampe") == "off" and not self.app.lamps.owned)
+            await self.ha.set("light.stehlampe", "on")
+            await until(lambda: not self.app.flicker.before)
+            self.assertEqual(len(self.ha.dimmed), 1)
+
+    async def test_television_light_with_a_range(self):
+        """The range is for the time when it does not flicker."""
+        await self.dimmed(role="tv", chance=100)
+        with mock.patch("flicker.SETTLE", 0):
+            await self.on_in("a")
+            await until(lambda: len(self.ha.dimmed) > 3, 20)
+            first, *others = [d["brightness_pct"] for _, d in self.ha.dimmed]
+            self.assertTrue(20 <= first <= 30 and all(35 <= x <= 75 for x in others), (first, others))
+            self.app.engine.people["p"].tv = False
+            self.app.engine.people["p"].until = time.time() + 1000
+            await until(lambda: "light.stehlampe" not in self.app.engine.duty and "brightness" in self.ha.dimmed[-1][1])
+            back = self.ha.dimmed[-1][1]
+            self.assertEqual((back["brightness"], back["color_temp_kelvin"], self.lamp("light.stehlampe")), (round(first * 2.55), 2700, "on"))
+            count = len(self.ha.dimmed)
+            await asyncio.sleep(2)
+            self.assertEqual(len(self.ha.dimmed), count)
+        # It goes off while it flickers: the next time it is not bluish.
+        entry = self.app.flicker.before["light.stehlampe"]
+        entry["static"] = {"brightness": 60, "color_temp_kelvin": 2700}
+        data = self.app.flicker.dimmed("light.stehlampe", time.time())
+        self.assertEqual((data["color_temp_kelvin"], "brightness" in data, 20 <= data["brightness_pct"] <= 30, "static" in entry), (2700, False, True, False))
+
+    async def test_live_test_with_a_range(self):
+        await self.dimmed()
+        await self.ha.set("light.stehlampe", "on")
+        await until(lambda: "light.stehlampe" in self.app.flicker.usual)
+        with mock.patch("flicker.SETTLE", 0), mock.patch("livetest.PAUSE", 0.1), mock.patch("livetest.REPEAT", 0.5):
+            await self.live()
+            await until(lambda: self.ha.dimmed and self.lamp("light.stehlampe") == "on", 60)
+            self.assertTrue(all("brightness_pct" in d for _, d in self.ha.dimmed))
+            await self.http.post("/api/preview", json={"action": "stop"})
+            await until(lambda: not self.app.livetest.busy)
+            await until(lambda: self.ha.states["light.stehlampe"]["attributes"]["brightness"] == 230 and self.lamp("light.stehlampe") == "on")
+
     async def test_television_light_flickers(self):
         await self.configure()
         self.ha.states["light.stehlampe"]["attributes"].update(supported_color_modes=["color_temp", "xy"], color_mode="color_temp", color_temp_kelvin=2700, brightness=230)
@@ -1031,6 +1122,9 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         for p in self.patches:            # the real daily routine
             p.stop()
         self.ha.history, _, _ = live(cfg, 9, (begin.year, begin.month, begin.day))
+        self.ha.states["light.stehlampe"]["attributes"]["supported_color_modes"] = ["brightness"]
+        await self.ha.set("light.stehlampe", "off")
+        self.ha.history["light.stehlampe"] = [(t, s, 102 if s == "on" else None) for t, s in self.ha.history["light.stehlampe"]]          # 40 %
         for p in self.patches:
             p.start()
         await self.ha.set("person.somebody", "home")
@@ -1044,10 +1138,12 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         info = await (await self.http.get("/api/learn")).json()
         self.assertEqual((info["state"], info["error"]), ("done", None))
         self.assertIn("living", info["result"]["proposal"]["types"] | {self.app.config["rooms"][0]["type"]: 1})
+        self.assertEqual(info["result"]["proposal"]["dim"], {"light.stehlampe": {"from": 40, "to": 40}})
         self.assertEqual(self.app.config, before)                              # nothing changes before it is applied
         for body, status in (({"rev": 0, "parts": ["usage"]}, 409), ({"rev": self.app.rev, "parts": ["x"]}, 400), ({"rev": self.app.rev, "parts": []}, 400),
-                             ({"rev": self.app.rev, "parts": ["usage", "stay", "times"]}, 200)):
+                             ({"rev": self.app.rev, "parts": ["usage", "stay", "times", "dim"]}, 200)):
             self.assertEqual((await self.http.post("/api/learn/apply", json=body)).status, status)
+        self.assertEqual([l["dim"] for r in self.app.config["rooms"] for l in r["lamps"]], [{"from": 40, "to": 40}, None])
         self.assertNotEqual(self.app.config, before)
         self.assertEqual((await self.http.post("/api/learn/restore", json={"rev": self.app.rev})).status, 200)
         self.assertEqual(self.app.config, before)

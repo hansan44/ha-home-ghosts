@@ -224,6 +224,30 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
         await role.select_option("ambient")
         self.assertEqual(await page.locator(".lamp input[type=time]").input_value(), "23:00")
 
+    async def test_range_of_brightness(self):
+        self.ha.states["light.stehlampe"]["attributes"]["supported_color_modes"] = ["brightness"]
+        await self.ha.set("light.stehlampe", "off")
+        page = await self.open()
+        await page.evaluate("selected = 'a'; tab = 'room'; renderPanel()")
+        rows = page.locator(".lamp .dim")
+        self.assertEqual([await r.is_visible() for r in await rows.all()].count(True), 1)               # not for the others
+        row = rows.locator("visible=true")
+        lamp = lambda: next(l for r in self.app.config["rooms"] for l in r["lamps"] if l["entity_id"] == "light.stehlampe")
+        self.assertEqual(await row.locator("input[type=range]").count(), 0)
+        await row.locator("input[type=checkbox]").check()
+        await until(lambda: lamp()["dim"] == {"from": 40, "to": 70}, 4)
+        await row.locator("input[type=range]").first.fill("85")                                          # takes the other end along
+        self.assertEqual(await row.locator("label span").all_text_contents(), ["mindestens 85 %", "höchstens 85 %"])
+        await until(lambda: lamp()["dim"] == {"from": 85, "to": 85}, 4)
+        await row.locator("input[type=range]").last.fill("20")
+        await until(lambda: lamp()["dim"] == {"from": 20, "to": 20}, 4)
+        usual = await row.locator(".hint").text_content()
+        await page.locator("select[aria-label^='Stehlampe']").first.select_option("tv")
+        self.assertNotEqual(await row.locator(".hint").text_content(), usual)
+        await row.locator("input[type=checkbox]").uncheck()
+        await until(lambda: lamp()["dim"] is None and lamp()["role"] == "tv", 4)
+        self.assertEqual(await row.locator("input[type=range]").count(), 0)
+
     async def rename(self, page, name):
         await page.evaluate("name => { C.rooms[0].name = name; changed(); }", name)
 

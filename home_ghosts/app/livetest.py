@@ -104,9 +104,9 @@ class LiveTest:
             self.app.state["live_before"] = self.before
             self.app.save_state()
 
-    def _lamp(self, entity, on, now):
+    def _lamp(self, entity, on, now, dim=False):
         self.sent[entity] = on, now
-        self.app.spawn(self.app.lamps.call(entity, on))
+        self.app.spawn(self.app.lamps.call(entity, on, self.app.flicker.dimmed(entity, now) if on and dim else None))
 
     def check(self, now):
         if not self.ha.connected:
@@ -136,7 +136,7 @@ class LiveTest:
                 waiting.append((at, entity, want, actual))
         for _, entity, want, actual in sorted(waiting)[:AT_ONCE]:       # those that have waited longest
             self._touch(entity, actual)
-            self._lamp(entity, want, now)
+            self._lamp(entity, want, now, dim=True)
 
     def _covers(self, preview, covers):
         for entity in covers:

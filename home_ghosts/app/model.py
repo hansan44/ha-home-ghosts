@@ -268,6 +268,14 @@ def _num(value, default, low, high):
     return max(low, min(high, value))
 
 
+def _dim(value):
+    """Percent of brightness between which a lamp is switched on, None: as it is."""
+    if not isinstance(value, dict):
+        return None
+    ends = sorted(round(_num(value.get(k), usual, 1, 100)) for k, usual in (("from", 40), ("to", 70)))
+    return {"from": ends[0], "to": ends[1]}
+
+
 def _text(value, default, length=60):
     value = value.strip()[:length] if isinstance(value, str) else ""
     return value or default
@@ -541,7 +549,7 @@ def normalize(raw):
                 lamps.append({"entity_id": eid, "chance": round(_num(lamp.get("chance"), 80, 0 if night == "on" or role == "tv" else 1, 100)), "night": night,
                               "role": role, "until": lamp["until"] if _match(_TIME, lamp.get("until")) else "23:00", "flicker": lamp.get("flicker") is not False,
                               "enabled": lamp["enabled"] if _match(_ANY_ENTITY, lamp.get("enabled")) or lamp.get("enabled") == "off" else None,        # takes part while this entity is on; None: always
-                              "power": _sensors(lamp.get("power"))})
+                              "power": _sensors(lamp.get("power")), "dim": _dim(lamp.get("dim")) if eid.startswith("light.") else None})
         covers = []
         for eid in r["covers"][:50] if isinstance(r.get("covers"), list) and not door else ():
             if _match(_COVER, eid) and eid not in covered:

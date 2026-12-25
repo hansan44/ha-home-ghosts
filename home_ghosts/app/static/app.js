@@ -575,7 +575,7 @@ function enabledRow(entity, lamp, update) {
   return box;
 }
 /** A lamp as the server would complete it. */
-const newLamp = entity => ({ entity_id: entity, chance: 80, night: null, role: null, until: "23:00", flicker: true, enabled: null, power: null });
+const newLamp = entity => ({ entity_id: entity, chance: 80, night: null, role: null, until: "23:00", flicker: true, enabled: null, power: null, dim: null });
 const whyOut = e => live.out[e] && t("out_" + live.out[e]);
 /** Which sensor shows whether the lamp reacts; only for lamps that have one, or by hand. */
 function powerRow(entity, lamp) {
@@ -596,6 +596,22 @@ function powerRow(entity, lamp) {
     box.replaceChildren(el("label", {}, t("power_with"), first), ...[...more, add].filter(Boolean).map(s => { s.setAttribute("aria-label", t("power_with")); return el("label", {}, s); }));
   };
   draw(false);
+  return box;
+}
+/** How bright a lamp is when somebody switches it on, if it can be dimmed. */
+function dimRow(entity, lamp) {
+  const box = el("div", { className: "chance dim", hidden: !entity.dim });
+  const end = (key, other) => {
+    const said = () => t(`dim_${key}`, { n: lamp.dim[key] }), out = el("span", { textContent: said() });
+    return el("label", {}, el("input", { type: "range", min: 1, max: 100, value: lamp.dim[key], "aria-label": `${entity.name}: ${t("dim_on")}`, onchange: () => box.draw(), oninput: e => {
+      lamp.dim[key] = +e.target.value;
+      if (lamp.dim.from > lamp.dim.to) lamp.dim[other] = lamp.dim[key];
+      out.textContent = said(); changed();
+    } }), out);
+  };
+  box.draw = () => box.replaceChildren(el("label", {}, el("input", { type: "checkbox", checked: !!lamp.dim, onchange: e => { lamp.dim = e.target.checked ? { from: 40, to: 70 } : null; changed(); box.draw(); } }), t("dim_on")),
+    ...(lamp.dim ? [end("from", "to"), end("to", "from"), el("p", { className: "hint", textContent: t(lamp.role === "tv" ? "dim_tv_h" : "dim_h") })] : []));
+  box.draw();
   return box;
 }
 /** What a lamp can do besides being switched by people: [value, name]. */
@@ -632,7 +648,7 @@ function lampRows(r, update) {
       const out = el("span", { textContent: share() });
       const slider = el("input", { type: "range", min: least(), max: 100, step: 5, value: lamp.chance,
         oninput: ev => { lamp.chance = +ev.target.value; out.textContent = share(); changed(); } });
-      const use = el("label", { className: "chance" }, slider, out), more = el("div");
+      const use = el("label", { className: "chance" }, slider, out), more = el("div"), dim = dimRow(e, lamp);
       const extra = () => {                     // what belongs to the role
         use.hidden = lamp.role === "ambient";
         const kind = lamp.role ?? lamp.night;
@@ -649,11 +665,12 @@ function lampRows(r, update) {
         extra();
         lamp.chance = +slider.value;            // the slider has corrected it
         out.textContent = share();
+        dim.draw();
         changed();
       });
       night.setAttribute("aria-label", `${e.name}: ${t("lamp_role")}`);
       extra();
-      row.append(use, el("label", { className: "chance" }, t("lamp_role"), night), more, enabledRow(e, lamp, update), powerRow(e, lamp));
+      row.append(use, el("label", { className: "chance" }, t("lamp_role"), night), more, dim, enabledRow(e, lamp, update), powerRow(e, lamp));
     }
     return row;
   });

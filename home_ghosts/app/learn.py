@@ -49,6 +49,7 @@ def values_of(config):
         "types": {t: config["types"].get(t) for t in {k for r in config["rooms"] for k in kinds(r)} if t != "door"},
         "rooms": {part_key(r, u): u["days"] for r in config["rooms"] if r["type"] != "door" for u in uses_of(r)},
         "lamps": {l["entity_id"]: l["chance"] for r in config["rooms"] for l in r["lamps"]},
+        "dim": {l["entity_id"]: l["dim"] for r in config["rooms"] for l in r["lamps"]},
         "forget": {r["id"]: r["forget"] for r in config["rooms"] if r["type"] != "door"},
         "persons": {p["id"]: {k: p[k] for k in ("wake", "sleep", "jitter", "out", "out_days", "out_percent", "out_from", "out_to", "errand_percent")}
                     for p in config["persons"]},
@@ -90,6 +91,10 @@ def merge(config, proposal, parts):
         for room in config["rooms"]:
             for lamp in room["lamps"]:
                 lamp["chance"] = proposal["lamps"].get(lamp["entity_id"], lamp["chance"])
+    if "dim" in parts:
+        known = proposal.get("dim", {})             # missing in what was stored before 0.27
+        for lamp in (l for r in config["rooms"] for l in r["lamps"]):
+            lamp["dim"] = known.get(lamp["entity_id"], lamp["dim"])
     for part, names in PERSON_PARTS.items():
         for p in config["persons"] if part in parts else ():
             p.update({k: v for k, v in proposal["persons"].get(p["id"], {}).items() if k in names})
@@ -101,6 +106,33 @@ def merge(config, proposal, parts):
 
 
 # ------------------------------------------------------------------ helpers
+def dim_range(rows, skip=(), least=3600, times=3):
+    """Between which percent people have a lamp on: {"from", "to"}, None: always about full, or False if too little is known.
+    rows: [time, state, brightness up to 255 or None], the last one ends it; skip: [from, to] not used by people."""
+    spent, uses = {}, 0
+    for (start, state, brightness), (end, *_) in zip(rows, rows[1:]):
+        if state != "on" or not isinstance(brightness, (int, float)):
+            continue
+        rest = end - start - sum(max(0, min(end, b) - max(start, a)) for a, b in skip)
+        if rest < 60:             # still on its way to another brightness
+            continue
+        percent = max(1, min(100, round(brightness / 2.55)))
+        spent[percent], uses = spent.get(percent, 0) + rest, uses + 1
+    total = sum(spent.values())
+    if total < least or uses < times:
+        return False
+    seen, low, high = 0, None, 100
+    for percent in sorted(spent):          # without the darkest and the brightest tenth of the time
+        seen += spent[percent]
+        if low is None and seen > total * 0.1:
+            low = percent
+        if seen >= total * 0.9:
+            high = percent
+            break
+    low, high = max(1, low // 5 * 5), min(100, -(-high // 5) * 5)
+    return None if low >= 95 else {"from": low, "to": high}
+
+
 def shrink(count, total, prior, strength):
     """Share observed `count` of `total` times, pulled towards the prior."""
     return (count + strength * prior) / (total + strength)

@@ -1,6 +1,6 @@
 "use strict";
 /* Dialog that generates curves and values from the lamp history. Shares the helpers of app.js. */
-const LEARN_PARTS = ["usage", "stay", "times", "out", "forget", "lamps"];
+const LEARN_PARTS = ["usage", "stay", "times", "out", "forget", "lamps", "dim"];
 let learnInfo = null, learnForm = null, learnShown = null, learnParts = null;
 
 const learnButton = () => el("p", { className: "learn-open" }, el("button", { className: "primary", textContent: t("learn_open"), onclick: openLearn }), el("span", { className: "hint", textContent: t("learn_open_h") }));
@@ -125,8 +125,9 @@ function learnResult() {
     }),
     forget: [forget.map(([id, v]) => `${name(id)} ${v} %`).join(", "), p.settings.forget_minutes ? t("learn_minutes", { n: p.settings.forget_minutes }) : null].filter(Boolean),
     lamps: [t("learn_p_lamps")],
+    dim: [Object.entries(p.dim).map(([e, v]) => `${lampName(e)} ${v ? `${v.from}–${v.to} %` : t("learn_dim_none")}`).join(", ")],
   };
-  const offered = LEARN_PARTS.filter(k => k === "out" ? tracked.length : k === "lamps" ? Object.keys(p.lamps).length : k === "forget" ? forget.length : true);
+  const offered = LEARN_PARTS.filter(k => k === "out" ? tracked.length : k === "lamps" || k === "dim" ? Object.keys(p[k]).length : k === "forget" ? forget.length : true);
   learnParts ??= new Set(offered);
   const take = el("button", { className: "primary", textContent: t("learn_apply"), disabled: !offered.some(k => learnParts.has(k)),
     onclick: () => learnWrite("learn/apply", { parts: offered.filter(k => learnParts.has(k)) }, "learn_applied") });

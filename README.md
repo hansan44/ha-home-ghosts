@@ -23,6 +23,7 @@ Imaginary people walk through your rooms and use the lights the way real people 
 - Preview that plays a whole day in fast motion without touching a real lamp, or as a live test with your real devices
 - Goes by the sun or a light sensor, and on request lamps are only used at certain hours
 - Evening light until a set time, night lights, and a television light that flickers
+- Dimmable lamps come on at a random brightness within a range you set for each of them
 - Optional shutter module: opens and closes shutters like residents would, waits for open doors, and saves the light behind closed ones
 - Optional music module: speakers play what you chose while somebody is in the room
 - Rates how likely your automations are to interfere, pauses the ones you choose, and starts them again afterwards

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.27.0
+
+- New: **Switch on dimmed**. For each lamp that can be dimmed you can set a range, e.g. 40 to 70 %, and whenever a ghost switches it on, it gets a random brightness within it. With the role *Television light* the range is for the time when it does not flicker
+- **Learn from everyday life** suggests these ranges as well, from how bright your lamps really were
+
 ## 0.26.0
 
 - New: **Tease** the ghosts. While the simulation or a preview is running, tap a room and switch its lamps, shutters and music yourself. If a ghost is awake in the room, it gets the blame; otherwise it counts as forgotten and somebody comes later to put it right, if need be out of bed

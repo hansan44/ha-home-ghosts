@@ -438,6 +438,13 @@ class RoleTest(unittest.TestCase):
         late = on["light.office_0"]
         self.assertTrue({23 * 60 + 59, 0, 29} <= late and not late & set(range(36, 15 * 60)))
 
+    def test_range_of_brightness(self):
+        given = {None: None, "x": None, (30, 60): (30, 60), (60, 30): (30, 60), (-5, 400): (1, 100), (None, None): (40, 70)}
+        for value, wanted in given.items():
+            dim = {"from": value[0], "to": value[1]} if isinstance(value, tuple) else value
+            lamps = normalize({"rooms": [{"id": "a", "type": "living", "lamps": [{"entity_id": "light.x", "dim": dim}, {"entity_id": "switch.y", "dim": dim}]}]})["rooms"][0]["lamps"]
+            self.assertEqual([l["dim"] for l in lamps], [wanted and {"from": wanted[0], "to": wanted[1]}, None])
+
     def test_ambient_light_does_not_replace_other_lamps(self):
         cfg = flat(2)
         self.lamp(cfg, "living", 0, role="ambient", until="23:00")

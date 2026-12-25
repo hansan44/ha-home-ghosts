@@ -11,14 +11,15 @@ from pathlib import Path
 from aiohttp import web
 
 from ha import CommandError
-from learn import PARTS, PERSON_PARTS, merge, values_of
+from flicker import dimmable
+from learn import GHOST_REST, PARTS, PERSON_PARTS, dim_range, merge, values_of
 from model import part_key, parts as uses_of
 from scope import scoped
 
 LOG = logging.getLogger("learn")
 MAX_DAYS = 183
 PROBES = (1, 3, 5, 7, 9, 10, 11, 14, 21, 30, 45, 60, 90, 120, MAX_DAYS)
-ALL_PARTS = {*PARTS, *PERSON_PARTS, "lamps", "forget"}
+ALL_PARTS = {*PARTS, *PERSON_PARTS, "lamps", "forget", "dim"}
 BACKUP = "before-learning.json"
 FAILURES = (CommandError, ConnectionError, asyncio.TimeoutError)
 
@@ -65,6 +66,27 @@ class LearnJob:
             include_start_time_state=first, significant_changes_only=False, minimal_response=True, no_attributes=True)
         return {e: [[r.get("lc", r.get("lu")), r.get("s")] for r in rows] for e, rows in found.items()}
 
+    async def _brightness(self, start, end, lamps, first):
+        """Rows of [time, state, brightness] per lamp. Takes the attributes, so only for lamps that can be dimmed."""
+        found = await self.app.ha.call(
+            "history/history_during_period", timeout=120, start_time=start.isoformat(), end_time=end.isoformat(), entity_ids=lamps,
+            include_start_time_state=first, significant_changes_only=False, minimal_response=False, no_attributes=False)
+        return {e: [[r.get("lu", r.get("lc")), r.get("s"), (r.get("a") or {}).get("brightness")] for r in rows] for e, rows in found.items()}
+
+    def _dims(self, brightness, ghosts, stop):
+        """Proposed ranges. What the simulation and tests have done does not count, nor the time right after it."""
+        rows, app = [*ghosts, [stop, "off"]], self.app
+        skip = [(a, b + GHOST_REST * 60) for (a, state), (b, _) in zip(rows, rows[1:]) if state == "on"]
+        skip += [(a, (b or stop) + 60) for a, b in app.state.get("tests", [])]
+        joined = []                   # nothing is taken off twice
+        for a, b in sorted(skip):
+            if joined and a <= joined[-1][1]:
+                joined[-1][1] = max(b, joined[-1][1])
+            else:
+                joined.append([a, b])
+        ranges = {lamp: dim_range([*rows, [stop, "off", None]], joined) for lamp, rows in brightness.items()}
+        return {lamp: limits for lamp, limits in ranges.items() if limits is not False}
+
     async def _oldest(self):
         """First day with recorded lamps."""
         lamps = self._lamps()
@@ -91,22 +113,26 @@ class LearnJob:
         if zone:                  # looks at this zone as if there were nothing else
             config = {**scoped(config, {zone}), "zones": []}
         config = {**config, "day_as": {}, "rules": {}, "zones": [{**z, "rules": {}} for z in config["zones"]]}           # real life knows no hours for lamps, and of the past only the sun is known
+        dims = [l["entity_id"] for r in config["rooms"] for l in r["lamps"] if dimmable(l["entity_id"], app.ha.states.get(l["entity_id"]))]
         # Ambient lights say nothing about people; one of the television says as much as any other.
         config = {**config, "rooms": [{**r, "lamps": [{**l, "role": None} for l in r["lamps"] if l["role"] != "ambient"]} for r in config["rooms"]]}
         lamps, switch = [l["entity_id"] for r in config["rooms"] for l in r["lamps"]], app.zones.switches[zone].helper if zone else None
         entities = sorted({*lamps, *people.values(), *([app.helper] if app.helper else []), *([switch] if switch else [])})
         begin = datetime.combine(start, time(), app.tz)
         stop = min(datetime.combine(end + timedelta(days=1), time(), app.tz), datetime.now(app.tz))
-        history, moment, total = {e: [] for e in entities}, begin, (stop - begin).total_seconds()
+        history, moment, total, brightness = {e: [] for e in entities}, begin, (stop - begin).total_seconds(), {e: [] for e in dims}
         while moment < stop:
             until = min(moment + timedelta(days=1), stop)
             for entity, rows in (await self._history(moment, until, entities, moment == begin)).items():
                 history.setdefault(entity, []).extend(rows)
+            for entity, rows in (await self._brightness(moment, until, dims, moment == begin) if dims else {}).items():
+                brightness[entity].extend(rows)
             moment = until
             self.progress = round(0.2 * (moment - begin).total_seconds() / total, 3)
         self.state = "run"
         if switch and app.helper:
             history[app.helper] = both_on(history[app.helper], history.pop(switch))
+        dims = self._dims(brightness, history.get(app.helper, []), stop.timestamp())
         job = {"config": config, "time_zone": str(app.tz), "latitude": app.lat, "longitude": app.lon, "history": history, "helper": app.helper, "tests": app.state.get("tests", []),
                "people": people, "per_day": per_day, "start": begin.timestamp(), "end": stop.timestamp()}
         process = await asyncio.create_subprocess_exec(
@@ -123,6 +149,7 @@ class LearnJob:
                     raise LookupError(message["error"])
                 else:
                     self.result = message["result"]
+                    self.result["proposal"]["dim"] = dims
                     if zone and len(app.config["zones"]) > 1:
                         only_here(app.config, zone, self.result["proposal"])
             if await process.wait() or not self.result:

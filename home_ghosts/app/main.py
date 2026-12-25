@@ -115,15 +115,16 @@ class RealLamps:
             self._send(entity, on)
 
     def _send(self, entity, on):
-        self.app.spawn(self.call(entity, on))
+        self.app.spawn(self.call(entity, on, self.app.flicker.dimmed(entity, time.time()) if on else None))
 
-    async def call(self, entity, on):
+    async def call(self, entity, on, look=None):
+        """look: brightness and colour to switch it on with."""
         self.told[entity] = on, time.time()
         if on:
             self.ended.pop(entity, None)
         try:
-            await self.ha.call("call_service", domain="homeassistant",
-                               service="turn_on" if on else "turn_off", target={"entity_id": entity})
+            await self.ha.call("call_service", domain="light" if look else "homeassistant",
+                               service="turn_on" if on else "turn_off", target={"entity_id": entity}, **({"service_data": look} if look else {}))
             if not on and not self.told[entity][0] and entity in self.doubted:       # unless it is to be on again by now
                 self.doubted.discard(entity)
                 at, times = self.ended.get(entity, (0, 0))
