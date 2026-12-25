@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.25.4
+
+- **Music**: speakers that report *paused* after the app has stopped them, e.g. Sonos after a radio station, were taken to be used by somebody and got no new music for half an hour
+
 ## 0.25.3
 
 - A message in Home Assistant, e.g. that a lamp is unavailable, stayed there forever if the app was restarted or updated before the problem was over

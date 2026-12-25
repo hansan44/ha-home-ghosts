@@ -40,6 +40,7 @@ class RealSpeakers:
         self.owned = dict(app.state.get("speakers") or {})     # entity -> how it was before; survives a crash
         self.active = {}          # entity -> what is known about our music
         self.stopping = {}        # entity -> [attempts, when to repeat it if there is still music, when it is done]
+        self.quieted = set()      # those that were last stopped by us; some report paused then
         self.locks = {}
         self.user = None          # our own user id
         self.testing = {}
@@ -56,7 +57,7 @@ class RealSpeakers:
         state = self._state(entity)
         if not state or state["state"] in ("unavailable", "unknown", *BUSY):
             return False
-        if state["state"] == "paused":
+        if state["state"] == "paused" and entity not in self.quieted:
             try:
                 return time.time() - datetime.fromisoformat(state["last_changed"]).timestamp() > ABANDONED
             except (KeyError, TypeError, ValueError):
@@ -122,9 +123,11 @@ class RealSpeakers:
 
     def changed(self, entity, state):
         entry = self.active.get(entity)
+        by = ((state or {}).get("context") or {}).get("user_id")
+        if state and state["state"] in BUSY and (entity not in self.stopping or by and by != self.user):
+            self.quieted.discard(entity)
         if not entry or not state:
             return
-        by = (state.get("context") or {}).get("user_id")
         playing, attributes = state["state"] in BUSY, state.get("attributes", {})
         if entry["heard"] and by and self.user and by != self.user:
             LOG.info("Somebody else is using %s now", entity)
@@ -161,6 +164,8 @@ class RealSpeakers:
                 if state.get("state") in BUSY or sounding:
                     service = "media_stop" if can & STOP else "media_pause" if can & PAUSE else "turn_off" if can & TURN_OFF else None
                     if service:
+                        if state.get("state") != "paused":       # else somebody has done that at the speaker
+                            self.quieted.add(entity)
                         await self._call(entity, service)
                 if before.get("volume") is not None and can & VOLUME:
                     await self._call(entity, "volume_set", volume_level=before["volume"])

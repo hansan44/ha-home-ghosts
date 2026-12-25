@@ -33,6 +33,7 @@ class FakeHA:
         self.states.update({f"media_player.{e}": {"entity_id": f"media_player.{e}", "state": "off" if e == "kueche" else "idle", "attributes": {
             "friendly_name": n, "supported_features": f, "volume_level": .5, **({"shuffle": False} if f & 32768 else {"source_list": ["Tuner", "AUX"]})}} for e, n, _, f in SPEAKERS})
         self.slow = 0             # seconds until a speaker is heard
+        self.stopped = "idle"     # what speakers report after media_stop; some say paused
         self.messages = []        # (domain, service, what)
         self.fired = []           # events the app has fired
         self.dimmed = []          # (lamp, brightness and colour)
@@ -152,7 +153,7 @@ class FakeHA:
                 attributes["shuffle"] = data["shuffle"]
                 await self.set(entity, self.states[entity]["state"])
             else:
-                state = {"play_media": "playing", "select_source": "on", "turn_on": "on" if self.slow == 0 else "idle", "turn_off": "off", "media_stop": "idle", "media_pause": "paused"}[service]
+                state = {"play_media": "playing", "select_source": "on", "turn_on": "on" if self.slow == 0 else "idle", "turn_off": "off", "media_stop": self.stopped, "media_pause": "paused"}[service]
                 if service == "turn_on":
                     state = "idle"
                 if state == "playing" and self.slow:

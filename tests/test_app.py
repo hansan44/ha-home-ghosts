@@ -1528,6 +1528,29 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(1.5)
         self.assertEqual((self.ha.played[done:], speakers.owned, self.ha.states[speaker]["state"]), ([], {}, "playing"))
 
+    async def test_speaker_the_app_has_paused_itself_is_free(self):
+        """Some report paused after they were stopped. That is no reason to wait, unless it was somebody else."""
+        await self.with_music()
+        speaker, self.ha.stopped = "media_player.wohnzimmer", "paused"
+        with mock.patch("speakers.AGAIN", 0.2):
+            for _ in range(2):
+                speakers = await self.play()
+                speakers.stop(speaker)
+                await until(lambda: not speakers.owned)
+                self.assertEqual(self.app.ha.states[speaker]["state"], "paused")
+            await self.ha.set(speaker, "playing", user="someone")
+            await self.ha.set(speaker, "paused", user="someone")
+            await until(lambda: self.app.ha.states[speaker]["context"]["user_id"] == "someone" and self.app.ha.states[speaker]["state"] == "paused")
+            self.assertFalse(speakers.play(speaker, self.JAZZ, 30, True))
+            await self.ha.set(speaker, "idle")
+            await until(lambda: self.app.ha.states[speaker]["state"] == "idle")
+            await self.play()
+            await self.ha.set(speaker, "paused")                               # at the speaker itself, during our music
+            await until(lambda: self.app.ha.states[speaker]["state"] == "paused")
+            speakers.stop(speaker)
+            await until(lambda: not speakers.owned)
+            self.assertFalse(speakers.play(speaker, self.JAZZ, 30, True))
+
     async def test_end_of_music(self):
         await self.with_music()
         speaker = "media_player.wohnzimmer"
