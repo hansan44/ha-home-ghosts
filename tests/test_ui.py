@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from datetime import date, timedelta
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "home_ghosts", "app")]
@@ -248,6 +249,7 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
         await until(lambda: lamp()["dim"] is None and lamp()["role"] == "tv", 4)
         self.assertEqual(await row.locator("input[type=range]").count(), 0)
 
+    @mock.patch("brightness.EVERY", 0)
     async def test_learned_ranges_of_brightness(self):
         page = await self.open()
         said = await page.evaluate("""() => {

@@ -13,7 +13,8 @@ from learn import MAX_DAYS, dim_range
 
 FILE = "brightness.json"
 SAVE = 600                    # seconds between two times it is stored
-GAP = 10                      # seconds without a look at the lamps, after which it is not known what they did
+EVERY = 30                    # seconds between two looks at the lamps; what is shorter does not matter
+GAP = 90                      # seconds without a look, after which it is not known what they did
 
 
 class Brightness:
@@ -45,6 +46,8 @@ class Brightness:
         return used
 
     def check(self, now):
+        if self.last and 0 <= now - self.last < EVERY:
+            return
         today, passed = datetime.fromtimestamp(now, self.app.tz).date(), now - self.last if self.last else 0
         self.last = now
         if not self.since:

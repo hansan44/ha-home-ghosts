@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.2
+
+- To write down how bright lamps are, the app only looks every 30 seconds instead of every second
+
 ## 0.27.1
 
 - **Learn from everyday life** could never suggest a range of brightness: Home Assistant does not keep in its history how bright a lamp was. The app now writes it down itself while the simulation is off, starting with this version. The result tells of which lamps too little is known yet. The app only keeps how long a lamp was how bright on each day, for half a year at most; **Delete the record** in the same window removes it

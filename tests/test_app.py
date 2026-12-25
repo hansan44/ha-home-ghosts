@@ -557,6 +557,24 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await until(lambda: not self.app.livetest.busy)
             await until(lambda: self.ha.states["light.stehlampe"]["attributes"]["brightness"] == 230 and self.lamp("light.stehlampe") == "on")
 
+    async def test_looks_at_the_brightness_now_and_then(self):
+        await self.dimmed()
+        book, now = self.app.brightness, time.time() + 1000
+        with mock.patch.object(self.app, "_drive"):                            # nobody else looks
+            await self.ha.set("light.stehlampe", "on")
+            await until(lambda: self.app.ha.on("light.stehlampe"))
+            seen = lambda: dict(next(iter(book.stored["days"].values()))["light.stehlampe"])
+            with mock.patch.object(book, "_used", wraps=book._used) as used:
+                for second in range(121):
+                    book.check(now + second)
+            self.assertEqual((used.call_count, seen()), (5, {"times": 1, "90": 120}))
+            book.check(now + 1000)                                             # was away: not known what happened
+            self.assertEqual(seen(), {"times": 1, "90": 120})
+            book.check(now + 500)                                              # the clock has been set back
+            book.check(now + 531)
+            self.assertEqual(seen(), {"times": 1, "90": 151})
+
+    @mock.patch("brightness.EVERY", 0)
     async def test_writes_down_how_bright_lamps_are(self):
         """Home Assistant does not keep it. Only what people do counts."""
         await self.dimmed()
