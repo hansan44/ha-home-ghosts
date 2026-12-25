@@ -631,6 +631,85 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         self.ha.ignore.clear()
         await until(lambda: self.lamp(lamp) == "off" and not self.app.lamps.owned)
 
+    async def test_lamp_that_says_off_although_it_shines(self):
+        """Some report off for a moment too long right after they were switched on. The simulation still switches them off."""
+        await self.configure()
+        self.ha.bouncing = {"light.stehlampe", "light.kueche"}
+        await self.light_on()
+        lamp = next(iter(self.ha.shining))
+        await until(lambda: self.lamp(lamp) == "off" and self.app.ha.on(lamp) is False)
+        await asyncio.sleep(0.3)
+        self.assertIn(lamp, self.app.lamps.owned)
+        self.assertIn(lamp, self.app.live()["on"])
+        self.assertTrue(self.app.engine.is_on(lamp))
+        await self.ha.set("input_boolean.home_ghosts", "off")
+        await until(lambda: not self.ha.shining and not self.app.lamps.owned)
+        await asyncio.sleep(0.5)
+        self.assertEqual(self.app.live()["on"], [])
+
+    async def test_lamp_that_says_off_is_switched_off_after_a_restart(self):
+        await self.configure()
+        self.ha.bouncing = {"light.stehlampe", "light.kueche"}
+        await self.light_on()
+        lamp = next(iter(self.ha.shining))
+        await until(lambda: self.app.ha.on(lamp) is False)
+        await self.stop()
+        await self.ha.set("input_boolean.home_ghosts", "off")
+        self.assertTrue(self.ha.shining)
+        await self.launch()
+        await until(lambda: not self.ha.shining and not self.app.lamps.owned)
+
+    async def test_lamp_that_somebody_switches_off_at_once_is_off(self):
+        """Whoever else switches it off is believed, no matter how soon."""
+        await self.configure()
+        await self.light_on()
+        lamp = next(e for e in ("light.stehlampe", "light.kueche") if self.lamp(e) == "on")
+        await self.ha.set(lamp, "off", "x", "anna")
+        await until(lambda: lamp not in self.app.lamps.owned)
+        self.assertNotIn(lamp, self.app.live()["on"])
+        self.ha.calls.clear()
+        await self.ha.set("input_boolean.home_ghosts", "off")
+        await until(lambda: not self.app.enabled and not self.app.lamps.owned)
+        self.assertNotIn((lamp, False), self.ha.calls)
+
+    async def test_lamp_that_says_later_that_it_is_on(self):
+        """Then nobody has switched it on by hand."""
+        await self.respecting_hands()
+        self.ha.bouncing = {"light.kueche"}
+        self.app.lamps.set("light.kueche", True)
+        await until(lambda: self.app.ha.on("light.kueche"))
+        await until(lambda: self.app.ha.on("light.kueche") is False)
+        with mock.patch("presence.OURS", 0):
+            await self.ha.set("light.kueche", "on")
+            await until(lambda: self.app.ha.on("light.kueche"))
+        self.assertEqual((self.app.presence.hands, self.app.lamps.doubted), (set(), set()))
+        self.assertIn("light.kueche", self.app.lamps.owned)
+
+    async def test_lamp_check_of_a_lamp_that_says_off(self):
+        """It is told again, and goes off afterwards."""
+        await self.configure()
+        self.ha.bouncing = {"light.stehlampe"}
+        with mock.patch("lampcheck.AGAIN", 1), mock.patch("lampcheck.TIMEOUT", 6), mock.patch("lampcheck.MEASURE", (0.5, 1)), mock.patch("livetest.REPEAT", 0.5):
+            self.assertEqual((await self.http.post("/api/check", json={})).status, 200)
+            await until(lambda: self.app.check.result and not self.app.livetest.busy, 15)
+        self.assertEqual(set(self.app.check.result["lamps"].values()), {"not_measurable"})
+        self.assertEqual((self.ha.shining, self.lamp("light.kueche")), (set(), "off"))
+
+    async def test_live_test_with_a_lamp_that_says_off(self):
+        await self.configure()
+        self.ha.bouncing = {"light.kueche"}
+        with mock.patch("livetest.PAUSE", 0.1), mock.patch("livetest.REPEAT", 0.5):
+            with mock.patch("livetest.LiveTest._lamps", lambda *a: None):
+                await self.live()
+                await until(lambda: self.app.livetest.on)
+                self.app.livetest.switch_on("light.kueche", time.time())
+                await until(lambda: self.app.ha.on("light.kueche"))
+                await until(lambda: self.app.ha.on("light.kueche") is False)
+                self.assertTrue(self.ha.shining)
+                await self.http.post("/api/preview", json={"action": "stop"})
+            await until(lambda: not self.app.livetest.busy)
+        self.assertEqual(self.ha.shining, set())
+
     async def test_browser_that_takes_nothing_does_not_stop_the_simulation(self):
         await self.configure()
         rounds, drive = [], self.app._drive

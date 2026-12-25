@@ -44,6 +44,7 @@ STATIC = Path(__file__).parent / "static"
 INGRESS_PROXY = "172.30.32.2"
 RETRY_DELAYS = (10, 30, 90)
 COOLDOWN = 300                # seconds until a lamp that did not go off is tried again
+BOUNCE = 6                    # seconds after our command to switch on in which a lamp may wrongly report off
 HELPER_RETRY = 15
 LATE, FORGET = 300, 86400     # seconds a lamp may be unavailable until it is no longer switched on, or off
 PREVIEW_SPEEDS = (1, 30, 120, 600)
@@ -59,13 +60,35 @@ class RealLamps:
         self.told = {}            # entity -> (on, time) of our last command
         self.wanted = {}          # entity -> [on, attempt, time of next check, since when it is unavailable]
         self.resting = {}         # entity -> until when a lamp that did not go off is left alone
+        self.shone = set()        # lamps that have reported on
+        self.doubted = set(app.state.get("doubted", []))       # lamps that report off, but are taken to be on
+
+    def on(self, entity):
+        """Whether a lamp is on. Some report off a moment after they were switched on, although they shine."""
+        current = self.ha.on(entity)
+        return True if current is False and entity in self.doubted else current
+
+    def noticed(self, entity, state):
+        """An off that follows from our own command to switch on is not believed until the lamp is told to go off, or reports on again."""
+        current = self.ha.on(entity)
+        if current:
+            self.shone.add(entity)
+            if entity in self.doubted:
+                self.doubted.discard(entity)
+                self.app.save_state()
+        elif current is False and entity in self.shone:
+            self.shone.discard(entity)
+            told, at = self.told.get(entity, (False, 0))
+            if told and time.time() - at < BOUNCE and self.ha.user and (state.get("context") or {}).get("user_id") == self.ha.user:
+                self.doubted.add(entity)
+                self.app.save_state()          # survives a crash
 
     def loose(self, now):
         """Lamps still on that nobody is about to switch off, apart from those that did not react a moment ago."""
         return {e for e in self.owned if e not in self.wanted and self.resting.get(e, 0) <= now}
 
     def get(self, entity):
-        current = self.ha.on(entity)
+        current = self.on(entity)
         if current is not None and entity in self.wanted:
             return self.wanted[entity][0]
         return current
@@ -82,18 +105,21 @@ class RealLamps:
             self._send(entity, on)
 
     def _send(self, entity, on):
-        self.told[entity] = on, time.time()
         self.app.spawn(self.call(entity, on))
 
     async def call(self, entity, on):
+        self.told[entity] = on, time.time()
         try:
             await self.ha.call("call_service", domain="homeassistant",
                                service="turn_on" if on else "turn_off", target={"entity_id": entity})
+            if not on and not self.told[entity][0] and entity in self.doubted:       # unless it is to be on again by now
+                self.doubted.discard(entity)
+                self.app.save_state()
         except (CommandError, ConnectionError, asyncio.TimeoutError) as err:
             LOG.warning("Switching %s %s failed: %s", entity, "on" if on else "off", err or type(err).__name__)
 
     def changed(self, entity):
-        current = self.ha.on(entity)
+        current = self.on(entity)
         if current is None:
             return
         if entity in self.wanted and self.wanted[entity][0] == current:
@@ -105,7 +131,7 @@ class RealLamps:
     def check(self, now):
         for entity, entry in list(self.wanted.items()):
             on, attempt, due, gone = entry
-            current = self.ha.on(entity)
+            current = self.on(entity)
             if current == on:
                 self.changed(entity)
             elif current is None:          # no use in sending anything until it is back
@@ -136,7 +162,7 @@ class RealLamps:
             if self.app.presence.with_people(entity):      # real people take over the light they are using
                 self.owned.discard(entity)
                 self.wanted.pop(entity, None)
-            elif self.ha.on(entity) is not False or self.wanted.get(entity, [False])[0]:
+            elif self.on(entity) is not False or self.wanted.get(entity, [False])[0]:
                 self.set(entity, False)
             else:
                 self.owned.discard(entity)
@@ -280,7 +306,7 @@ class App:
         return self.active and self.music.on and self.music.needed()
 
     def save_state(self):
-        self.state.update({s.key_on: s.on for s in self.switches}, owned=sorted(self.lamps.owned), watts=self.power.usual, power_delays=self.power.delays, no_reaction=self.power.failed)
+        self.state.update({s.key_on: s.on for s in self.switches}, owned=sorted(self.lamps.owned), doubted=sorted(self.lamps.doubted), watts=self.power.usual, power_delays=self.power.delays, no_reaction=self.power.failed)
         self._store("state.json", self.state)
 
     def spawn(self, coro):
@@ -340,10 +366,11 @@ class App:
             if state and self.moving and state["state"] in ("opening", "closing", "open", "closed") and not self.covers.delegated(entity) and any(entity in r["covers"] for r in self.current()["rooms"]):
                 self.guard.cover_moved(entity, state)
         self.lamp_lost(entity)
+        self.lamps.noticed(entity, state or {})
         if entity in self.power.lamps:
             self.presence.lamp(entity, state or {})
         if entity in self.lamps.wanted or entity in self.lamps.owned:
-            if self.enabled and self.engine and state and state["state"] == "off" and self.lamps.wanted.get(entity, [True])[0] and not self.presence.with_people(entity) \
+            if self.enabled and self.engine and self.lamps.on(entity) is False and self.lamps.wanted.get(entity, [True])[0] and not self.presence.with_people(entity) \
                     and self.guard.lamp_off(entity, state):
                 self.engine.repair(entity)
             self.lamps.changed(entity)
@@ -589,7 +616,7 @@ class App:
     def live(self):
         engine = self.preview or self.engine
         lamps = [l["entity_id"] for r in self.config["rooms"] for l in r["lamps"]]
-        on = self.preview.lamps.get if self.preview else self.ha.on
+        on = self.preview.lamps.get if self.preview else self.lamps.on
         closed = self.preview.shutters.covers.get if self.preview else self.covers.get       # percent
         return {
             "enabled": self.main.on, "zones": self.zones.live(), "connected": self.ha.connected, "helper": self.helper,

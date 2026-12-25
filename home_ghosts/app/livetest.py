@@ -76,7 +76,7 @@ class LiveTest:
         self._note(True)
 
     def switch_on(self, entity, now):
-        self._touch(entity, self.ha.on(entity))
+        self._touch(entity, self.app.lamps.on(entity))
         self._lamp(entity, True, now)
 
     def give_back(self):
@@ -123,7 +123,7 @@ class LiveTest:
     def _lamps(self, preview, lamps, now):
         waiting = []
         for entity in lamps:
-            actual, (command, at) = self.ha.on(entity), self.sent.get(entity, (None, 0))
+            actual, (command, at) = self.app.lamps.on(entity), self.sent.get(entity, (None, 0))
             if actual is None or now - at < PAUSE:
                 continue
             want = preview.lamps.get(entity)
@@ -162,7 +162,7 @@ class LiveTest:
                     exact = position in (OPEN, CLOSED) or self.app.covers.adjustable(entity)
                     self.app.covers.set(entity, position if exact else CLOSED if position > 50 else OPEN)
         lamps = {e: on for e, on in self.before.items() if not e.startswith("cover.")}
-        wrong = [e for e, on in lamps.items() if self.ha.on(e) is not on]        # also those that are not available: they may come back
+        wrong = [e for e, on in lamps.items() if self.app.lamps.on(e) is not on]        # also those that are not available: they may come back
         late = now - self.ending > GIVE_UP
         for entity in [e for e in wrong if self.ha.on(e) is not None and now - self.sent.get(e, (0, 0))[1] > REPEAT][:AT_ONCE]:
             self._lamp(entity, lamps[entity], now)
@@ -170,7 +170,7 @@ class LiveTest:
             if wrong:
                 LOG.warning("Not as before: %s", ", ".join(wrong))
             self.ending, self.before, self.sent = None, {}, {}
-            self.app.lamps.owned |= {e for e in self.app.state.pop("was_owned", ()) if self.ha.on(e) is not False}
+            self.app.lamps.owned |= {e for e in self.app.state.pop("was_owned", ()) if self.app.lamps.on(e) is not False}
             self.app.state.pop("live_before", None)
             self.app.save_state()
 
@@ -180,5 +180,5 @@ class LiveTest:
             self.end()
         self.app.check.phase = None
         for entity, on in self.before.items():
-            if self.ha.connected and not entity.startswith("cover.") and self.ha.on(entity) not in (None, on):
+            if self.ha.connected and not entity.startswith("cover.") and self.app.lamps.on(entity) not in (None, on):
                 await self.app.lamps.call(entity, on)

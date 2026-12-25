@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24.1
+
+Fixed: some lamps, for example on Homematic IP switches, report *off* a moment after they were switched on, although they shine. The app believed that and left them on, sometimes for hours. Now it still counts them as on and switches them off when the ghost leaves. The lamp check no longer says that such a lamp cannot be switched on, and it switches it off again afterwards. The same goes for the preview with real lamps.
+
 ## 0.24.0
 
 **The page now opens for looking only.** It shows the floor plan with the ghosts, who is where, which lamps are on and what has happened. Nothing can be moved or changed by accident. **Edit** brings back all tools and settings, **Done** hides them again. The switch **Ghost** works in both. While the floor plan is still empty, the page starts with editing.

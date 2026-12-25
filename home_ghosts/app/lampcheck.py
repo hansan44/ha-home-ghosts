@@ -9,6 +9,7 @@ from datetime import datetime
 LOG = logging.getLogger("lampcheck")
 AT_ONCE = 2                   # commands per round (about five rounds per second), so that bridges are not overloaded
 AGAIN = 8                     # seconds until the command is repeated
+STEADY = 2                    # seconds a lamp has to report on; some fall back to off right after they were switched on
 TIMEOUT = 25                  # seconds a lamp may take; some bulbs need more than twelve
 MEASURE = (5, 10)             # seconds from then on until the consumption counts; many plugs report it late
 PROBLEMS = ("no_load", "does_not_switch")
@@ -20,6 +21,7 @@ class LampCheck:
         self.phase = None         # switch | measure
         self.result = app.state.get("lamp_check")
         self.lamps, self.todo, self.zones, self.since, self.again = [], [], [], 0.0, False
+        self.lit = {}             # lamp -> since when it reports on
 
     @property
     def running(self):
@@ -34,7 +36,7 @@ class LampCheck:
             return False
         LOG.info("Checking %s lamps", len(lamps))
         self.zones = [z["name"] for z in self.app.config["zones"] if zones is not None and z["id"] in zones]
-        self.lamps, self.todo, self.again, self.phase, self.since = lamps, list(lamps), False, "switch", 0.0
+        self.lamps, self.todo, self.again, self.phase, self.since, self.lit = lamps, list(lamps), False, "switch", 0.0, {}
         self.app.livetest.borrow()
         for entity in lamps:
             self.app.lamps.wanted.pop(entity, None)
@@ -52,13 +54,15 @@ class LampCheck:
                     self.app.livetest.switch_on(entity, now)
                 self.since = now
             dark = [e for e in self.lamps if self.ha.on(e) is False]
+            self.lit = {e: self.lit.get(e, now) for e in self.lamps if self.ha.on(e)}
             if self.todo:
                 return
             if dark and not self.again and now - self.since > AGAIN:
                 self.again = True
                 for entity in dark:
                     self.app.livetest.switch_on(entity, now)
-            if not dark or now - self.since > TIMEOUT:
+            steady = all(now - since >= STEADY for since in self.lit.values())
+            if not dark and steady or now - self.since > TIMEOUT:
                 self.phase, self.since = "measure", now
         elif now - self.since >= MEASURE[0]:
             found = {e: self._judge(e) for e in self.lamps}

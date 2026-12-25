@@ -50,7 +50,7 @@ class Presence:
 
     def look(self):
         """How the lamps are now, after connecting or a change of the setup: what happened before is not known."""
-        self.lit = {e: self.ha.on(e) for e in self.app.power.lamps}
+        self.lit = {e: self.app.lamps.on(e) for e in self.app.power.lamps}
         gone = {e for e in self.hands if self.ha.on(e) is False}
         if gone:
             self.hands -= gone
@@ -58,7 +58,7 @@ class Presence:
 
     def lamp(self, entity, state):
         """A lamp of the setup has changed. Notices when somebody has switched it on."""
-        before, on = self.lit.get(entity), self.ha.on(entity)
+        before, on = self.lit.get(entity), self.app.lamps.on(entity)
         self.lit[entity] = on
         app = self.app
         if not on:

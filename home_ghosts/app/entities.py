@@ -45,7 +45,7 @@ def describe(app):
     code = ("home" if app.main.on and app.presence.homes else "off") if not engine else "window" if not any(hours for _, hours in engine.light.values()) else "dark" if engine.dark else "day"
     add("sensor", "status", t["status"], t[code], "mdi:ghost" if engine else "mdi:ghost-off", code=code, lamps=app.enabled, shutters=app.moving, music=app.sounding,
         **({"zones": {z["name"]: "off" if not app.main.on or z["id"] not in app.zones.on else "running" if app.active and z["id"] in app.zones.running else "home" for z in config["zones"]}} if config["zones"] else {}))
-    lamps = [(l["entity_id"], r["name"]) for r in config["rooms"] for l in r["lamps"] if engine and app.enabled and app.ha.on(l["entity_id"])]
+    lamps = [(l["entity_id"], r["name"]) for r in config["rooms"] for l in r["lamps"] if engine and app.enabled and app.lamps.on(l["entity_id"])]
     add("sensor", "lamps", t["lamps"], len(lamps), "mdi:lightbulb-group", state_class="measurement", lamps=[e for e, _ in lamps], rooms=sorted({r for _, r in lamps}))
     paused = sorted(app.guard.paused)
     add("sensor", "paused_automations", t["paused"], len(paused), "mdi:robot-off", automations=paused)
