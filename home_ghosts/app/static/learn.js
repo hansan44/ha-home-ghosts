@@ -78,8 +78,16 @@ function learnSetup() {
         } catch (err) { toast(t("failed", { e: err.message })); e.target.disabled = false; }
       } }),
       learnInfo.backup ? el("button", { textContent: t("learn_restore"), onclick: () => learnWrite("learn/restore", {}, "learn_restored") }) : null),
+    learnInfo.brightness ? learnRecord(learnInfo.brightness) : null,
   ].filter(Boolean);
 }
+/** What the app has written down about the brightness of lamps, and how to get rid of it. */
+const learnRecord = ({ since, lamps, bytes }) => el("div", { className: "learn-record" },
+  el("p", { className: "hint", textContent: t("learn_record", { date: dayText(since), n: lamps, size: Math.max(1, Math.round(bytes / 1024)).toLocaleString(document.documentElement.lang) }) }),
+  el("button", { className: "danger", textContent: t("learn_record_delete"), onclick: async () => {
+    if (!confirm(t("learn_record_q"))) return;
+    try { Object.assign(learnInfo, await api("DELETE", "learn/brightness")); drawLearn(); } catch (e) { toast(t("failed", { e: e.message })); }
+  } }));
 function learnBusy() {
   return [
     el("p", { className: "learn-step", role: "status", textContent: t("learn_" + learnInfo.state) }),
@@ -131,6 +139,7 @@ function learnResult() {
   learnParts ??= new Set(offered);
   const take = el("button", { className: "primary", textContent: t("learn_apply"), disabled: !offered.some(k => learnParts.has(k)),
     onclick: () => learnWrite("learn/apply", { parts: offered.filter(k => learnParts.has(k)) }, "learn_applied") });
+  const date = ts => new Date(ts * 1000).toLocaleDateString(document.documentElement.lang, { day: "numeric", month: "short", timeZone: D.time_zone });
   const notes = [];
   if (r.skipped.quiet) notes.push(t("learn_n_quiet", { n: r.skipped.quiet }));
   if (r.skipped.ghost) notes.push(t("learn_n_ghost", { n: r.skipped.ghost }));
@@ -138,10 +147,10 @@ function learnResult() {
   if (r.timed.length) notes.push(t("learn_n_timed", { lamps: r.timed.map(lampName).join(", ") }));
   if (r.always_on.length) notes.push(t("learn_n_always", { lamps: r.always_on.map(lampName).join(", ") }));
   if (r.never_on.length) notes.push(t("learn_n_never", { lamps: r.never_on.map(lampName).join(", ") }));
+  if (r.dim_unknown?.length && r.dim_since) notes.push(t("learn_n_dim", { date: date(Date.parse(r.dim_since) / 1000 + 43200), lamps: r.dim_unknown.map(lampName).join(", ") }));
   const unseen = r.unseen.map(name).filter(Boolean);
   if (unseen.length) notes.push(t("learn_n_unseen", { rooms: unseen.join(", ") }));
   if (tracked.some(x => p.persons[x.id].out || p.persons[x.id].errand_percent) && !C.rooms.some(x => x.type === "door")) notes.push(t("warn_door"));
-  const date = ts => new Date(ts * 1000).toLocaleDateString(document.documentElement.lang, { day: "numeric", month: "short", timeZone: D.time_zone });
   const score = r.compare.score, charts = Object.entries(r.compare.rooms).filter(([id, v]) => room(id) && v.real.some(x => x != null));
   return [
     el("p", { textContent: t("learn_done", { days: r.days, from: date(r.from), to: date(r.to - 1) }) }),

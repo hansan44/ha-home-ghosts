@@ -177,6 +177,9 @@ body:not(.editing) :is(nav, #toolbar > button:not(#edit, #meddle), #preview-bar:
 body:not(.editing) #canvas { background-image: none; }
 body:not(.editing) .room { cursor: inherit; }
 .chance.dim > label { padding: 3px 0; }
+.learn-record { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 18px; }
+.learn-record p { flex: 1 1 300px; margin: 0; }
+.learn-record button { flex: none; }
 .chance.dim > label:first-child input { width: auto; }
 /* Teasing the ghosts: rooms can be chosen, but stay where they are. */
 .editing #meddle { display: none; }

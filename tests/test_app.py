@@ -557,6 +557,61 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await until(lambda: not self.app.livetest.busy)
             await until(lambda: self.ha.states["light.stehlampe"]["attributes"]["brightness"] == 230 and self.lamp("light.stehlampe") == "on")
 
+    async def test_writes_down_how_bright_lamps_are(self):
+        """Home Assistant does not keep it. Only what people do counts."""
+        await self.dimmed()
+        lamp, book = self.ha.states["light.stehlampe"]["attributes"], self.app.brightness
+        seen = lambda: next(iter(book.stored["days"].values()), {}).get("light.stehlampe", {})
+        self.assertEqual((book.stored["days"], book.since), ({}, datetime.now(self.app.tz).date().isoformat()))
+        await self.ha.set("light.kueche", "on")                                # only knows on and off
+        await self.ha.set("light.stehlampe", "on")
+        await until(lambda: seen().get("90", 0) > 1.5)
+        lamp["brightness"] = 102
+        await self.ha.set("light.stehlampe", "on")
+        await until(lambda: seen().get("40", 0) > 0.5)
+        self.assertEqual((seen()["times"], [list(d) for d in book.stored["days"].values()]), (1, [["light.stehlampe"]]))
+        await self.ha.set("light.stehlampe", "off")
+        await self.ha.set("light.kueche", "off")
+        await until(lambda: not book.shining)
+        before = dict(seen())
+        await self.on_in("a")                                                  # the simulation
+        await asyncio.sleep(2.5)
+        self.assertEqual((seen(), self.lamp("light.stehlampe")), (before, "on"))
+        await self.ha.set("input_boolean.home_ghosts", "off")
+        await until(lambda: self.lamp("light.stehlampe") == "off" and not self.app.lamps.owned)
+        with mock.patch("livetest.PAUSE", 0.1), mock.patch("livetest.REPEAT", 0.5):
+            await self.live()
+            await until(lambda: self.lamp("light.stehlampe") == "on", 60)
+            await asyncio.sleep(1.5)
+            await self.http.post("/api/preview", json={"action": "stop"})
+            await until(lambda: not self.app.livetest.busy)
+        self.assertEqual(seen(), before)
+        await self.ha.set("light.stehlampe", "on")
+        await until(lambda: seen()["times"] == 2)
+        book.shut_down()
+        await self.stop()
+        await self.launch()
+        self.assertEqual(self.app.brightness.stored["days"].keys(), book.stored["days"].keys())
+        self.assertEqual(self.app._load("brightness.json")["days"], book.stored["days"])
+        await until(lambda: self.app.brightness.today)
+        await self.ha.set("light.stehlampe", "off")
+        await until(lambda: not self.app.brightness.shining)
+        book, days = self.app.brightness, [(datetime.now(self.app.tz) - timedelta(days=n)).date().isoformat() for n in (184, 183)]
+        book.stored["days"].update({d: {"light.stehlampe": {"times": 1}} for d in days})
+        book.save(time.time(), datetime.now(self.app.tz).date() - timedelta(days=1))
+        self.assertIn(days[0], self.app._load("brightness.json")["days"])
+        book.today, book.saved = None, 0                                       # the next day, without any lamp
+        await until(lambda: days[0] not in book.stored["days"])
+        self.assertIn(days[1], self.app._load("brightness.json")["days"])
+        about = (await (await self.http.get("/api/learn")).json())["brightness"]
+        self.assertEqual((about["lamps"], about["since"]), (1, datetime.now(self.app.tz).date().isoformat()))
+        self.assertGreater(about["bytes"], 50)
+        self.assertEqual(await (await self.http.delete("/api/learn/brightness")).json(), {"brightness": None})
+        self.assertEqual(self.app.brightness.stored["days"], {})
+        await self.ha.set("light.stehlampe", "on")                             # begins anew
+        await until(lambda: self.app.brightness.about())
+        self.assertEqual(list(self.app.brightness.stored["days"].values())[0]["light.stehlampe"]["times"], 1)
+
     async def test_television_light_flickers(self):
         await self.configure()
         self.ha.states["light.stehlampe"]["attributes"].update(supported_color_modes=["color_temp", "xy"], color_mode="color_temp", color_temp_kelvin=2700, brightness=230)
@@ -1124,7 +1179,10 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         self.ha.history, _, _ = live(cfg, 9, (begin.year, begin.month, begin.day))
         self.ha.states["light.stehlampe"]["attributes"]["supported_color_modes"] = ["brightness"]
         await self.ha.set("light.stehlampe", "off")
-        self.ha.history["light.stehlampe"] = [(t, s, 102 if s == "on" else None) for t, s in self.ha.history["light.stehlampe"]]          # 40 %
+        used = lambda *percent: {"times": 1, **{str(p): 1800 for p in percent}}
+        days = {(begin + timedelta(days=n)).date().isoformat(): {"light.stehlampe": used(40)} for n in range(5)}
+        days[(begin - timedelta(days=30)).date().isoformat()] = {"light.stehlampe": {"times": 9, "90": 90000}}         # not in the period
+        self.app.brightness.stored = {"since": min(days), "days": days}
         for p in self.patches:
             p.start()
         await self.ha.set("person.somebody", "home")
@@ -1139,6 +1197,7 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((info["state"], info["error"]), ("done", None))
         self.assertIn("living", info["result"]["proposal"]["types"] | {self.app.config["rooms"][0]["type"]: 1})
         self.assertEqual(info["result"]["proposal"]["dim"], {"light.stehlampe": {"from": 40, "to": 40}})
+        self.assertEqual((info["result"]["dim_unknown"], info["result"]["dim_since"]), ([], min(days)))
         self.assertEqual(self.app.config, before)                              # nothing changes before it is applied
         for body, status in (({"rev": 0, "parts": ["usage"]}, 409), ({"rev": self.app.rev, "parts": ["x"]}, 400), ({"rev": self.app.rev, "parts": []}, 400),
                              ({"rev": self.app.rev, "parts": ["usage", "stay", "times", "dim"]}, 200)):

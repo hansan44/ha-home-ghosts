@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.1
+
+- **Learn from everyday life** could never suggest a range of brightness: Home Assistant does not keep in its history how bright a lamp was. The app now writes it down itself while the simulation is off, starting with this version. The result tells of which lamps too little is known yet. The app only keeps how long a lamp was how bright on each day, for half a year at most; **Delete the record** in the same window removes it
+
 ## 0.27.0
 
 - New: **Switch on dimmed**. For each lamp that can be dimmed you can set a range, e.g. 40 to 70 %, and whenever a ghost switches it on, it gets a random brightness within it. With the role *Television light* the range is for the time when it does not flicker

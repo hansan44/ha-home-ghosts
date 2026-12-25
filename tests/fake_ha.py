@@ -106,7 +106,7 @@ class FakeHA:
             for e in m["entity_ids"]:
                 rows = self.history.get(e, [])
                 before = [r for r in rows if r[0] <= start][-1:] if m["include_start_time_state"] else []
-                rows = [{"s": s, "lu": max(t, start), **({} if m["no_attributes"] else {"a": {"brightness": more[0] if more else None}})} for t, s, *more in before + [r for r in rows if start < r[0] < end]]
+                rows = [{"s": s, "lu": max(t, start)} for t, s in before + [r for r in rows if start < r[0] < end]]
                 if rows:
                     result[e] = rows
             return result

@@ -39,6 +39,7 @@ HALL_TOUCHED, HALL_UNLIT, HOP = 15, 0.5, 0.85
 CALIBRATION = 8              # rounds of comparing with the simulation
 BUDGET = 1.5e9               # limits the time for large homes and long periods
 MIN_TOUCHES = 3              # per day, otherwise nobody was at home
+MAX_DAYS = 183               # at most of the past
 GHOST_REST = 10              # minutes after the simulation until lamps count again
 
 
@@ -106,20 +107,11 @@ def merge(config, proposal, parts):
 
 
 # ------------------------------------------------------------------ helpers
-def dim_range(rows, skip=(), least=3600, times=3):
+def dim_range(spent, times, least=3600, often=3):
     """Between which percent people have a lamp on: {"from", "to"}, None: always about full, or False if too little is known.
-    rows: [time, state, brightness up to 255 or None], the last one ends it; skip: [from, to] not used by people."""
-    spent, uses = {}, 0
-    for (start, state, brightness), (end, *_) in zip(rows, rows[1:]):
-        if state != "on" or not isinstance(brightness, (int, float)):
-            continue
-        rest = end - start - sum(max(0, min(end, b) - max(start, a)) for a, b in skip)
-        if rest < 60:             # still on its way to another brightness
-            continue
-        percent = max(1, min(100, round(brightness / 2.55)))
-        spent[percent], uses = spent.get(percent, 0) + rest, uses + 1
+    spent: percent -> seconds, times: how often it was switched on."""
     total = sum(spent.values())
-    if total < least or uses < times:
+    if total < least or times < often:
         return False
     seen, low, high = 0, None, 100
     for percent in sorted(spent):          # without the darkest and the brightest tenth of the time

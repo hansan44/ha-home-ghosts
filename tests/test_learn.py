@@ -79,29 +79,16 @@ def apart(a, b):
 
 
 class DimTest(unittest.TestCase):
-    """Rows: hours, state, percent."""
-
-    @staticmethod
-    def range(*rows, **more):
-        return dim_range([[h * 3600, s, p and p * 2.55] for h, s, p in rows], **more)
-
     def test_range_without_the_extremes(self):
-        rows = [(0, "on", 100), (0.3, "on", 42), (5, "off", None), (6, "on", 58), (10, "off", None), (11, "on", 3), (11.3, "off", None), (12, "off", None)]
-        self.assertEqual(self.range(*rows), {"from": 40, "to": 60})
+        self.assertEqual(dim_range({100: 900, 42: 17000, 58: 14000, 3: 900}, 5), {"from": 40, "to": 60})
+        self.assertEqual(dim_range({80: 9000}, 3), {"from": 80, "to": 80})
+        self.assertEqual(dim_range({2: 9000}, 3), {"from": 1, "to": 5})
 
     def test_always_full(self):
-        self.assertIsNone(self.range((0, "on", 100), (2, "off", None), (3, "on", 98), (5, "off", None), (6, "on", 100), (7, "off", None)))
+        self.assertIsNone(dim_range({100: 9000, 98: 3000}, 3))
 
     def test_too_little_is_known(self):
-        self.assertIs(self.range((0, "on", 40), (9, "off", None)), False)                                                            # once
-        self.assertIs(self.range(*[(h, *x) for n in range(5) for h, x in ((n, ("on", 40)), (n + 0.1, ("off", None)))]), False)        # half an hour
-        self.assertIs(self.range(*[(h, *x) for n in range(5) for h, x in ((n, ("on", None)), (n + 0.9, ("off", None)))]), False)      # does not say how bright
-        self.assertIs(self.range(), False)
-
-    def test_what_the_simulation_did_does_not_count(self):
-        rows = [(h, *x) for n in range(0, 40, 2) for h, x in ((n, ("on", 80 if n < 20 else 30)), (n + 1, ("off", None)))]
-        self.assertEqual(self.range(*rows, skip=[[20 * 3600, 41 * 3600]]), {"from": 80, "to": 80})
-        self.assertEqual(self.range(*rows), {"from": 30, "to": 80})
+        self.assertEqual([dim_range({40: 30000}, 2), dim_range({40: 1800}, 9), dim_range({}, 0)], [False] * 3)
 
     def test_apply(self):
         cfg = normalize({"rooms": [{"id": "a", "type": "living", "lamps": [{"entity_id": f"light.{x}", "dim": {"from": 10, "to": 20}} for x in "abc"]}]})

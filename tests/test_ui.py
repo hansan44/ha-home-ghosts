@@ -248,6 +248,34 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
         await until(lambda: lamp()["dim"] is None and lamp()["role"] == "tv", 4)
         self.assertEqual(await row.locator("input[type=range]").count(), 0)
 
+    async def test_learned_ranges_of_brightness(self):
+        page = await self.open()
+        said = await page.evaluate("""() => {
+            const flat = { before: 50, after: 60 };
+            learnInfo = { result: { days: 20, from: 1.79e9, to: 1.7917e9, tracked: [], timed: [], always_on: [], never_on: [], unseen: [], skipped: {}, compare: { score: flat, rooms: {} },
+                dim_since: "2026-03-05", dim_unknown: ["light.flur"],
+                proposal: { persons: {}, forget: {}, lamps: {}, settings: {}, dim: { "light.stehlampe": { from: 35, to: 60 }, "light.kallax": null } } } };
+            const box = document.createElement("div"); box.append(...learnResult()); return box.textContent; }""")
+        for text in ("Stehlampe 35–60 %, Kallax ungedimmt", "Noch zu wenig über die Helligkeit bekannt: Flur vorne", "5. März"):
+            self.assertIn(text, said.replace("5. Mär ", "5. März ").replace("5. Mär.", "5. März"))
+        # What has been written down can be deleted.
+        self.ha.states["light.stehlampe"]["attributes"].update(supported_color_modes=["brightness"], brightness=100)
+        await self.ha.set("light.stehlampe", "on")
+        await until(lambda: self.app.brightness.about(), 5)
+        await page.evaluate("openLearn()")
+        record = page.locator(".learn-record")
+        await record.wait_for()
+        self.assertIn("Lampen: 1 · 1 KB", await record.text_content())
+        await self.ha.set("light.stehlampe", "off")
+        await until(lambda: not self.app.brightness.shining, 5)
+        page.once("dialog", lambda d: asyncio.ensure_future(d.dismiss()))
+        await record.locator("button").click()
+        self.assertTrue(self.app.brightness.about())
+        page.once("dialog", lambda d: asyncio.ensure_future(d.accept()))
+        await record.locator("button").click()
+        await record.wait_for(state="detached")
+        self.assertIsNone(self.app.brightness.about())
+
     async def rename(self, page, name):
         await page.evaluate("name => { C.rooms[0].name = name; changed(); }", name)
 

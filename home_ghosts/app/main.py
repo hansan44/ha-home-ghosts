@@ -16,6 +16,7 @@ import aiohttp
 from aiohttp import web
 
 from areas import finder, lamp_likeness
+from brightness import Brightness
 from darkness import Darkness
 from engine import Engine
 from entities import Entities
@@ -220,6 +221,7 @@ class App:
         self.ha = HomeAssistant(url, token, self.ha_ready, self.ha_state, lambda *event: self.guard.triggered(*event), self.ha_event)
         self.lamps, self.covers, self.speakers = RealLamps(self), RealShutters(self), RealSpeakers(self)
         self.guard, self.flicker, self.problems = Guard(self), Flicker(self), Problems(self)
+        self.brightness = Brightness(self)
         self.power = PowerCheck(self)
         self.ready, self.presence, self.darkness = Ready(self), Presence(self), Darkness(self)
         self.entities = Entities(self, url, token)
@@ -511,6 +513,7 @@ class App:
         self.darkness.now = now
         self.guard.check(now)
         self.flicker.check(now)
+        self.brightness.check(now)
         self._begin()
         if self.livetest.busy:
             return
@@ -812,6 +815,7 @@ async def main():
     work = [asyncio.create_task(t) for t in (app.ha.run(), app.loop(), end.wait())]
     await asyncio.wait(work, return_when=asyncio.FIRST_COMPLETED)
     work[1].cancel()
+    app.brightness.shut_down()
     try:
         await asyncio.wait_for(asyncio.gather(app.livetest.shut_down(), app.guard.stop(), app.speakers.shut_down(), app.problems.shut_down(), app.entities.shut_down()), 5)
     except asyncio.TimeoutError:
