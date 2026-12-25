@@ -221,6 +221,7 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             self.ha.states[name] = watt(name, value)
             await self.ha.set(name, str(value))
         self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+        self.app.power.delays["light.kueche on"] = [0, 0, 0]                 # known to report at once
         await self.ha.set("light.vitrine", "on")
         await self.ha.set("light.kallax", "unavailable")
         self.ha.ignore = {"light.flur": 99}
@@ -247,6 +248,30 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(self.app.engine)                    # waits until the check is over
             await until(lambda: self.app.engine is not None, 12)
         self.assertEqual((await self.http.post("/api/check", json={"zone": "x"})).status, 400)
+
+    async def test_lamp_check_with_sensors_that_have_not_reported(self):
+        """Many sensors take minutes or hours with a small load. Then an old value tells nothing about the lamp."""
+        await self.configure()
+        config = json.loads(json.dumps(self.app.config))
+        #             before, reported while on, delays known, result
+        cases = {"silent": (0, None, [], "not_measurable"), "stale": (7, None, [], "not_measurable"), "empty": (0, 0.4, [], "no_load"), "fine": (0, 7, [], "ok"),
+                 "late": (0, None, [0, 0, 900], "not_measurable"), "broken": (0, None, [0, 0, 0], "no_load"), "burning": (7, None, [], "ok")}
+        config["rooms"][0]["lamps"] = [{"entity_id": f"light.{n}", "power": f"sensor.w_{n}"} for n in cases]
+        config["rooms"][1]["lamps"] = []
+        for n, (before, _, delays, _) in cases.items():
+            self.ha.states[f"sensor.w_{n}"] = {"entity_id": f"sensor.w_{n}", "state": str(before), "attributes": {"device_class": "power", "unit_of_measurement": "W"}}
+            await self.ha.set(f"sensor.w_{n}", str(before))
+            await self.ha.set(f"light.{n}", "on" if n == "burning" else "off")
+            self.app.power.delays[f"light.{n} on"] = delays
+        self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+        with mock.patch("lampcheck.STEADY", 0.5), mock.patch("lampcheck.MEASURE", (0.5, 2)), mock.patch("livetest.REPEAT", 0.5):
+            self.assertEqual((await self.http.post("/api/check", json={})).status, 200)
+            await until(lambda: self.app.check.phase == "measure")
+            for n, (_, now, _, _) in cases.items():
+                if now is not None:
+                    await self.ha.set(f"sensor.w_{n}", str(now))
+            await until(lambda: self.app.check.result and not self.app.livetest.busy)
+        self.assertEqual(self.app.check.result["lamps"], {f"light.{n}": result for n, (*_, result) in cases.items()})
 
     async def test_lamp_check_waits_for_the_simulation(self):
         """Checking when switched on: not while people at home pause it, not again when they leave, and not for a zone that was just created."""

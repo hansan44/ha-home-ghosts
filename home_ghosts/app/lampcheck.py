@@ -11,7 +11,7 @@ AT_ONCE = 2                   # commands per round (about five rounds per second
 AGAIN = 8                     # seconds until the command is repeated
 STEADY = 2                    # seconds a lamp has to report on; some fall back to off right after they were switched on
 TIMEOUT = 25                  # seconds a lamp may take; some bulbs need more than twelve
-MEASURE = (5, 10)             # seconds from then on until the consumption counts; many plugs report it late
+MEASURE = (5, 10)             # seconds from then on until the consumption counts, and at most, if a sensor has not reported by then
 PROBLEMS = ("no_load", "does_not_switch", "unavailable")
 
 
@@ -22,6 +22,8 @@ class LampCheck:
         self.result = app.state.get("lamp_check")
         self.lamps, self.todo, self.zones, self.since, self.again = [], [], [], 0.0, False
         self.lit = {}             # lamp -> since when it reports on
+        self.burning = set()      # those that were on before
+        self.readings = {}        # lamp -> {sensor: its state before}
 
     @property
     def running(self):
@@ -37,6 +39,8 @@ class LampCheck:
         LOG.info("Checking %s lamps", len(lamps))
         self.zones = [z["name"] for z in self.app.config["zones"] if zones is not None and z["id"] in zones]
         self.lamps, self.todo, self.again, self.phase, self.since, self.lit = lamps, list(lamps), False, "switch", 0.0, {}
+        self.burning = {e for e in lamps if self.app.lamps.on(e)}
+        self.readings = {e: {s: self.ha.states.get(s) for s in self.app.power.sensors(e)} for e in lamps}
         self.app.livetest.borrow()
         for entity in lamps:
             self.app.lamps.wanted.pop(entity, None)
@@ -65,8 +69,8 @@ class LampCheck:
             if not dark and steady or now - self.since > TIMEOUT:
                 self.phase, self.since = "measure", now
         elif now - self.since >= MEASURE[0]:
-            found = {e: self._judge(e) for e in self.lamps}
-            if "no_load" in found.values() and now - self.since < MEASURE[1]:
+            found = {e: self._judge(e, now) for e in self.lamps}
+            if now - self.since < MEASURE[1] and any(r == "no_load" or r == "not_measurable" and self.readings[e] for e, r in found.items()):
                 return
             self.phase = None
             self.result = {"time": datetime.fromtimestamp(now, self.app.tz).isoformat(timespec="seconds"), "zones": self.zones, "lamps": found}
@@ -76,16 +80,19 @@ class LampCheck:
                 self.app.problems.once("lamp_check", entity)
             LOG.info("Lamp check: %s", ", ".join(f"{e} {r}" for e, r in found.items() if r != "ok") or "everything is fine")
 
-    def _judge(self, entity):
+    def _judge(self, entity, now):
+        """A value from before tells nothing: with a small load some sensors take an hour to report."""
         if not self.ha.on(entity):
             return "unavailable" if self.ha.on(entity) is None else "does_not_switch"
         power = self.app.power
         value = power.value(power.sensors(entity))
         if value is None:
             return "not_measurable"
+        reported = any(self.ha.states.get(s) is not old for s, old in self.readings[entity].items())
         if value >= power.need(entity):
-            return "ok"
-        return "not_measurable" if power.slow(entity) else "no_load"
+            return "ok" if reported or entity in self.burning else "not_measurable"
+        overdue = power.overdue(entity, now - self.lit.get(entity, now))
+        return "no_load" if overdue or overdue is None and reported else "not_measurable"
 
     def problems(self):
         """Lamps that are not all right, as long as they are still part of the setup."""

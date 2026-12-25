@@ -135,6 +135,11 @@ class PowerCheck:
         known = len(self.delays.get(self._key(entity, on), [])) >= KNOWN
         return self.patience(entity, on) if known else max(UNSURE, self.patience(entity, on))
 
+    def overdue(self, entity, seconds):
+        """Whether the sensor would have reported a lamp that has been on for so long; None if it is not known yet."""
+        own = self.delays.get(self._key(entity, True), [])
+        return seconds > max(own) if len(own) >= KNOWN else None
+
     def slow(self, entity):
         """Whether the sensor is known to take its time."""
         return max(self._seen(entity, True), default=0) > QUICK

@@ -5,6 +5,7 @@
 Fixed two false alarms with power sensors that take minutes or hours to report:
 
 - **Check whether lamps react**: a lamp whose sensor is slow, as many are with a small load, could be reported by mistake during the first days, because the app went by the faster sensors of other lamps
+- **Lamp check**: the same sensors made it say *on, but uses no power* although the lamp was fine, or *all right* because of a value from before. Now only what the sensor reports during the check counts; otherwise the result is *on, consumption cannot be measured*
 
 ## 0.25.0
 
