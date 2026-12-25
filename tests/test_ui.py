@@ -462,13 +462,22 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
     async def test_a_long_name_does_not_widen_the_page(self):
         config = json.loads(json.dumps(self.app.config))
         config["rooms"].append({"id": "x", "type": "other", "name": "Abstellkammer" * 4})          # a hint names it, as nothing leads there
+        config["zones"] = [{"id": i, "name": i + "z" * 59} for i in "vw"]
+        for item in (*config["rooms"][:3], *config["persons"]):
+            item["name"] = "Abstellkammer" * 4
         self.app.set_config(normalize(config))
+        await self.ha.set("input_boolean.home_ghosts", "on")                                       # so that names are in the log
+        await until(lambda: self.app.engine)
+        for p in self.app.engine.people.values():
+            p.until = 0
+        await until(lambda: self.app.engine.log)
         page = await self.open()
         await page.set_viewport_size({"width": 360, "height": 740})
         self.assertIn("Abstellkammer" * 4, await page.locator("#notes").text_content())
         for tab in ("room", "types", "persons", "settings", "log", None):
-            await page.evaluate("t => { selected = 'x'; if (t) { tab = t; renderPanel(); } else setEditing(false); }", tab)
-            self.assertEqual(await page.evaluate("document.documentElement.scrollWidth"), 360, tab)
+            await page.evaluate("t => { selected = 'x'; if (t) { tab = t; renderPanel(); renderLive(); } else setEditing(false); }", tab)
+            await page.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
+            self.assertEqual(await page.evaluate("[document.documentElement.scrollWidth, $('content').scrollWidth - $('content').clientWidth]"), [360, 0], tab)
 
     async def test_an_empty_plan_starts_with_editing(self):
         self.app.set_config(normalize({}))

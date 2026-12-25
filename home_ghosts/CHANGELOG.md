@@ -7,6 +7,8 @@ Fixed two false alarms with power sensors that take minutes or hours to report:
 - **Check whether lamps react**: a lamp whose sensor is slow, as many are with a small load, could be reported by mistake during the first days, because the app went by the faster sensors of other lamps
 - **Lamp check**: the same sensors made it say *on, but uses no power* although the lamp was fine, or *all right* because of a value from before. Now only what the sensor reports during the check counts; otherwise the result is *on, consumption cannot be measured*
 
+Also fixed: very long names without a space were cut off in the panel.
+
 ## 0.25.0
 
 **Public holidays and days off.** Single days can count as another weekday, for example a public holiday as a Sunday: people then get up later, do not leave for work and use the rooms as on a Sunday, and the hours for lamps and shutters follow as well. *Edit → Options → Public holidays and days off* lists the next days, 14 by default and up to 60. Without **Edit**, the page tells if today is such a day. Days that are over disappear by themselves.
