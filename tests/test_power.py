@@ -186,6 +186,24 @@ class PowerTest(unittest.TestCase):
             self.learned(delay=5)
         self.assertEqual(self.check.patience("switch.new", True), 45)
 
+    def test_other_lamps_do_not_tell_that_this_one_is_broken(self):
+        """Sensors of the same kind can be much slower with a small load. As long as this one is not known, it gets its time."""
+        self.app.config["rooms"][0]["lamps"].append({"entity_id": "switch.other", "power": None})
+        self.check.entries.update({"switch.a": {"device_id": "d", "platform": "matter"}, "switch.other": {"platform": "matter"}})
+        for on in ("on", "off"):
+            self.check.delays[f"switch.other {on}"] = [4] * 8
+        self.check.usual["switch.a"] = 6.7
+        for delay in (2000, 3000):
+            for on, after in ((True, 6.7), (False, 0)):
+                self.switch(on, None, seconds=900)                      # not reported before it is switched again
+                self.check.open.clear()
+                self.switch(on, after, delay=delay, seconds=delay + 60)
+        self.assertEqual((self.told, self.check.failed), ([], {}))
+        self.switch(True, None, seconds=8000)
+        self.switch(False, None)
+        self.switch(True, None, seconds=8000)
+        self.assertEqual(self.told, ["switch.a"])                       # really broken
+
     def test_can_be_switched_off(self):
         self.app.config["rooms"][0]["lamps"][0]["power"] = "none"
         self.switch(True, None)

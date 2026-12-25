@@ -130,6 +130,11 @@ class PowerCheck:
         seen = self._seen(entity, on)
         return UNSURE if len(seen) < KNOWN else min(LONGEST, max(self.app.config["settings"]["power_wait"], 3 * max(seen)))
 
+    def verdict(self, entity, on):
+        """Seconds until a missing reaction says something. Its sensor may be much slower than those of other lamps, for example with a small load."""
+        known = len(self.delays.get(self._key(entity, on), [])) >= KNOWN
+        return self.patience(entity, on) if known else max(UNSURE, self.patience(entity, on))
+
     def slow(self, entity):
         """Whether the sensor is known to take its time."""
         return max(self._seen(entity, True), default=0) > QUICK
@@ -178,6 +183,8 @@ class PowerCheck:
             elif not entry["again"]:
                 entry["again"], entry["due"] = True, now + self.patience(entity, entry["on"])
                 self.app.spawn(self.app.lamps.call(entity, entry["on"]))
+            elif now - entry["since"] < self.verdict(entity, entry["on"]):
+                entry["due"] = entry["since"] + self.verdict(entity, entry["on"])
             else:
                 entry["due"] = float("inf")           # keep watching: it may just be slower than usual
                 key = self._key(entity, entry["on"])
@@ -199,7 +206,7 @@ class PowerCheck:
                 self.low.pop(entity, None)
                 if self.failed.pop(entity, None) is not None:
                     self.app.save_state()
-            elif entity not in self.failed and now - self.low.setdefault(entity, now) >= self.patience(entity, True):
+            elif entity not in self.failed and now - self.low.setdefault(entity, now) >= self.verdict(entity, True):
                 LOG.warning("%s is on, but no longer uses any power", entity)
                 self.failed[entity] = True
                 self.app.save_state()
