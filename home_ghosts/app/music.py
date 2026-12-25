@@ -28,6 +28,7 @@ class Music:
         self.rooms = {}
         self.visits = {}          # room -> {"at": when somebody thinks of music, "left": when it ends, "done"}
         self.playing = {}         # room -> source
+        self.loud = {}            # room -> volume the user has chosen for the music that is on
 
     def update_config(self):
         rooms = {i: r for i, r in self.engine.rooms.items() if r["speaker"] and r["music"]}
@@ -35,6 +36,7 @@ class Music:
             if room not in rooms or rooms[room]["speaker"] != self.rooms[room]["speaker"] or self.playing[room] not in rooms[room]["music"]:
                 self.speakers.stop(self.rooms[room]["speaker"])
                 del self.playing[room]
+                self.loud.pop(room, None)
                 self.visits.pop(room, None)
         self.rooms = rooms
         self.visits = {r: v for r, v in self.visits.items() if r in rooms}
@@ -74,7 +76,7 @@ class Music:
                         self._start(room, r, now, here[0])
             elif visit["left"] is None:
                 visit["left"] = now + (self.rng.uniform(1, 5) if asleep else self.rng.uniform(5, 45))
-            elif visit["left"] <= now:
+            elif visit["left"] <= now or silent and room in self.playing:
                 if room in self.playing:
                     self._end(room, now, None)
                 del self.visits[room]
@@ -82,9 +84,11 @@ class Music:
     def _start(self, room, r, now, person):
         last = self.playing.pop(room, None)
         source = self.rng.choice([s for s in r["music"] if s != last] or r["music"])
-        if self.speakers.play(r["speaker"], source, r["volume"] or self.settings["music_volume"], self.settings["music_shuffle"]):
+        if self.speakers.play(r["speaker"], source, self.volume(room), self.settings["music_shuffle"]):
             self.playing[room] = source
             self.engine._note(now, "music_next" if last else "music_on", person, room, what=source["name"])
+        else:
+            self.loud.pop(room, None)
 
     def _keep_playing(self, room, r, now):
         status = self.speakers.status(r["speaker"])
@@ -92,18 +96,48 @@ class Music:
             self._start(room, r, now, next(iter(self.engine._awake_in(room)), None))
         elif status == "lost":            # somebody else has taken over: not again before the next visit
             del self.playing[room]
+            self.loud.pop(room, None)
+
+    def volume(self, room):
+        return self.loud.get(room) or self.rooms[room]["volume"] or self.settings["music_volume"]
+
+    def meddle(self, room, source, now):
+        """The user puts on a source, or None: ends the music. Without a ghost in the room it has been forgotten and ends after a while.
+        Returns whether the speaker takes part."""
+        person = self.engine.culprit(room)
+        if source is None:
+            if room in self.playing:
+                self._end(room, now, person)
+            if person:                    # accepts that, at least until the next visit
+                self.visits[room] = {"at": now, "left": None, "done": True}
+            return True
+        if not self.speakers.play(self.rooms[room]["speaker"], source, self.volume(room), self.settings["music_shuffle"], insist=True):
+            return False
+        sleeper = any(p.room == room and p.mode == "sleep" for p in self.engine.people.values())
+        self.playing[room] = source
+        self.visits[room] = {"at": now, "left": None if person else now + (self.rng.uniform(1, 5) * MIN if sleeper else self.engine._forget_time()), "done": True}
+        self.engine._note(now, "music_on" if person else "meddle_music", person, room, what=source["name"])
+        return True
+
+    def louder(self, room, volume):
+        self.loud[room] = volume
+        self.speakers.volume(self.rooms[room]["speaker"], volume)
 
     def _end(self, room, now, person):
         self.speakers.stop(self.rooms[room]["speaker"])
         del self.playing[room]
+        self.loud.pop(room, None)
         self.engine._note(now, "music_off", person, room)
 
 
 class VirtualSpeakers:
     """For the preview, and wherever nothing is to be heard."""
 
-    def play(self, entity, source, volume, shuffle):
+    def play(self, entity, source, volume, shuffle, insist=False):
         return True
+
+    def volume(self, entity, volume):
+        pass
 
     def stop(self, entity):
         pass

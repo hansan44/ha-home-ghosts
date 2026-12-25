@@ -60,6 +60,136 @@ def house(*stairs, links=()):
     return {"rooms": [{"id": i, "name": n, "type": "stairs", "floor": f} for i, n, f in stairs], "links": [{"a": a, "b": b} for a, b in links]}
 
 
+class MeddleTest(unittest.TestCase):
+    """The user teases the ghosts."""
+    def start(self, prepare=None, at=(2026, 12, 10, 18), people=1, **settings):
+        cfg = flat(people, **{"forget_percent": 0, "night_trip_percent": 0, **settings})
+        for r in cfg["rooms"]:
+            for lamp in r["lamps"]:
+                lamp["chance"] = 100
+        if prepare:
+            prepare(cfg)
+        self.lamps = Lamps(normalize(cfg))
+        self.now = datetime(*at, tzinfo=TZ).timestamp()
+        e = self.lamps.engine = Engine(normalize(cfg), self.lamps, TZ, 51.5, 10.0, self.now, random.Random(3))
+        return e
+
+    def go(self, e, until, limit=6 * 3600):
+        for i in range(limit):
+            self.now += 1
+            e.step(self.now)
+            if until():
+                return i
+        self.fail("does not happen")
+
+    def settle(self, e, room):
+        """The ghost sits in this room."""
+        p = next(iter(e.people.values()))
+        p.room, p.kind, p.mode, p.path, p.queue, p.transit, p.until, p.purpose = room, None, "stay", [], [], False, self.now + 1200, "normal"
+        for entity in self.lamps:
+            self.lamps[entity] = False
+        e.pending.clear()
+        e.forgotten.clear()
+        return p
+
+    def test_the_ghost_in_the_room_did_it(self):
+        e = self.start()
+        p = self.settle(e, "office")
+        e.meddle("office", "light.office_0", True, self.now, "Desk")
+        self.assertTrue(self.lamps["light.office_0"])
+        self.assertEqual({k: e.log[-1][k] for k in ("code", "person", "room", "what")}, {"code": "meddle_on", "person": p.cfg["name"], "room": "office", "what": "Desk"})
+        for _ in range(600):
+            self.now += 1
+            e.step(self.now)
+        self.assertEqual((self.lamps["light.office_0"], e.forgotten), (True, {}))
+        self.go(e, lambda: p.room != "office")                                       # switches it off when leaving
+        self.assertFalse(self.lamps["light.office_0"])
+        self.assertEqual(self.lamps.alone, [])
+        self.settle(e, "living")
+        self.lamps["light.living_0"] = self.lamps["light.living_1"] = True
+        e.meddle("living", "light.living_0", False, self.now, "Lamp")                  # as if it wanted less light: it stays off
+        for _ in range(600):
+            self.now += 1
+            e.step(self.now)
+        self.assertEqual((self.lamps["light.living_0"], self.lamps["light.living_1"], e.log[-1]["code"]), (False, True, "meddle_off"))
+
+    def test_nobody_in_the_room_means_forgotten(self):
+        e = self.start(forget_minutes=10)
+        self.settle(e, "living")
+        e.meddle("office", "light.office_1", True, self.now, "Desk")
+        self.assertEqual((e.log[-1]["code"], e.log[-1]["person"], e.snapshot()["forgotten"]), ("meddle_on_alone", "", ["office"]))
+        self.go(e, lambda: not self.lamps["light.office_1"])
+        self.assertIn(("off_forgotten", "office"), [(x["code"], x["room"]) for x in e.log])
+        self.settle(e, "living")
+        e.meddle("office", "light.office_1", True, self.now, "Desk")
+        e.meddle("office", "light.office_1", False, self.now + 5, "Desk")
+        self.now += 5
+        self.go(e, lambda: True)
+        self.assertEqual((e.forgotten, self.lamps["light.office_1"], e.log[-1]["code"]), ({}, False, "meddle_off_alone"))
+
+    def test_somebody_gets_up_for_it_at_night(self):
+        for room in ("office", "bed"):                       # in another room, and beside the sleeper
+            e = self.start(at=(2026, 12, 11, 2))
+            p = next(iter(e.people.values()))
+            self.go(e, lambda: p.mode == "sleep")
+            e.meddle(room, f"light.{room}_0", True, self.now, "Lamp")
+            self.assertLess(self.go(e, lambda: not self.lamps[f"light.{room}_0"]), 900)
+            self.go(e, lambda: p.mode == "sleep", 900)
+            self.assertEqual((p.room, any(self.lamps.values())), ("bed", False))
+
+    def test_lamps_with_a_role_do_not_stay_on(self):
+        """Nobody looks after them otherwise, or they are on for hours anyway."""
+        def roles(cfg):
+            office = next(r for r in cfg["rooms"] if r["id"] == "office")["lamps"]
+            office[0].update(role="ambient", until="23:00")
+            office[1].update(role="tv", chance=0)
+        for number in (0, 1):
+            e = self.start(roles, at=(2026, 12, 10, 11), forget_minutes=10)
+            self.settle(e, "living")
+            entity = f"light.office_{number}"
+            e.meddle("office", entity, True, self.now, "Lamp")
+            self.assertEqual(e.snapshot()["forgotten"], ["office"])
+            self.go(e, lambda: not self.lamps[entity])
+            self.assertEqual(e.meddled, {})
+            e = self.start(roles, at=(2026, 12, 10, 19))      # dark: the evening light is on because of its role
+            self.go(e, lambda: self.lamps["light.office_0"], 900)
+            self.settle(e, "living")
+            self.lamps["light.office_0"] = True
+            e.meddle("office", "light.office_0", False, self.now, "Lamp")
+            for _ in range(1200):
+                self.now += 1
+                e.step(self.now)
+            self.assertFalse(self.lamps["light.office_0"])
+
+    def test_lamp_in_a_room_nobody_can_get_to(self):
+        def cut(cfg):
+            cfg["links"] = [l for l in cfg["links"] if "office" not in (l["a"], l["b"])]
+        for people in (1, 0):
+            e = self.start(cut, people=people, forget_minutes=10)
+            for entity in self.lamps:
+                self.lamps[entity] = False
+            e.meddle("office", "light.office_0", True, self.now, "Lamp")
+            self.go(e, lambda: not self.lamps["light.office_0"], 3600)
+            self.go(e, lambda: not e.meddled, 2)
+
+    def test_never_stays_on_whatever_the_user_does(self):
+        for seed in range(6):
+            rng = random.Random(seed)
+            e = self.start(people=2, forget_percent=30)
+            for minute in range(2 * 1440):
+                if minute < 1440 and rng.random() < 0.05:
+                    entity = rng.choice(sorted(self.lamps))
+                    e.meddle(entity[6:-2], entity, rng.random() < 0.7, self.now, "Lamp")
+                for _ in range(20):
+                    self.now += 3
+                    e.step(self.now)
+            local = datetime.fromtimestamp(self.now, TZ)
+            burning = {x[6:-2] for x, on in self.lamps.items() if on}
+            here = {p.room for p in e.people.values() if p.mode != "sleep"}
+            self.assertLessEqual(burning - here - set(e.forgotten), set(), (seed, local))
+            self.go(e, lambda: not any(self.lamps.values()), 24 * 3600)
+
+
 class SpecialDaysTest(unittest.TestCase):
     """Days that count as another weekday, such as a public holiday as a Sunday."""
     FRIDAY = date(2026, 12, 25)

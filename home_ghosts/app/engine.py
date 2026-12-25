@@ -5,7 +5,7 @@ backend with get(entity_id) -> True/False/None (None = unavailable) and
 set(entity_id, on). The same engine drives the real lamps and the preview.
 
 Rule kept throughout: a lamp is only switched while an awake person is in its room.
-Exceptions are lamps with a role of their own (night, ambient and television lights), which go on and off by themselves, and the end of the hours in which lamps may be on.
+Exceptions are lamps with a role of their own (night, ambient and television lights), which go on and off by themselves, the end of the hours in which lamps may be on, and what the user does to tease the ghosts (meddle).
 """
 from __future__ import annotations
 
@@ -71,6 +71,7 @@ class Engine:
         self.roles = {}           # lamp -> (room, night, ambient or tv, chance of normal use)
         self.occupied = occupied  # rooms with real people: ghosts neither enter them nor touch their lamps
         self.hands = set()        # lamps real people have switched on: left alone until they are off again
+        self.meddled = {}         # lamps the user has switched on that nobody would look after -> when they go off by themselves, None: like any other light
         self.got_up = {}          # room_id -> how often somebody got up tonight because of its light
         self.log = deque(maxlen=200)
         self.log_count = 0
@@ -100,6 +101,7 @@ class Engine:
         self.forgotten = {r: t for r, t in self.forgotten.items() if r in self.rooms}
         known = {lamp["entity_id"] for r in self.rooms.values() for lamp in r["lamps"]}
         self.pending = {e: v for e, v in self.pending.items() if e in known}
+        self.meddled = {e: v for e, v in self.meddled.items() if e in known}
         before, self.roles = self.roles, {lamp["entity_id"]: (i, lamp["role"] or "night", 0 if lamp["role"] == "ambient" else lamp["chance"]) for i, r in self.rooms.items() for lamp in r["lamps"] if lamp["role"] or lamp["night"] == "on"}
         self.until = {lamp["entity_id"]: _evening(lamp["until"]) for r in self.rooms.values() for lamp in r["lamps"] if lamp["role"] == "ambient"}
         self.screens = {room for room, role, _ in self.roles.values() if role == "tv"}
@@ -368,7 +370,8 @@ class Engine:
     def _burning(self, room):
         """Lamps that are on, apart from night lights on duty and lamps nobody switches: those neither replace the light nor count as forgotten.
         Lamps switched on by real people are none of our business either."""
-        return [l for l in self.rooms[room]["lamps"] if (l["chance"] or not l["role"]) and l["role"] != "ambient" and l["entity_id"] not in self.duty and l["entity_id"] not in self.hands and self.is_on(l["entity_id"])]
+        return [l for l in self.rooms[room]["lamps"] if ((l["chance"] or not l["role"]) and l["role"] != "ambient" or l["entity_id"] in self.meddled)
+                and l["entity_id"] not in self.duty and l["entity_id"] not in self.hands and self.is_on(l["entity_id"])]
 
     def _lit(self, room):
         return bool(self._burning(room))
@@ -444,6 +447,11 @@ class Engine:
                 self._advance(p, now)
         if self.roles:
             self._switch_roles(now)
+        for entity, end in list(self.meddled.items()):
+            if entity in self.duty or not self.is_on(entity):
+                del self.meddled[entity]
+            elif end is not None and end <= now:
+                self.pending[entity] = (now, False)
         for room in self.rooms:
             if not self._lit(room) or room in self.occupied:
                 self.forgotten.pop(room, None)
@@ -819,6 +827,25 @@ class Engine:
         for p in self.people.values():
             if p.mode == "stay" and not p.transit and any(l["entity_id"] == entity for l in self.rooms[p.room]["lamps"]):
                 p.recheck = self.now + self.rng.uniform(5, 40)
+
+    # ------------------------------------------------------------- teasing
+    def culprit(self, room):
+        """Who gets the blame for what the user does in a room, None: it counts as forgotten."""
+        return next((p for p in self._awake_in(room) if not p.transit), None)
+
+    def meddle(self, room, entity, on, now, name):
+        """The user switches a lamp, as if the ghost in the room had done it. In a room without one, a light that is on has been forgotten."""
+        lamp, person = next(l for l in self.rooms[room]["lamps"] if l["entity_id"] == entity), self.culprit(room)
+        self.pending.pop(entity, None)
+        self.meddled.pop(entity, None)
+        self.lamps.set(entity, on)
+        if on and entity not in self.duty:
+            end = None if room in self._reach() else now + self._forget_time()       # nobody will ever come
+            if end or lamp["role"] == "ambient" or lamp["role"] and not lamp["chance"]:
+                self.meddled[entity] = end
+            if not person and room not in self.forgotten:
+                self.forgotten[room] = now + self._forget_time()
+        self._note(now, ("meddle_on" if on else "meddle_off") + ("" if person else "_alone"), person, room, what=name)
 
     # -------------------------------------------------------------- output
     def snapshot(self):

@@ -26,6 +26,7 @@ from ha import CommandError, HomeAssistant
 from lampcheck import LampCheck
 from learnjob import LearnJob
 from livetest import LiveSpeakers, LiveTest
+from meddle import Meddle
 from model import COLORS, PROFILE_SCALE, PROFILES, ROOM_TYPES, ConfigError, default_config, normalize, suggested_days, treated_as
 from power import PowerCheck, is_power, sensor_of
 from presence import Presence
@@ -230,7 +231,7 @@ class App:
         self.begun = None                  # zones that were on in the last round
         self.existed = frozenset()         # and those that were there at all
         self.to_check = frozenset()        # those switched on whose lamps are still to be checked
-        self.follow = Follow(self)
+        self.follow, self.meddle = Follow(self), Meddle(self)
         self.preview_speed = 120
         self.preview_idle = 0
         self.tz, self.lat, self.lon, self.language = ZoneInfo("UTC"), 50.0, 10.0, "en"
@@ -642,7 +643,7 @@ class App:
             "moving": {} if self.preview else self.covers.moving(),
             "music": {"on": self.music.on, "helper": self.music.helper, "playing": {r: s["name"] for r, s in engine.music.playing.items()} if engine else {}},
             "paused": sorted(self.guard.paused), "follow": self.follow.live(),
-            "states": self._states(),
+            "states": self._states(), "meddle": self.meddle.live(),
             "missing": [e for e in lamps if self.ha.connected and self.ha.on(e) is None],
             "entities": self.entities.listing(),
             "sim": engine.snapshot() if engine else None,
@@ -790,7 +791,7 @@ class App:
         app = web.Application(middlewares=[guard], client_max_size=2 * 1024 * 1024)
         app.add_routes([
             web.get("/", index), web.get("/health", health), web.get("/api/bootstrap", self.get_bootstrap),
-            web.put("/api/config", self.put_config), web.post("/api/switch", self.post_switch), web.post("/api/lamp_switch", self.post_lamp_switch), web.post("/api/check", self.post_check), web.post("/api/notify_test", self.problems.post_test),
+            web.put("/api/config", self.put_config), web.post("/api/switch", self.post_switch), web.post("/api/lamp_switch", self.post_lamp_switch), web.post("/api/check", self.post_check), web.post("/api/meddle", self.meddle.post), web.post("/api/notify_test", self.problems.post_test),
             web.post("/api/preview", self.post_preview), web.get("/api/live", self.get_live),
             web.get("/api/automations", self.guard.get), web.get("/api/entities", self.follow.get_entities), *self.learn.routes(), *self.saves.routes(), *self.speakers.routes(), web.static("/static", STATIC)])
         return app

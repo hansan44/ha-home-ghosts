@@ -25,7 +25,7 @@ class Speakers(VirtualSpeakers):
     def __init__(self):
         self.on, self.events, self.answer, self.engine = {}, [], {}, None
 
-    def play(self, entity, source, volume, shuffle):
+    def play(self, entity, source, volume, shuffle, insist=False):
         if self.answer.get(entity) == "busy":
             return False
         self.on[entity] = source["name"]
@@ -53,6 +53,68 @@ def run(cfg, days=2, seed=1, active=True, each=None):
 
 
 hour = lambda ts: datetime.fromtimestamp(ts, TZ).hour
+
+
+class MeddleTest(unittest.TestCase):
+    def start(self, hour=18, **settings):
+        cfg = home(1, **{"music_percent": 0, "forget_minutes": 10, **settings})
+        self.speakers, lamps = Speakers(), Lamps(cfg)
+        self.now = datetime(2026, 12, 10, hour, tzinfo=TZ).timestamp()
+        self.e = self.speakers.engine = lamps.engine = Engine(cfg, lamps, TZ, 51.5, 10.0, self.now, random.Random(1), speakers=self.speakers)
+        self.e.music.active = True
+        self.p = next(iter(self.e.people.values()))
+
+    def go(self, until, limit=7200):
+        for i in range(limit):
+            self.now += 1
+            self.e.step(self.now)
+            if until():
+                return i
+        self.fail("does not happen")
+
+    def settle(self, room):
+        self.p.room, self.p.kind, self.p.mode, self.p.path, self.p.queue, self.p.transit, self.p.until, self.p.purpose = room, None, "stay", [], [], False, self.now + 1200, "normal"
+
+    def test_the_ghost_in_the_room_put_it_on(self):
+        self.start()
+        self.settle("living")
+        self.assertTrue(self.e.music.meddle("living", SOURCES[1], self.now))
+        self.assertEqual((self.speakers.on, self.e.log[-1]["code"], self.e.log[-1]["person"]), ({"media_player.living": "rock"}, "music_on", self.p.cfg["name"]))
+        self.go(lambda: self.now > self.p.until - 5)
+        self.assertEqual(self.speakers.on, {"media_player.living": "rock"})
+        self.go(lambda: self.p.room != "living")
+        self.assertLess(self.go(lambda: not self.speakers.on), 60)
+        self.start(music_percent=100, music_min_stay=0)
+        self.settle("living")
+        self.e.music.meddle("living", SOURCES[1], self.now)
+        self.e.music.meddle("living", None, self.now + 5)              # and is not put on again during this visit
+        self.now += 5
+        self.go(lambda: self.now > self.p.until - 5)
+        self.assertEqual((self.speakers.on, self.e.music.playing), ({}, {}))
+
+    def test_nobody_in_the_room_means_forgotten(self):
+        self.start()
+        self.settle("living")
+        self.p.until = self.now + 9e4
+        self.e.music.meddle("office", SOURCES[0], self.now)
+        self.assertEqual(self.e.log[-1]["code"], "meddle_music")
+        self.assertEqual(self.speakers.events[-1][3], 40)
+        self.e.music.louder("office", 70)
+        self.assertEqual(self.e.music.volume("office"), 70)
+        self.assertGreater(self.go(lambda: not self.speakers.on), 45)
+        self.assertEqual((self.e.music.volume("office"), self.e.log[-1]["code"]), (40, "music_off"))
+        self.start(hour=21, forget_minutes=600)                         # quiet hours are quiet hours
+        self.settle("living")
+        self.p.until = self.now + 9e4
+        self.e.music.meddle("office", SOURCES[0], self.now)
+        self.go(lambda: not self.speakers.on)
+        self.assertEqual(datetime.fromtimestamp(self.now, TZ).strftime("%H:%M"), "22:00")
+
+    def test_a_speaker_in_use(self):
+        self.start()
+        self.speakers.answer["media_player.living"] = "busy"
+        self.assertFalse(self.e.music.meddle("living", SOURCES[0], self.now))
+        self.assertEqual(self.e.music.playing, {})
 
 
 class MusicTest(unittest.TestCase):

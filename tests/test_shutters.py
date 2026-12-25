@@ -71,6 +71,45 @@ def run(cfg, days, start, seed=1, active=True, each=None, closed=False, broken=(
 hour = lambda ts: (lambda m: m.hour + m.minute / 60)(datetime.fromtimestamp(ts, TZ))
 
 
+class MeddleTest(unittest.TestCase):
+    def start(self, hour, **settings):
+        cfg = home(1, people={"out": False, "errand_percent": 0}, **{"forget_minutes": 10, "shutter_delay": 1, **settings})
+        self.covers, lamps = Covers(lambda: self.e, hour >= 17), Lamps(cfg)
+        self.now = datetime(2026, 12, 10, hour, tzinfo=TZ).timestamp()
+        self.e = lamps.engine = Engine(cfg, lamps, TZ, LAT, LON, self.now, random.Random(2), covers=self.covers)
+        self.e.shutters.active = True
+        self.go(60)
+
+    def go(self, seconds):
+        for _ in range(seconds):
+            self.now += 1
+            self.e.step(self.now)
+
+    def settle(self, room, seconds):
+        p = next(iter(self.e.people.values()))
+        p.room, p.kind, p.mode, p.path, p.queue, p.transit, p.until, p.purpose = room, None, "stay", [], [], False, self.now + seconds, "normal"
+
+    def test_put_right_later_unless_it_was_the_ghost_itself(self):
+        for hour, position, usual in ((12, 60, 0), (20, 30, 100)):
+            self.start(hour)
+            self.settle("living", 5400)
+            self.e.shutters.meddle("office", "cover.office_0", position, self.now, "Shutter")         # nobody there
+            self.e.shutters.meddle("living", "cover.living_0", position, self.now, "Shutter")
+            self.assertEqual([(x["code"], x["percent"]) for x in list(self.e.log)[-2:]], [("meddle_shut_alone", position), ("meddle_shut", position)])
+            self.go(2)
+            self.assertEqual((self.covers.get("cover.office_0"), self.covers.get("cover.living_0"), self.covers.reasons[-1][1]), (position, position, "user"))
+            self.go(5000)
+            self.assertEqual((self.covers.get("cover.office_0"), self.covers.get("cover.living_0")), (usual, position))
+            self.assertEqual(self.covers.alone, [(t, c) for t, c in self.covers.alone if c == "cover.office_0"][:1])          # only the user moves something in an empty room
+
+    def test_as_far_down_as_people_do_it_is_fine(self):
+        self.start(20, shutter_full_percent=0, shutter_partial_from=70, shutter_partial_to=90)
+        self.settle("living", 9000)
+        self.e.shutters.meddle("office", "cover.office_0", 75, self.now, "Shutter")
+        self.go(5000)
+        self.assertEqual(self.covers.get("cover.office_0"), 75)
+
+
 class ShutterTest(unittest.TestCase):
     def test_inactive_module_changes_nothing(self):
         with_covers, without = home(), home()

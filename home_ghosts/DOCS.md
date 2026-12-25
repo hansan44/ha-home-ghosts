@@ -23,6 +23,15 @@ Once there are rooms, the page opens for looking only: the floor plan with the g
 
 **Edit** shows the tools, settings and preview, **Done** hides them again. This protects against slips, not against other people: whoever can open the page can also press **Edit**.
 
+### Teasing the ghosts
+
+**Tease**, next to **Edit**, lets you interfere while the simulation is running. Tap a room and switch its lamps, move its shutters or put on music, right now and with the real devices. The simulation takes it as part of the game:
+
+- If a ghost is awake in the room, it gets the blame, as if it had done it itself. It sees to the light when it leaves, or forgets it, and the music ends when the last one has gone. Lamps you switch off stay off until somebody comes in again.
+- If nobody is awake there, it counts as forgotten. Somebody comes later, switches off the light and puts the shutters right; music ends after a while. If everybody is asleep and *No light left on while sleeping* is on, somebody has to get up for a light, but not more than three times a night for the same room.
+
+The rules for ghosts also apply to you: nothing happens in rooms where [real people](#real-people) are, a shutter is not closed in front of an open door, and there is no music in quiet hours. What you switched on goes off at the end of the simulation. While a preview is running, **Tease** only affects the preview (and the real devices in a [live test](#live-test)).
+
 ### Several floors
 
 Every floor is a sketch of its own. **+ Stairs** adds the stairs of the next floor next to your plan; connect the rooms of that floor to them. Stairs are used like a hallway. People get from the stairs of one floor to the next without a drawn line, by the number of the floor (0 is the ground floor, −1 the basement). Drag the title of a floor to move it as a whole. With several staircases, give those that belong together the same name.
@@ -124,7 +133,7 @@ A module of its own. Choose the shutters of a room in its panel, then switch the
 - **Close shutters at the earliest**: a time for each weekday before which nobody closes a shutter, not even at bedtime; also different for each [zone](#zones). **Close only after dark for this long** waits until it has really been dark for a while. If you use a [sensor for darkness](#darkness-and-hours), it can count for the shutters too.
 - **Doors, windows and control**, in the panel of the room below each shutter:
   - *Stays open while this is open*: choose the contact of the terrace door or of a window. While it is open or unavailable the shutter is not closed. The log says so, and once it is closed somebody comes back and does it. If the door is opened while the app is closing the shutter, it stops. Opening always works. For a tilted window you can allow part of the way, e.g. up to 60 % closed; that needs a shutter that can be moved to a position. *Tilted* is recognised by the state or attribute `window_state` `tilted`, or by `on` of a contact that only knows on and off.
-  - *Who moves it?* If an automation of yours already takes care of a shutter, the app can only tell it what is wanted and never sends a `cover` command itself, not in a live test either: by the event `home_ghosts_shutter_request`, by a toggle helper that is on while the shutter should be closed, or by a script. Event and script get `cover`, `target` (0 = closed, 100 = open) and `reason` (`morning`, `leaving`, `evening`, `bedtime` or `test`).
+  - *Who moves it?* If an automation of yours already takes care of a shutter, the app can only tell it what is wanted and never sends a `cover` command itself, not in a live test either: by the event `home_ghosts_shutter_request`, by a toggle helper that is on while the shutter should be closed, or by a script. Event and script get `cover`, `target` (0 = closed, 100 = open) and `reason` (`morning`, `leaving`, `evening`, `bedtime`, `user` or `test`).
 - The app knows nothing about storm or frost. Keep the protection of your shutters or automations running. It never closes a shutter because of heat.
 - When the module is switched off, the shutters stay where they are. The preview shows the shutters even if the module is off.
 
@@ -312,6 +321,15 @@ Sobald es Räume gibt, öffnet sich die Seite nur zum Ansehen: der Grundriss mit
 
 **Bearbeiten** zeigt Werkzeuge, Einstellungen und Vorschau, **Fertig** blendet sie wieder aus. Das schützt vor Versehen, nicht vor anderen Leuten: Wer die Seite öffnen kann, kann auch auf **Bearbeiten** tippen.
 
+### Geister ärgern
+
+Mit **Manipulieren** neben **Bearbeiten** greifst du in die laufende Simulation ein. Tippe einen Raum an und schalte seine Lampen, fahre seine Rollläden oder mach Musik an, sofort und mit den echten Geräten. Die Simulation spielt mit:
+
+- Ist ein Geist im Raum wach, bekommt er die Schuld, als hätte er es selbst getan. Er kümmert sich beim Gehen um das Licht oder vergisst es, und die Musik endet, wenn der Letzte gegangen ist. Lampen, die du ausmachst, bleiben aus, bis wieder jemand hereinkommt.
+- Ist dort niemand wach, gilt es als vergessen. Später kommt jemand, macht das Licht aus und bringt die Rollläden in Ordnung; Musik endet nach einer Weile. Schlafen alle und *Beim Schlafen kein Licht vergessen* ist an, muss für ein Licht jemand aufstehen, für denselben Raum aber höchstens dreimal pro Nacht.
+
+Die Regeln der Geister gelten auch für dich: In Räumen mit [echten Personen](#echte-personen) passiert nichts, vor einer offenen Tür fährt kein Rollladen zu, und in der Ruhezeit gibt es keine Musik. Was du eingeschaltet hast, geht am Ende der Simulation aus. Läuft eine Vorschau, wirkt **Manipulieren** nur dort (und im [Live-Test](#live-test-1) auf die echten Geräte).
+
 ### Mehrere Stockwerke
 
 Jedes Stockwerk ist eine eigene Skizze. **+ Treppe** legt die Treppe des nächsten Stockwerks neben deinen Plan; verbinde die Räume dieses Stockwerks mit ihr. Treppen werden wie ein Flur benutzt. Von der Treppe eines Stockwerks zur nächsten kommen Personen ohne gezeichnete Linie, allein über die Nummer des Stockwerks (0 ist das Erdgeschoss, −1 der Keller). Am Titel ziehst du ein ganzes Stockwerk. Bei mehreren Treppenhäusern gib den Treppen, die zusammengehören, denselben Namen.
@@ -392,7 +410,7 @@ Ein eigenes Modul. Wähle im Raum-Panel die Rollläden eines Raums aus und schal
 - **Rollläden frühestens schließen**: eine Uhrzeit je Wochentag, vor der niemand einen Rollladen schließt, auch nicht zur Schlafenszeit; je [Zone](#zonen) auch verschieden. **Erst schließen, wenn es so lange dunkel ist** wartet, bis es wirklich eine Weile dunkel war. Nutzt du einen [Sensor für Dunkelheit](#dunkelheit-und-zeiten), kann er auch für die Rollläden gelten.
 - **Türen, Fenster und Steuerung**, im Raum-Panel unter jedem Rollladen:
   - *Bleibt offen, solange offen ist*: Wähle den Kontakt der Terrassentür oder eines Fensters. Ist er offen oder nicht verfügbar, wird der Rollladen nicht geschlossen. Das steht im Verlauf, und sobald zu ist, kommt jemand zurück und holt es nach. Geht die Tür auf, während die App den Rollladen schließt, hält er an. Öffnen geht immer. Für ein gekipptes Fenster kannst du einen Teil des Wegs erlauben, z. B. bis 60 % geschlossen; dafür muss der Rollladen eine Position anfahren können. *Gekippt* erkennt die App am Zustand oder Attribut `window_state` `tilted` oder am `on` eines Kontakts, der nur an und aus kennt.
-  - *Wer bewegt ihn?* Kümmert sich schon eine Automation von dir um einen Rollladen, kann die App ihr nur sagen, was gewünscht ist, und schickt selbst nie einen `cover`-Befehl, auch nicht im Live-Test: über das Ereignis `home_ghosts_shutter_request`, über einen Schalter-Helfer, der an ist, solange der Rollladen zu sein soll, oder über ein Skript. Ereignis und Skript bekommen `cover`, `target` (0 = zu, 100 = offen) und `reason` (`morning`, `leaving`, `evening`, `bedtime` oder `test`).
+  - *Wer bewegt ihn?* Kümmert sich schon eine Automation von dir um einen Rollladen, kann die App ihr nur sagen, was gewünscht ist, und schickt selbst nie einen `cover`-Befehl, auch nicht im Live-Test: über das Ereignis `home_ghosts_shutter_request`, über einen Schalter-Helfer, der an ist, solange der Rollladen zu sein soll, oder über ein Skript. Ereignis und Skript bekommen `cover`, `target` (0 = zu, 100 = offen) und `reason` (`morning`, `leaving`, `evening`, `bedtime`, `user` oder `test`).
 - Von Sturm oder Frost weiß die App nichts. Lass den Schutz deiner Rollläden oder Automationen laufen. Wegen Hitze schließt sie nie einen Rollladen.
 - Beim Ausschalten bleiben die Rollläden, wie sie sind. Die Vorschau zeigt sie auch bei ausgeschaltetem Modul.
 

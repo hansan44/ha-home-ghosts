@@ -27,6 +27,7 @@ Imaginary people walk through your rooms and use the lights the way real people 
 - Optional music module: speakers play what you chose while somebody is in the room
 - Rates how likely your automations are to interfere, pauses the ones you choose, and starts them again afterwards
 - Little animated ghosts that cook, read, watch TV and sleep
+- Tease them: switch lamps, shutters and music yourself, and a ghost gets the blame or has to come back for it
 - Can switch itself on and off by conditions you combine, e.g. when everybody is out
 - Real people take precedence: rooms where a motion sensor sees somebody are left alone
 - Checks with power sensors whether lamps really react, and tells you when something does not work

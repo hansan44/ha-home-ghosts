@@ -173,9 +173,21 @@ main { flex: 1; display: flex; min-height: 0; }
 .special-day.other > select { border-color: var(--accent); font-weight: 600; }
 .special-days { margin-bottom: 14px; }
 /* Only looking: no tools, no grid, nothing that seems to be movable. */
-body:not(.editing) :is(nav, #toolbar > button:not(#edit), #preview-bar:not(.active), #preview-bar label, .room .grip) { display: none; }
+body:not(.editing) :is(nav, #toolbar > button:not(#edit, #meddle), #preview-bar:not(.active), #preview-bar label, .room .grip) { display: none; }
 body:not(.editing) #canvas { background-image: none; }
 body:not(.editing) .room { cursor: inherit; }
+/* Teasing the ghosts: rooms can be chosen, but stay where they are. */
+.editing #meddle { display: none; }
+.meddling .room:not(.door) { cursor: pointer; }
+.mover-head { display: flex; align-items: center; gap: 8px; }
+.mover-head > span { flex: 1; min-width: 0; font-weight: 600; }
+.mover-head .hint { font-weight: 400; }
+.mover input[type=range], #meddle-loud input { width: 100%; margin: 10px 0 2px; accent-color: var(--accent); }
+.chips.sources { flex-wrap: wrap; margin-bottom: 14px; }
+.chips.sources button { flex: 0 1 auto; padding: 6px 12px; white-space: normal; }
+.log time { flex: none; }
+#meddle-who { margin-top: 0; }
+#meddle-loud[hidden], #meddle-quiet[hidden] { display: none; }
 body:not(.editing) :is(.floor-title, .links line.hit) { pointer-events: none; }
 .room.door { border: 3px double var(--door); padding: 8px 6px; }
 .room.door b { font-size: 13px; line-height: 22px; }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.0
+
+- New: **Tease** the ghosts. While the simulation or a preview is running, tap a room and switch its lamps, shutters and music yourself. If a ghost is awake in the room, it gets the blame; otherwise it counts as forgotten and somebody comes later to put it right, if need be out of bed
+
 ## 0.25.4
 
 - **Music**: speakers that report *paused* after the app has stopped them, e.g. Sonos after a radio station, were taken to be used by somebody and got no new music for half an hour

@@ -40,9 +40,9 @@ async function api(method, path, body) {
   const res = await fetch("api/" + path, { method, headers: { "Content-Type": "application/json" }, body: text, keepalive });
   if (!res.ok) {
     const text = await res.text();
-    let message = text;
-    try { message = JSON.parse(text).error; } catch { /* plain text */ }
-    throw Object.assign(new Error(message || res.statusText), { status: res.status });
+    let message = text, what;
+    try { ({ error: message, what } = JSON.parse(text)); } catch { /* plain text */ }
+    throw Object.assign(new Error(message || res.statusText), { status: res.status, what });
   }
   return res.json();
 }
@@ -157,11 +157,11 @@ function renderPlan() {
     node.dataset.id = r.id;
     drawZones(node, r);
     node.title = zoneNames(r);
-    if (!editing) return node;
+    if (!editing && !(meddling && !isDoor)) return node;
     node.tabIndex = 0;
     node.setAttribute("role", "button");
     node.onkeydown = e => {
-      const d = { ArrowLeft: [-GRID, 0], ArrowRight: [GRID, 0], ArrowUp: [0, -GRID], ArrowDown: [0, GRID] }[e.key];
+      const d = editing && { ArrowLeft: [-GRID, 0], ArrowRight: [GRID, 0], ArrowUp: [0, -GRID], ArrowDown: [0, GRID] }[e.key];
       if (d) { e.preventDefault(); r.x += d[0]; r.y += d[1]; placeRoom(r); changed(); }
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapRoom(r.id); }
     };
@@ -245,7 +245,12 @@ function tapRoom(id) {
   if (!connecting) {
     if (selected !== id) shownUse = null;
     selected = id; tab = "room"; lampQuery = coverQuery = "";
+    if (meddling) asked.clear();
     markSelection(); renderLinks(); renderPanel(); renderLive();
+    if (meddling) {                          // on a phone the panel is below the plan: show some of both
+      const below = $("panel").getBoundingClientRect().top - innerHeight / 2;
+      if (below > 0) scrollBy({ top: below, behavior: "smooth" });
+    }
     $("content").scrollTop = 0;
     return;
   }
@@ -333,13 +338,13 @@ $("canvas").addEventListener("pointerdown", e => {
   $("canvas").setPointerCapture(e.pointerId);
   if (pointers.size === 2) { settle(); gesture = { kind: "pinch" }; return; }
   if (pointers.size > 2) return;
-  const node = editing && e.target.closest(".room"), r = node && room(node.dataset.id);
+  const node = (editing || meddling) && e.target.closest(".room:not(.door), .editing .room"), r = node && room(node.dataset.id);
   const floor = editing && !connecting && e.target.closest(".floor-title")?.parentNode;
   if (floor) {
     gesture = { kind: "floor", rooms: floor.dataset.rooms.split(" ").map(id => [room(id), { ...room(id) }]), start: local(e), moved: false };
     return;
   }
-  gesture = { kind: !r || connecting ? "pan" : e.target.classList.contains("grip") ? "size" : "move",
+  gesture = { kind: !r || connecting || !editing ? "pan" : e.target.classList.contains("grip") ? "size" : "move",
     r, start: local(e), from: r && { ...r }, view: { ...view }, moved: false };
 });
 $("canvas").addEventListener("pointermove", e => {
@@ -423,6 +428,7 @@ function renderLive() {
   for (const r of C.rooms) renderTile(r, on);
   liveCheck();
   liveStatus();
+  liveMeddle();
   renderLog();
 }
 function renderTile(r, on = new Set(live.on)) {
@@ -463,8 +469,10 @@ function select(options, value, onchange) {
 }
 function renderPanel() {
   document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === tab));
-  const content = editing ? { room: roomPanel, types: typesPanel, persons: personsPanel, settings: settingsPanel, log: () => [el("ul", { className: "log", id: "log" })] }[tab] : statusPanel;
-  $("content").replaceChildren(...content());
+  const content = editing ? { room: roomPanel, types: typesPanel, persons: personsPanel, settings: settingsPanel, log: () => [el("ul", { className: "log", id: "log" })] }[tab] : meddling ? meddlePanel : statusPanel;
+  $("content").dataset.meddle = meddling ? meddleShape() : "";
+  $("content").replaceChildren(...content().filter(Boolean));
+  if (meddling) { liveMeddle(); renderLog(); }
 }
 
 /** One or several types of a room. */

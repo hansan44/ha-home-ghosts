@@ -26,9 +26,14 @@ class LiveSpeakers:
     def __init__(self):
         self.wanted = {}          # entity -> (time, what to play)
 
-    def play(self, entity, source, volume, shuffle):
+    def play(self, entity, source, volume, shuffle, insist=False):
         self.wanted[entity] = time.time(), (source, volume, shuffle)
         return True
+
+    def volume(self, entity, volume):
+        if entity in self.wanted:
+            since, (source, _, shuffle) = self.wanted[entity]
+            self.wanted[entity] = since, (source, volume, shuffle)
 
     def stop(self, entity):
         self.wanted.pop(entity, None)
@@ -146,6 +151,10 @@ class LiveTest:
         settings, clock = self.app.config["settings"], datetime.fromtimestamp(now, self.app.tz)
         silent = quiet(clock, settings)               # it may be afternoon in the preview, but the neighbours are asleep
         for entity, playing in list(self.playing.items()):
+            want = wanted.get(entity, (0, None))[1]
+            if want and want != playing and (want[0], want[2]) == (playing[0], playing[2]):       # only louder or softer
+                speakers.volume(entity, want[1])
+                playing = self.playing[entity] = want
             if silent or entity not in own or wanted.get(entity, (0, None))[1] != playing:
                 del self.playing[entity]
                 speakers.stop(entity)

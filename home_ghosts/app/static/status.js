@@ -4,6 +4,7 @@ function setEditing(on) {
   if (!on && $("content").contains(document.activeElement)) document.activeElement.blur();         // fields that take over what was typed when they are left
   settle(); gesture = null; pointers.clear();
   editing = on;
+  meddling = false;
   connecting = false; connectFrom = selected = selectedLink = null;
   render();
   $("content").scrollTop = 0;
@@ -11,6 +12,7 @@ function setEditing(on) {
 }
 function showMode() {
   document.body.classList.toggle("editing", editing);
+  document.body.classList.toggle("meddling", meddling);
   $("edit").textContent = t(editing ? "done" : "edit");
   $("edit").classList.toggle("primary", editing);
 }

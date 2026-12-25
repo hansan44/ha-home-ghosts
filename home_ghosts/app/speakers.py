@@ -64,9 +64,12 @@ class RealSpeakers:
                 return False
         return True
 
-    def play(self, entity, source, volume, shuffle):
+    def play(self, entity, source, volume, shuffle, insist=False):
+        """insist: the user wants it now, also instead of our own music or right after it."""
         again = entity in self.active and self.status(entity) == "ended"
-        if not again and (entity in self.active or entity in self.stopping or not self.free(entity)):
+        if insist and (entity in self.active or entity in self.owned and entity in self.quieted and self.stopping.get(entity, [0])[0]):
+            self.stopping.pop(entity, None)
+        elif not again and (entity in self.active or entity in self.stopping or not self.free(entity)):
             return False
         state, before = self._state(entity), self.owned.get(entity)
         self.active[entity] = {"heard": False, "near_end": False, "gone": None}
@@ -107,6 +110,18 @@ class RealSpeakers:
                 entry["error"] = str(err) or type(err).__name__
                 if self.active.get(entity) is entry:
                     entry["gone"] = 0
+
+    def volume(self, entity, volume):
+        if entity in self.active:
+            self.app.spawn(self._louder(entity, volume, self.active[entity]))
+
+    async def _louder(self, entity, volume, entry):
+        async with self.locks.setdefault(entity, asyncio.Lock()):
+            if self.active.get(entity) is entry and features(self._state(entity)) & VOLUME:
+                try:
+                    await self._call(entity, "volume_set", volume_level=volume / 100)
+                except FAILURES as err:
+                    LOG.warning("%s: volume_set failed: %s", entity, err or type(err).__name__)
 
     def status(self, entity):
         """on, ended (time for something else) or lost (taken over by somebody, or it does not work)"""

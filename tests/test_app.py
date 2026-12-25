@@ -1551,6 +1551,99 @@ class AppTest(unittest.IsolatedAsyncioTestCase):
             await until(lambda: not speakers.owned)
             self.assertFalse(speakers.play(speaker, self.JAZZ, 30, True))
 
+    async def test_teasing_the_ghosts(self):
+        """Lamps, shutters and music by hand while the simulation is running."""
+        await until(lambda: self.app.helper)
+        config = json.loads(json.dumps(ROOMS))
+        config["rooms"][0].update(covers=["cover.wohnzimmer"], speaker="media_player.wohnzimmer", music=[self.JAZZ, {"name": "Radio", "type": "music", "id": "radio/1"}], presence=["binary_sensor.w"])
+        config["rooms"][1]["lamps"].append({"entity_id": "light.vitrine", "chance": 0})
+        config["cover_options"] = {"cover.wohnzimmer": {"blockers": [{"entity": "binary_sensor.door"}]}}
+        config["settings"] = {"music_percent": 0, "music_quiet_from": "00:00", "music_quiet_to": "00:00", "forget_minutes": 600}
+        await self.ha.set("binary_sensor.w", "off")
+        await self.ha.set("binary_sensor.door", "off")
+        self.assertEqual((await self.http.put("/api/config", json={"rev": self.app.rev, "config": config})).status, 200)
+
+        async def tease(result=200, **body):
+            r = await self.http.post("/api/meddle", json=body)
+            answer = await r.json() if r.status != 400 else {}
+            self.assertEqual((r.status, answer.get("error")), (result, None) if isinstance(result, int) else (409, result), body)
+            return answer
+        lamp, speaker, cover = "light.vitrine", "media_player.wohnzimmer", "cover.wohnzimmer"
+        self.assertIsNone(self.app.live()["meddle"])
+        await tease("off", entity=lamp, on=True)
+        await self.ha.set("input_boolean.home_ghosts", "on")
+        await until(lambda: self.app.engine)
+        await tease("part", entity=cover, closed=100)                                      # the module is off
+        await tease("part", entity=speaker, source=self.JAZZ)
+        for bad in ({}, {"entity": 5}, {"entity": "light.bad", "on": True}, {"entity": "sensor.lux", "on": True}, {"entity": lamp}, {"entity": lamp, "on": 1}):
+            await tease(400, **bad)
+        # A lamp: on, remembered as ours, and off again.
+        await tease(entity=lamp, on=True)
+        await until(lambda: self.lamp(lamp) == "on" and lamp in self.app.lamps.owned and lamp not in self.app.lamps.wanted)
+        await tease(entity=lamp, on=False)
+        await until(lambda: self.lamp(lamp) == "off" and lamp not in self.app.lamps.owned)
+        await tease(entity=lamp, on=True)
+        await until(lambda: self.lamp(lamp) == "on")
+        # A shutter: anywhere, but not in front of an open door.
+        await until(lambda: self.app.shutters.helper and self.app.music.helper)
+        for part in ("shutters", "music"):
+            await self.http.post("/api/switch", json={"on": True, "part": part})
+        await until(lambda: (self.app.live()["meddle"] or {}).get("shutters") and self.app.live()["meddle"]["music"])
+        for bad in ({"closed": 101}, {"closed": True}, {}):
+            await tease(400, entity=cover, **bad)
+        await tease(entity=cover, closed=40)
+        await until(lambda: self.ha.states[cover]["attributes"]["current_position"] == 60)
+        await self.ha.set("binary_sensor.door", "on")
+        await until(lambda: self.app.covers.limit(cover)[0] == 0)
+        self.assertEqual((await tease("blocked", entity=cover, closed=80))["what"], "binary_sensor.door")
+        await tease(entity=cover, closed=0)
+        await until(lambda: self.ha.states[cover]["attributes"]["current_position"] == 100)
+        # Music: on, something else, louder, off, and on again at once.
+        playing, loud = lambda: self.app.live()["music"]["playing"], lambda: self.ha.states[speaker]["attributes"]["volume_level"]
+        await tease(400, entity=speaker, source={"name": "x", "type": "music", "id": "x"})
+        await tease(entity=speaker, source=self.JAZZ)
+        await until(lambda: self.ha.states[speaker]["state"] == "playing" and playing() == {"a": "Jazz"})
+        await tease(entity=speaker, source=config["rooms"][0]["music"][1])
+        await until(lambda: self.ha.played[-1] == ("wohnzimmer", "play_media", "radio/1", "music") and playing() == {"a": "Radio"})
+        await tease(400, entity=speaker, volume=0)
+        await tease(entity=speaker, volume=70)
+        await until(lambda: loud() == 0.7)
+        self.assertEqual(self.app.live()["meddle"]["volume"], {"a": 70})
+        await tease(entity=speaker, source=None)
+        await until(lambda: self.ha.states[speaker]["state"] == "idle" and loud() == 0.5)
+        await until(lambda: self.app.speakers.stopping[speaker][0])
+        await tease(entity=speaker, source=self.JAZZ)
+        await until(lambda: self.ha.states[speaker]["state"] == "playing")
+        await asyncio.sleep(1.5)
+        self.assertEqual((self.ha.states[speaker]["state"], self.app.speakers.stopping), ("playing", {}))
+        # Not where real people are, nor in quiet hours.
+        self.app.config["settings"].update(presence_hold=0)
+        await self.ha.set("binary_sensor.w", "on")
+        await until(lambda: "a" in self.app.presence.rooms and self.app.engine.occupied)
+        await tease("occupied", entity="light.stehlampe", on=True)
+        self.assertNotIn("a", self.app.live()["meddle"]["rooms"])
+        await self.ha.set("binary_sensor.w", "off")
+        await until(lambda: "a" in (self.app.live()["meddle"] or {}).get("rooms", ()))
+        with mock.patch("music.quiet", lambda *a: True):
+            await tease("quiet", entity=speaker, source=self.JAZZ)
+        # Everything is given back at the end.
+        await self.ha.set("input_boolean.home_ghosts", "off")
+        with mock.patch("speakers.AGAIN", 0.2):
+            await until(lambda: not self.app.lamps.owned and not self.app.speakers.owned, 30)
+        self.assertEqual((self.lamp(lamp), self.ha.states[speaker]["state"], loud()), ("off", "idle", 0.5))
+
+    async def test_teasing_the_ghosts_of_the_preview(self):
+        """Nothing real is switched, even if the simulation is running as well."""
+        await self.configure()
+        await self.light_on()
+        self.assertEqual((await self.http.post("/api/preview", json={"action": "start", "start": 12, "speed": 1})).status, 200)
+        self.ha.calls.clear()
+        before = "light.kueche" in self.app.live()["on"]
+        self.assertEqual((await self.http.post("/api/meddle", json={"entity": "light.kueche", "on": not before})).status, 200)
+        self.assertEqual("light.kueche" in self.app.live()["on"], not before)
+        await asyncio.sleep(0.5)
+        self.assertEqual([c for c in self.ha.calls if c[0] == "light.kueche"], [])
+
     async def test_end_of_music(self):
         await self.with_music()
         speaker = "media_player.wohnzimmer"

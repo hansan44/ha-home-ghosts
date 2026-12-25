@@ -282,6 +282,19 @@ class Shutters:
         times = [self.engine.rules[z]["shutter_from"] for z in self.engine._zones_of(room)]
         return moment.hour >= 12 and any(f"{moment:%H:%M}" < t["from"][self.engine.weekday(moment)] for t in times if t)
 
+    def meddle(self, room, cover, position, now, name):
+        """The user moves a shutter. If a ghost is in the room, it was that one and has its reasons until the next morning or evening. Else somebody puts it right later."""
+        s, person = self.settings, self.engine.culprit(room)
+        for some in (self.held, self.sent):
+            some.pop(cover, None)
+        self.moves[cover] = (now, position, "user")
+        enough = min(s["shutter_partial_from"], s["shutter_partial_to"]) if s["shutter_full_percent"] < 100 and self.covers.adjustable(cover) else CLOSED
+        evening = self.evening.get(room)
+        wrong = evening is not None and (position < enough if evening else position > OPEN + CLOSE_ENOUGH)
+        if wrong and not person:
+            self.due[room] = min(self.due.get(room, float("inf")), now + self.engine._forget_time())
+        self.engine._note(now, "meddle_shut" + ("" if person else "_alone"), person, room, what=name, percent=position)
+
     def woke(self, person, now):
         if self.driving and self.evening.get(person.room) is False:
             self.due[person.room] = now + self.engine.rng.uniform(1, 15) * MIN
