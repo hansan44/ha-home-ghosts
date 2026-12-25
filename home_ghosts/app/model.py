@@ -457,7 +457,8 @@ def in_window(window, moment):
     clock, today = f"{moment.hour:02d}:{moment.minute:02d}", moment.weekday()
     for day in (today, (today - 1) % 7):
         begin, end = window["from"][day], window["to"][day]
-        if day in window["days"] and (begin <= clock < end if begin < end else clock >= begin if day == today else clock < end):
+        late = begin >= end                # until after midnight
+        if day in window["days"] and (clock >= begin and (late or clock < end) if day == today else late and clock < end):
             return True
     return False
 

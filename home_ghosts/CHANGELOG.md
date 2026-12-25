@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24.3
+
+Fixed: with **Lamps may be on only at certain hours**, the hours of a day also counted on the day after. Lamps could then be on for too long, or on a day that is not ticked. This only shows if the days have different hours.
+
 ## 0.24.2
 
 Fixed: a lamp that became unavailable during the lamp check or a preview with real lamps, for example because of poor radio reception, stayed on if it was away for more than 40 seconds. Now it is switched off as soon as it is back. The lamp check also has a result of its own for such lamps, *unavailable* instead of *does not switch*.

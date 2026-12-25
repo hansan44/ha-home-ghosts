@@ -204,6 +204,16 @@ class RulesTest(unittest.TestCase):
         self.assertEqual([at(1, 1), at(1, 21), at(1, 23), at(2, 1), at(2, 2), at(2, 23)], [False, False, True, True, False, False])
         self.assertTrue(in_window(None, datetime.now()))
 
+    def test_window_of_the_day_before(self):
+        """Only counts after midnight, and only if it lasts that long."""
+        at = lambda window, day, hour: in_window(window, datetime(2026, 12, 13 + day, hour, tzinfo=TZ))         # day 1 is a Monday
+        monday = {"days": [0], "from": ["16:30"] * 7, "to": ["23:30"] * 7}
+        self.assertEqual([at(monday, 1, 17), at(monday, 2, 17), at(monday, 3, 17)], [True, False, False])
+        longer = {"days": list(range(7)), "from": ["16:30"] * 7, "to": ["22:00"] * 5 + ["23:30", "22:00"]}
+        self.assertEqual([at(longer, 5, 23), at(longer, 6, 23), at(longer, 7, 23), at(longer, 7, 21)], [False, True, False, True])
+        always = {"days": [2], "from": ["12:00"] * 7, "to": ["12:00"] * 7}                                      # around the clock
+        self.assertEqual([at(always, 3, 11), at(always, 3, 12), at(always, 4, 11), at(always, 4, 12)], [False, True, True, False])
+
     def test_darkness_sensor_replaces_the_sun(self):
         cfg = flat(2)
         cfg["rules"]["darkness"] = {"entity": "sensor.lux", "op": "below", "value": "50"}
