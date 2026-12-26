@@ -493,7 +493,7 @@
   "learn_n_timed": "An vielen Tagen von einer Zeitschaltung geschaltet, diese Zeiten zählen nicht: {lamps}",
   "learn_n_always": "Immer oder die ganze Nacht an, nicht berücksichtigt: {lamps}",
   "learn_n_never": "In dieser Zeit nie an: {lamps}",
-  "learn_n_dim": "Noch zu wenig über die Helligkeit bekannt: {lamps}. Home Assistant merkt sie sich nicht; die App schreibt sie seit {date} selbst mit, solange die Simulation aus ist.",
+  "learn_n_dim": "Noch zu wenig über die Helligkeit bekannt: {lamps}. Home Assistant merkt sie sich nicht; die App schreibt sie seit {date} selbst mit, solange die Simulation aus ist. Lerne nach zwei bis vier Wochen Alltag noch einmal; dann reicht es, nur die Helligkeit anzukreuzen.",
   "learn_record": "Aufgezeichnete Helligkeit: seit {date} · Lampen: {n} · {size} KB. Je Tag und Lampe nur, wie lange sie wie hell an war, keine Uhrzeiten. Nach 183 Tagen verschwindet es von selbst.",
   "learn_record_delete": "Aufzeichnung löschen",
   "learn_record_q": "Die aufgezeichnete Helligkeit aller Lampen löschen? Danach beginnt die Aufzeichnung von vorn. Eingestellte Bereiche bleiben.",

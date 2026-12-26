@@ -289,7 +289,7 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
                 dim_since: "2026-03-05", dim_unknown: ["light.flur"],
                 proposal: { persons: {}, forget: {}, lamps: {}, settings: {}, dim: { "light.stehlampe": { from: 35, to: 60 }, "light.kallax": null } } } };
             const box = document.createElement("div"); box.append(...learnResult()); return box.textContent; }""")
-        for text in ("Stehlampe 35–60 %, Kallax ungedimmt", "Noch zu wenig über die Helligkeit bekannt: Flur vorne", "5. März"):
+        for text in ("Stehlampe 35–60 %, Kallax ungedimmt", "Noch zu wenig über die Helligkeit bekannt: Flur vorne", "Lerne nach zwei bis vier Wochen", "5. März"):
             self.assertIn(text, said.replace("5. Mär ", "5. März ").replace("5. Mär.", "5. März"))
         # What has been written down can be deleted.
         self.ha.states["light.stehlampe"]["attributes"].update(supported_color_modes=["brightness"], brightness=100)

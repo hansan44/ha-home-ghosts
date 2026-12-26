@@ -493,7 +493,7 @@
   "learn_n_timed": "Accionadas por temporizador muchos días, esos momentos no cuentan: {lamps}",
   "learn_n_always": "Siempre encendidas o encendidas toda la noche, no se tienen en cuenta: {lamps}",
   "learn_n_never": "Nunca encendidas en este periodo: {lamps}",
-  "learn_n_dim": "Aún se sabe muy poco sobre el brillo de: {lamps}. Home Assistant no lo guarda; la aplicación lo anota por sí misma desde el {date}, mientras la simulación está apagada.",
+  "learn_n_dim": "Aún se sabe muy poco sobre el brillo de: {lamps}. Home Assistant no lo guarda; la aplicación lo anota por sí misma desde el {date}, mientras la simulación está apagada. Repite el aprendizaje tras dos a cuatro semanas de vida cotidiana; entonces basta con marcar solo el brillo.",
   "learn_record": "Brillo registrado: desde el {date} · lámparas: {n} · {size} KB. Por día y lámpara, solo cuánto tiempo tuvo qué brillo, sin horas. Pasados 183 días desaparece por sí solo.",
   "learn_record_delete": "Borrar el registro",
   "learn_record_q": "¿Borrar el brillo registrado de todas las lámparas? Después el registro empieza de nuevo. Los intervalos ajustados se conservan.",

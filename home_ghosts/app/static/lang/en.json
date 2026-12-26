@@ -493,7 +493,7 @@
   "learn_n_timed": "Switched by timers on many days, these times do not count: {lamps}",
   "learn_n_always": "Always on or on all night, ignored: {lamps}",
   "learn_n_never": "Never on in this period: {lamps}",
-  "learn_n_dim": "Too little is known yet about the brightness of: {lamps}. Home Assistant does not keep it; the app has been writing it down itself since {date}, while the simulation is off.",
+  "learn_n_dim": "Too little is known yet about the brightness of: {lamps}. Home Assistant does not keep it; the app has been writing it down itself since {date}, while the simulation is off. Learn once more after two to four weeks of everyday life; then it is enough to tick only the brightness.",
   "learn_record": "Recorded brightness: since {date} · lamps: {n} · {size} KB. For each day and lamp only how long it was how bright, no times of day. After 183 days it disappears by itself.",
   "learn_record_delete": "Delete the record",
   "learn_record_q": "Delete the recorded brightness of all lamps? After that, recording starts anew. Ranges that are set stay.",

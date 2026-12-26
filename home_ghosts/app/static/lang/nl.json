@@ -493,7 +493,7 @@
   "learn_n_timed": "Op veel dagen geschakeld door een tijdklok, deze tijden tellen niet mee: {lamps}",
   "learn_n_always": "Altijd of de hele nacht aan, genegeerd: {lamps}",
   "learn_n_never": "Nooit aan in deze periode: {lamps}",
-  "learn_n_dim": "Nog te weinig bekend over de helderheid van: {lamps}. Home Assistant bewaart die niet; de app houdt die sinds {date} zelf bij, zolang de simulatie uit staat.",
+  "learn_n_dim": "Nog te weinig bekend over de helderheid van: {lamps}. Home Assistant bewaart die niet; de app houdt die sinds {date} zelf bij, zolang de simulatie uit staat. Leer na twee tot vier weken dagelijks leven nog een keer; dan is het genoeg om alleen de helderheid aan te vinken.",
   "learn_record": "Vastgelegde helderheid: sinds {date} · lampen: {n} · {size} KB. Per dag en lamp alleen hoe lang die hoe fel aan was, geen tijdstippen. Na 183 dagen verdwijnt het vanzelf.",
   "learn_record_delete": "Vastgelegde gegevens wissen",
   "learn_record_q": "De vastgelegde helderheid van alle lampen wissen? Daarna begint het vastleggen opnieuw. Ingestelde bereiken blijven.",

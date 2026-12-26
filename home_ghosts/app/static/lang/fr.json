@@ -493,7 +493,7 @@
   "learn_n_timed": "Commandées par minuterie de nombreux jours, ces moments ne comptent pas : {lamps}",
   "learn_n_always": "Toujours allumées ou allumées toute la nuit, ignorées : {lamps}",
   "learn_n_never": "Jamais allumées pendant cette période : {lamps}",
-  "learn_n_dim": "Luminosité encore trop peu connue : {lamps}. Home Assistant ne la conserve pas ; l’application la note elle-même depuis le {date}, tant que la simulation est arrêtée.",
+  "learn_n_dim": "Luminosité encore trop peu connue : {lamps}. Home Assistant ne la conserve pas ; l’application la note elle-même depuis le {date}, tant que la simulation est arrêtée. Relancez l’apprentissage après deux à quatre semaines de vie quotidienne ; il suffira alors de cocher la luminosité.",
   "learn_record": "Luminosité enregistrée : depuis le {date} · lampes : {n} · {size} Ko. Par jour et par lampe, seulement combien de temps elle a eu quelle luminosité, sans heures. Tout disparaît de soi-même après 183 jours.",
   "learn_record_delete": "Effacer l’enregistrement",
   "learn_record_q": "Effacer la luminosité enregistrée de toutes les lampes ? L’enregistrement reprend ensuite à zéro. Les plages réglées restent.",

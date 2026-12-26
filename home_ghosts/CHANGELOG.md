@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.4
+
+- **Learn from everyday life**: the documentation and the result now say that the brightness of lamps is only known from the installation on, and that it is worth learning once more after two to four weeks
+
 ## 0.27.3
 
 - **Switch on dimmed**: the range is set with one slider that has two handles
