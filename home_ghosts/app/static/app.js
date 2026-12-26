@@ -598,19 +598,37 @@ function powerRow(entity, lamp) {
   draw(false);
   return box;
 }
+/** One slider with two handles, for a part of 1 to 100 %. The handles may pass each other; label(key, n) names them for screen readers. */
+function rangeSlider(value, label, update) {
+  const box = el("div", { className: "range" }), out = el("output"), at = n => (n - 1) / 99;
+  const ends = [0, 1].map(() => el("input", { type: "range", min: 1, max: 100, oninput: () => { read(); update(); }, onchange: e => {
+    const other = ends[1 - ends.indexOf(e.target)], passed = +ends[0].value > +ends[1].value;
+    draw();
+    if (passed) other.focus();           // the one that is being moved is the other end now
+  } }));
+  const read = () => {
+    [value.from, value.to] = ends.map(x => +x.value).sort((a, b) => a - b);
+    box.style.setProperty("--from", at(value.from));
+    box.style.setProperty("--to", at(value.to));
+    out.textContent = value.from === value.to ? `${value.to} %` : `${value.from}–${value.to} %`;
+    ["from", "to"].forEach((key, n) => ends[n].setAttribute("aria-label", label(key, value[key])));
+  };
+  const draw = () => { ends[0].value = value.from; ends[1].value = value.to; read(); };
+  box.append(el("i"), ...ends);
+  box.onclick = e => {                    // next to the handles: the nearer one comes
+    if (ends.includes(e.target)) return;
+    const { left, width } = box.getBoundingClientRect(), n = Math.round(1 + 99 * Math.min(1, Math.max(0, (e.clientX - left - 11) / (width - 22))));
+    value[Math.abs(n - value.from) < Math.abs(n - value.to) || n < value.from ? "from" : "to"] = n;
+    draw(); update();
+  };
+  draw();
+  return el("div", { className: "range-row" }, box, out);
+}
 /** How bright a lamp is when somebody switches it on, if it can be dimmed. */
 function dimRow(entity, lamp) {
   const box = el("div", { className: "chance dim", hidden: !entity.dim });
-  const end = (key, other) => {
-    const said = () => t(`dim_${key}`, { n: lamp.dim[key] }), out = el("span", { textContent: said() });
-    return el("label", {}, el("input", { type: "range", min: 1, max: 100, value: lamp.dim[key], "aria-label": `${entity.name}: ${t("dim_on")}`, onchange: () => box.draw(), oninput: e => {
-      lamp.dim[key] = +e.target.value;
-      if (lamp.dim.from > lamp.dim.to) lamp.dim[other] = lamp.dim[key];
-      out.textContent = said(); changed();
-    } }), out);
-  };
   box.draw = () => box.replaceChildren(el("label", {}, el("input", { type: "checkbox", checked: !!lamp.dim, onchange: e => { lamp.dim = e.target.checked ? { from: 40, to: 70 } : null; changed(); box.draw(); } }), t("dim_on")),
-    ...(lamp.dim ? [end("from", "to"), end("to", "from"), el("p", { className: "hint", textContent: t(lamp.role === "tv" ? "dim_tv_h" : "dim_h") })] : []));
+    ...(lamp.dim ? [rangeSlider(lamp.dim, (key, n) => `${entity.name}: ${t(`dim_${key}`, { n })}`, changed), el("p", { className: "hint", textContent: t(lamp.role === "tv" ? "dim_tv_h" : "dim_h") })] : []));
   box.draw();
   return box;
 }

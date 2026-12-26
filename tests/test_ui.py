@@ -237,11 +237,42 @@ class BrowserTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await row.locator("input[type=range]").count(), 0)
         await row.locator("input[type=checkbox]").check()
         await until(lambda: lamp()["dim"] == {"from": 40, "to": 70}, 4)
-        await row.locator("input[type=range]").first.fill("85")                                          # takes the other end along
-        self.assertEqual(await row.locator("label span").all_text_contents(), ["mindestens 85 %", "höchstens 85 %"])
-        await until(lambda: lamp()["dim"] == {"from": 85, "to": 85}, 4)
-        await row.locator("input[type=range]").last.fill("20")
-        await until(lambda: lamp()["dim"] == {"from": 20, "to": 20}, 4)
+        ends, said, slider = row.locator("input[type=range]"), row.locator("output"), row.locator(".range")
+
+        async def drag(start, end):
+            """With the mouse, from one percentage to another."""
+            await slider.scroll_into_view_if_needed()
+            box = await slider.bounding_box()
+            x, y = lambda n: box["x"] + 11 + (box["width"] - 22) * (n - 1) / 99, box["y"] + box["height"] / 2
+            await page.mouse.move(x(start), y)
+            await page.mouse.down()
+            await page.mouse.move(x((start + end) / 2), y, steps=4)
+            await page.mouse.move(x(end), y, steps=4)
+            await page.mouse.up()
+            low, high = (int(n) for n in (await ends.evaluate_all("list => list.map(x => x.value).join()")).split(","))
+            await until(lambda: lamp()["dim"] == {"from": low, "to": high}, 4)
+            return low, high
+
+        def near(got, wanted):
+            self.assertTrue(all(abs(a - b) <= 2 for a, b in zip(got, wanted)), (got, wanted))
+        near(await drag(40, 20), (20, 70))
+        near(await drag(70, 90), (20, 90))
+        near(await drag(20, 95), (90, 95))                                                               # past the other one
+        self.assertRegex(await said.text_content(), r"^(8|9)\d–9\d %$")
+        for both, to in ((100, 60), (1, 30), (60, 40), (60, 80)):                                        # on top of each other: any way out
+            for end in (ends.first, ends.last, ends.first):
+                await end.fill(str(both))
+            await until(lambda: lamp()["dim"] == {"from": both, "to": both}, 4)
+            self.assertEqual(await said.text_content(), f"{both} %")
+            near(await drag(both, to), sorted((both, to)))
+        near(await drag(10, 10), (10, 80))                                                               # a click next to them
+        await ends.first.focus()
+        for _ in range(75):                                                                              # with the keyboard, past the other one as well
+            await page.keyboard.press("ArrowRight")
+        low, high = [int(await e.input_value()) for e in await ends.all()]
+        near((low, high), (80, 85))
+        self.assertEqual(await ends.last.get_attribute("aria-label"), f"Stehlampe: höchstens {high} %")
+        await until(lambda: lamp()["dim"] == {"from": low, "to": high}, 4)
         usual = await row.locator(".hint").text_content()
         await page.locator("select[aria-label^='Stehlampe']").first.select_option("tv")
         self.assertNotEqual(await row.locator(".hint").text_content(), usual)

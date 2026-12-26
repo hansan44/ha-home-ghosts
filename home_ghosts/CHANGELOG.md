@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.3
+
+- **Switch on dimmed**: the range is set with one slider that has two handles
+
 ## 0.27.2
 
 - To write down how bright lamps are, the app only looks every 30 seconds instead of every second
